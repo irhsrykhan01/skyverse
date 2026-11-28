@@ -6,7 +6,7 @@ import { prepareWAMessageMedia, generateWAMessageFromContent } from '@whiskeysoc
 import { downloadResolvedMedia } from '../services/media/resolver.js';
 
 function getSenderJid(message) {
-  return message.key?.participant ?? message.key?.remoteJid ?? null;
+  return message.key?.participant || message.key?.participantAlt || message.key?.remoteJid || null;
 }
 
 function getSenderPhoneJid(message) {
