@@ -76,7 +76,7 @@ export const command = {
     });
 
     const durationNote = output.trimmed
-      ? `\\nAudio diambil dari ${output.seconds.toFixed(1)} detik pertama video.`
+      ? `\nAudio diambil dari ${output.seconds.toFixed(1)} detik pertama video.`
       : '';
 
     await ctx.reply(`Sound sticker sudah dikirim ke Channel *${channel.name}*. Cek Channel untuk memastikan hasilnya muncul.${durationNote}`);
