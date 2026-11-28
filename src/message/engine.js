@@ -118,7 +118,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     prune(); rememberNewsletterMessage(message); rememberGroupMessage(message);
     const chatId = message.key?.remoteJid;
     const messageId = message.key?.id;
-    const senderJid = message.key?.participant ?? chatId;
+    const senderJid = message.key?.participant || message.key?.participantAlt || chatId;
     if (!chatId || !messageId || STATUS_JIDS.has(chatId) || message.key?.fromMe) return;
     const dedupKey = `${chatId}:${messageId}`;
     if (seen.has(dedupKey)) return;
