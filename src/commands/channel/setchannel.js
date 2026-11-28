@@ -17,7 +17,7 @@ export const command = {
       `JID: ${metadata.id}`,
       `Role: ${metadata.role ?? 'UNKNOWN'}`,
       '',
-      `Sekarang ${ctx.config.prefix}upch dapat digunakan untuk mengirim ke channel ini.`,
+      `Sekarang ${ctx.config.prefix}upch dapat digunakan untuk upload media, dan ${ctx.config.prefix}sch untuk mengirim sound sticker dari video melalui PM.`,
     ].join('\n'));
   },
 };
