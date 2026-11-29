@@ -1,7 +1,7 @@
 import { normalizePhoneNumber } from '../security/identity.js';
 import { getPermissionLevel } from '../security/permissions.js';
 import { createGroupService, createCapabilityEngine, calculate, createNewsletterService } from '../services/index.js';
-import { toMp3, toImage, toVideo, toSticker, toAnimatedSticker, toSoundSticker, toVoiceNote, toStickerWatermark } from '../services/media/index.js';
+import { toMp3, toImage, toVideo, toSticker, toAnimatedSticker, toSoundSticker, toChannelSoundSticker, toVoiceNote, toStickerWatermark } from '../services/media/index.js';
 import { prepareWAMessageMedia, generateWAMessageFromContent } from '@whiskeysockets/baileys';
 import { downloadResolvedMedia } from '../services/media/resolver.js';
 
@@ -138,6 +138,6 @@ export function createMessageContext({ socket, message, command, registry, ident
     user: refreshedUser, isGroup, isChannel, isBroadcast, isPrivate, isOwner,
     capabilities, getGroupMetadata, isAdmin, permissionLevel, reply, react, read, sendPresence,
     getNewsletterReplyTarget, group, newsletter, calculate,
-    media: Object.freeze({ toMp3, toImage, toVideo, toSticker, toAnimatedSticker, toSoundSticker, toVoiceNote, toStickerWatermark, download: downloadMedia, send: sendMedia, sendSoundSticker }),
+    media: Object.freeze({ toMp3, toImage, toVideo, toSticker, toAnimatedSticker, toSoundSticker, toChannelSoundSticker, toVoiceNote, toStickerWatermark, download: downloadMedia, send: sendMedia, sendSoundSticker }),
   });
 }
