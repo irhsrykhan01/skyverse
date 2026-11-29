@@ -481,8 +481,9 @@ function planStickerCommandEncoding({ duration, bytesPerFrame }) {
 }
 
 function nextStickerCommandEncoding(current) {
-  const lowerQuality = STICKER_COMMAND_QUALITIES.find((quality) => quality < current.quality);
-  if (lowerQuality !== undefined) return { fps: current.fps, quality: lowerQuality, duration: current.duration };
+  const qualityIndex = STICKER_COMMAND_QUALITIES.indexOf(current.quality);
+  const nextQuality = STICKER_COMMAND_QUALITIES[Math.min(qualityIndex + 3, STICKER_COMMAND_QUALITIES.length - 1)];
+  if (qualityIndex >= 0 && nextQuality < current.quality) return { fps: current.fps, quality: nextQuality, duration: current.duration };
   const lowerFps = STICKER_COMMAND_FPS.find((fps) => fps < current.fps && fps * current.duration <= STICKER_COMMAND_MAX_FRAMES);
   if (lowerFps !== undefined) return { fps: lowerFps, quality: current.quality, duration: current.duration };
   return null;
