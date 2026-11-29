@@ -2,7 +2,7 @@ import { prepareWAMessageMedia, generateWAMessageFromContent } from '@whiskeysoc
 
 export const command = {
   name: 'schannel',
-  description: 'Mengubah video dari PM menjadi sound sticker dan mengirimkannya ke Channel tersimpan.',
+  description: 'Mengubah video menjadi sound sticker dengan engine .sticker terbaru dan mengirimkannya ke Channel tersimpan.',
   category: 'sticker',
   aliases: ['sch'],
   usage: 'schannel (reply/kirim video di PM)',
@@ -25,9 +25,9 @@ export const command = {
       throw new Error('Media harus berupa video. Kirim video langsung ke PM bot, lalu reply dengan .sch.');
     }
 
-    const output = await ctx.media.toSoundSticker(media.buffer);
+    const output = await ctx.media.toSoundStickerForStickerCommand(media.buffer);
     if (!output.audio) {
-      throw new Error('Video ini tidak menghasilkan audio. Pastikan video memiliki suara.');
+      throw new Error('Video ini tidak memiliki audio. Gunakan video bersuara seperti pada command .sticker.');
     }
 
     const channel = await ctx.newsletter.resolve(ctx, saved.id);
