@@ -6,7 +6,6 @@ export {
   toSticker,
   toAnimatedSticker,
   toSoundSticker,
-  toSoundStickerForStickerCommand,
   toAnimatedStickerFromFrames,
   toVoiceNote,
   toHd,

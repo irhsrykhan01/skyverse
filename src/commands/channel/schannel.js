@@ -2,7 +2,7 @@ import { prepareWAMessageMedia, generateWAMessageFromContent } from '@whiskeysoc
 
 export const command = {
   name: 'schannel',
-  description: 'Mengubah video menjadi sound sticker dengan engine .sticker terbaru dan mengirimkannya ke Channel tersimpan.',
+  description: 'Mengubah video dari PM menjadi sound sticker dan mengirimkannya ke Channel tersimpan.',
   category: 'sticker',
   aliases: ['sch'],
   usage: 'schannel (reply/kirim video di PM)',
@@ -25,9 +25,9 @@ export const command = {
       throw new Error('Media harus berupa video. Kirim video langsung ke PM bot, lalu reply dengan .sch.');
     }
 
-    const output = await ctx.media.toSoundStickerForStickerCommand(media.buffer);
+    const output = await ctx.media.toSoundSticker(media.buffer);
     if (!output.audio) {
-      throw new Error('Video ini tidak memiliki audio. Gunakan video bersuara seperti pada command .sticker.');
+      throw new Error('Video ini tidak menghasilkan audio. Pastikan video memiliki suara.');
     }
 
     const channel = await ctx.newsletter.resolve(ctx, saved.id);
@@ -53,33 +53,19 @@ export const command = {
       throw new Error('Gagal menyiapkan media sound sticker untuk Channel.');
     }
 
-    const stickerPayload = {
-      ...stickerContent.stickerMessage,
-      mimetype: 'image/webp',
-      width: 512,
-      height: 512,
-      isAnimated: true,
-      isAvatar: false,
-      isAiSticker: false,
-      isLottie: false,
-      stickerSentTs: Date.now(),
-      stickerEmoji: '🎵',
-      audioMessage: {
-        ...audioContent.audioMessage,
-        mimetype: 'audio/ogg; codecs=opus',
-        seconds: output.seconds,
-      },
-    };
-
-    // audioStickerMessage is the native envelope; the WAProto adapter below
-    // maps it to Baileys' internal stickerMessage shape before field-134 encoding.
     const generated = generateWAMessageFromContent(
       channel.id,
       {
-        audioStickerMessage: {
-          message: {
-            stickerMessage: stickerPayload,
+        stickerMessage: {
+          ...stickerContent.stickerMessage,
+          mimetype: 'image/webp',
+          isAnimated: true,
+          stickerSentTs: Date.now(),
+          audioMessage: {
+            ...audioContent.audioMessage,
+            mimetype: 'audio/ogg; codecs=opus',
           },
+          stickerEmoji: '🎵',
         },
       },
       { userJid: ctx.socket.user?.id },

@@ -72,7 +72,7 @@ assert(typeof media.toSmeme === 'function', 'Media toSmeme export is missing.');
 assert(typeof media.toStickerWatermark === 'function', 'Media toStickerWatermark export is missing.');
 assert(typeof media.toAnimatedStickerFromFrames === 'function', 'Media frame animation export is missing.');
 assert(typeof media.toSoundSticker === 'function', 'Media sound sticker export is missing.');
-const soundStickerFixture = proto.Message.fromObject({ audioStickerMessage: { message: { stickerMessage: { mimetype: 'image/webp', url: 'https://example.invalid/sticker.webp', audioMessage: { mimetype: 'audio/ogg; codecs=opus', seconds: 2, ptt: false }, stickerEmoji: '🎵' } } } });
+const soundStickerFixture = proto.Message.fromObject({ stickerMessage: { mimetype: 'image/webp', url: 'https://example.invalid/sticker.webp', audioMessage: { mimetype: 'audio/ogg; codecs=opus', seconds: 2, ptt: false }, stickerEmoji: '🎵' } });
 const soundStickerRoundTrip = proto.Message.decode(proto.Message.encode(soundStickerFixture).finish());
 assert(soundStickerRoundTrip.stickerMessage?.audioMessage?.mimetype === 'audio/ogg; codecs=opus', 'Sound sticker WAProto encode/decode regression.');
 assert(soundStickerRoundTrip.stickerMessage?.stickerEmoji === '🎵', 'Sound sticker emoji WAProto round-trip regression.');

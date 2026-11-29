@@ -1,12 +1,12 @@
 import { normalizePhoneNumber } from '../security/identity.js';
 import { getPermissionLevel } from '../security/permissions.js';
 import { createGroupService, createCapabilityEngine, calculate, createNewsletterService } from '../services/index.js';
-import { toMp3, toImage, toVideo, toSticker, toAnimatedSticker, toSoundSticker, toSoundStickerForStickerCommand, toVoiceNote, toStickerWatermark } from '../services/media/index.js';
+import { toMp3, toImage, toVideo, toSticker, toAnimatedSticker, toSoundSticker, toVoiceNote, toStickerWatermark } from '../services/media/index.js';
 import { prepareWAMessageMedia, generateWAMessageFromContent } from '@whiskeysockets/baileys';
 import { downloadResolvedMedia } from '../services/media/resolver.js';
 
 function getSenderJid(message) {
-  return message.key?.participant || message.key?.participantAlt || message.key?.remoteJid || null;
+  return message.key?.participant || message.key?.participantAlt || message.key?.remoteJidAlt || message.key?.remoteJid || null;
 }
 
 function getSenderPhoneJid(message) {
@@ -107,8 +107,8 @@ export function createMessageContext({ socket, message, command, registry, ident
     const upload = socket.waUploadToServer;
     if (typeof upload !== 'function') throw new Error('Baileys media uploader tidak tersedia.');
     const [stickerContent, audioContent] = await Promise.all([
-      prepareWAMessageMedia({ sticker: stickerBuffer, mimetype: 'image/webp' }, { upload }),
-      prepareWAMessageMedia({ audio: audioBuffer, mimetype: 'audio/ogg; codecs=opus', ptt: false }, { upload }),
+      prepareWAMessageMedia({ sticker: stickerBuffer, mimetype: 'image/webp' }, { upload, jid: chatId }),
+      prepareWAMessageMedia({ audio: audioBuffer, mimetype: 'audio/ogg; codecs=opus', ptt: false }, { upload, jid: chatId }),
     ]);
     if (!stickerContent?.stickerMessage || !audioContent?.audioMessage) throw new Error('Gagal menyiapkan media sound sticker.');
     const content = {
@@ -138,6 +138,6 @@ export function createMessageContext({ socket, message, command, registry, ident
     user: refreshedUser, isGroup, isChannel, isBroadcast, isPrivate, isOwner,
     capabilities, getGroupMetadata, isAdmin, permissionLevel, reply, react, read, sendPresence,
     getNewsletterReplyTarget, group, newsletter, calculate,
-    media: Object.freeze({ toMp3, toImage, toVideo, toSticker, toAnimatedSticker, toSoundSticker, toSoundStickerForStickerCommand, toVoiceNote, toStickerWatermark, download: downloadMedia, send: sendMedia, sendSoundSticker }),
+    media: Object.freeze({ toMp3, toImage, toVideo, toSticker, toAnimatedSticker, toSoundSticker, toVoiceNote, toStickerWatermark, download: downloadMedia, send: sendMedia, sendSoundSticker }),
   });
 }
