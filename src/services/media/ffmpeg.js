@@ -477,7 +477,7 @@ function planStickerCommandEncoding({ duration, bytesPerFrame }) {
       if (predictedBytes <= STICKER_COMMAND_BUDGET) return { fps, quality, predictedBytes, duration };
     }
   }
-  return { fps: allowedFps[allowedFps.length - 1], quality: STICKER_COMMAND_QUALITIES[STICKER_COMMAND_QUALITIES.length - 1], predictedBytes: Infinity, duration };
+  return { fps: allowedFps[0], quality: STICKER_COMMAND_QUALITIES[STICKER_COMMAND_QUALITIES.length - 1], predictedBytes: Infinity, duration };
 }
 
 function nextStickerCommandEncoding(current) {
