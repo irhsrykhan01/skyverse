@@ -41,7 +41,7 @@ export const command = {
     const [stickerContent, audioContent] = await Promise.all([
       prepareWAMessageMedia(
         { sticker: output.sticker, mimetype: 'image/webp' },
-        { upload, jid: channel.id },
+        { upload, newsletter: true },
       ),
       prepareWAMessageMedia(
         { audio: output.audio, mimetype: 'audio/ogg; codecs=opus', ptt: false },
@@ -59,11 +59,14 @@ export const command = {
         stickerMessage: {
           ...stickerContent.stickerMessage,
           mimetype: 'image/webp',
+          width: 512,
+          height: 512,
           isAnimated: true,
           stickerSentTs: Date.now(),
           audioMessage: {
             ...audioContent.audioMessage,
             mimetype: 'audio/ogg; codecs=opus',
+            seconds: output.seconds,
           },
           stickerEmoji: '🎵',
         },
