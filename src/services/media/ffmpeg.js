@@ -213,116 +213,36 @@ export function toSmeme(buffer, { top = '', bottom = '' } = {}) { const filters 
 export async function toStickerWatermark(buffer, { pack = 'SkyVerse', author = 'SkyVerse Bot' } = {}) { return withTempMedia(buffer, '.webp', (input, output) => ['-i', input, '-vf', `${scaleFilter()},format=rgba`, '-frames:v', '1', '-c:v', 'libwebp', '-lossless', '0', '-q:v', '75', '-preset', 'picture', '-metadata', `comment=${pack} | ${author}`, '-f', 'webp', output]); }
 export function toSticker(buffer) { return withTempMedia(buffer, '.webp', (input, output) => ['-i', input, '-frames:v', '1', '-vf', scaleFilter(), '-c:v', 'libwebp', '-lossless', '0', '-q:v', '55', '-compression_level', '6', '-preset', 'picture', '-an', '-f', 'webp', output]).then((output) => throwOversize(output, MAX_STATIC_STICKER_BYTES, 'Sticker')); }
 export function toAnimatedSticker(buffer) { return withTempMedia(buffer, '.webp', (input, output) => ['-t', '6', '-i', input, '-vf', `fps=8,${scaleFilter()}`, '-c:v', 'libwebp', '-lossless', '0', '-q:v', '55', '-compression_level', '6', '-loop', '0', '-an', '-f', 'webp', output]).then((output) => throwOversize(output, MAX_ANIMATED_STICKER_BYTES, 'Sticker animasi')); }
-const SOUND_STICKER_SAMPLE_FPS = 10;
-const SOUND_STICKER_SAMPLE_QUALITY = [75, 60, 45, 30, 20, 12, 6];
-const SOUND_STICKER_FPS = [21, 18, 15, 12, 10, 8, 6, 5];
 const SOUND_STICKER_MAX_FRAMES = 360;
-const SOUND_STICKER_BUDGET_RATIO = 0.93;
-const SOUND_STICKER_MAX_FULL_ENCODES = 5;
+const SOUND_STICKER_MAX_BYTES = 500 * 1024;
 
-function soundStickerSampleWindows(duration) {
-  const windowSeconds = Math.min(1, duration);
-  if (duration <= 3) return [{ start: 0, end: duration }];
-  return Array.from({ length: 3 }, (_, index) => {
-    const start = ((duration - windowSeconds) * (index + 0.5)) / 3;
-    return { start, end: start + windowSeconds };
+// Profiles are ordered from best visual quality to stronger compression.
+// Each candidate is validated by its REAL encoded size, not a sample estimate.
+function soundStickerProfiles(duration) {
+  const maxFps = Math.max(5, Math.min(15, Math.floor(SOUND_STICKER_MAX_FRAMES / duration)));
+  const profiles = [
+    [512, 15, 65], [512, 12, 60], [512, 10, 50],
+    [512, 8, 45], [512, 6, 35], [512, 5, 25],
+    [448, 10, 50], [448, 8, 45], [448, 6, 35], [448, 5, 25],
+    [384, 10, 45], [384, 8, 35], [384, 6, 25], [384, 5, 18],
+    [320, 8, 35], [320, 6, 25], [320, 5, 18],
+  ];
+  const seen = new Set();
+  return profiles.map(([size, fps, quality]) => ({
+    size,
+    fps: Math.min(fps, maxFps),
+    quality,
+  })).filter((profile) => {
+    const key = profile.size + ":" + profile.fps + ":" + profile.quality;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
   });
 }
 
-function soundStickerFilter(fps) {
-  return "scale=512:512:force_original_aspect_ratio=increase:flags=lanczos" +
-    ",crop=512:512,fps=" + fps + ",setsar=1,format=yuva420p";
-}
-
-function preferredSoundStickerSetting(duration) {
-  if (duration > 15) return { fps: 8, quality: 45 };
-  if (duration > 8) return { fps: 12, quality: 65 };
-  return { fps: 15, quality: 65 };
-}
-
-async function mapWithConcurrency(items, limit, task) {
-  const results = new Array(items.length);
-  let next = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await task(items[index]);
-    }
-  });
-  const settled = await Promise.allSettled(workers);
-  const failed = settled.find((result) => result.status === "rejected");
-  if (failed) throw failed.reason;
-  return results;
-}
-
-async function measureSoundStickerBytesPerFrame(inputPath, dir, duration) {
-  const windows = soundStickerSampleWindows(duration);
-  const selection = windows.map(({ start, end }) =>
-    "between(t," + start.toFixed(3) + "," + end.toFixed(3) + ")"
-  ).join("+");
-  const filter = "fps=" + SOUND_STICKER_SAMPLE_FPS +
-    ",select='" + selection + "'" +
-    ",setpts=N/(" + SOUND_STICKER_SAMPLE_FPS + "*TB)" +
-    ",scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos" +
-    ",pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0,format=yuva420p";
-
-  return mapWithConcurrency(SOUND_STICKER_SAMPLE_QUALITY, 3, async (quality) => {
-    const samplePath = join(dir, "sample-q" + quality + ".webp");
-    await runProcess("ffmpeg", [
-      "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-      "-i", inputPath, "-t", String(duration),
-      "-map", "0:v:0", "-an",
-      "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
-      "-vf", filter,
-      "-c:v", "libwebp", "-lossless", "0", "-quality", String(quality),
-      "-compression_level", "6", "-preset", "picture",
-      "-loop", "0", "-f", "webp", samplePath,
-    ]);
-    try {
-      const sample = await readFile(samplePath);
-      if (!isAnimatedWebp(sample)) throw new Error("Sampel WebP tidak menghasilkan animasi yang valid.");
-      return [quality, sample.length / countAnimatedFrames(sample)];
-    } finally {
-      await rm(samplePath, { force: true }).catch(() => {});
-    }
-  }).then((measurements) => Object.fromEntries(measurements));
-}
-
-function planSoundStickerEncoding({ duration, bytesPerFrame, budgetBytes }) {
-  const allowedFps = SOUND_STICKER_FPS.filter((fps) => fps * duration <= SOUND_STICKER_MAX_FRAMES);
-  const fpsOptions = allowedFps.length ? allowedFps : [SOUND_STICKER_FPS[SOUND_STICKER_FPS.length - 1]];
-  const qualities = SOUND_STICKER_SAMPLE_QUALITY.filter((quality) => Number.isFinite(bytesPerFrame[quality]));
-  const predict = (fps, quality) => Math.ceil(bytesPerFrame[quality] * fps * duration);
-
-  for (const floor of [30, 12]) {
-    for (const fps of fpsOptions) {
-      for (const quality of qualities) {
-        if (quality < floor) break;
-        const predictedBytes = predict(fps, quality);
-        if (predictedBytes <= budgetBytes) return { fps, quality, predictedBytes };
-      }
-    }
-  }
-
-  const fps = fpsOptions[fpsOptions.length - 1];
-  for (const quality of qualities) {
-    const predictedBytes = predict(fps, quality);
-    if (predictedBytes <= budgetBytes) return { fps, quality, predictedBytes };
-  }
-  return {
-    fps,
-    quality: qualities[qualities.length - 1] ?? 6,
-    predictedBytes: predict(fps, qualities[qualities.length - 1] ?? 6),
-  };
-}
-
-function nextLighterSoundStickerSetting(current) {
-  const lowerQuality = SOUND_STICKER_SAMPLE_QUALITY.find((quality) => quality < current.quality);
-  const lowerFps = SOUND_STICKER_FPS.find((fps) => fps < current.fps);
-  if (lowerQuality !== undefined && current.quality > 12) return { fps: current.fps, quality: lowerQuality };
-  if (lowerFps !== undefined) return { fps: lowerFps, quality: current.quality };
-  if (lowerQuality !== undefined) return { fps: current.fps, quality: lowerQuality };
-  return null;
+function soundStickerFilter(fps, size = 512) {
+  return "scale=" + size + ":" + size + ":force_original_aspect_ratio=increase:flags=lanczos" +
+    ",crop=" + size + ":" + size + ",fps=" + fps + ",setsar=1,format=yuva420p";
 }
 
 export async function toSoundSticker(buffer) {
@@ -342,15 +262,15 @@ export async function toSoundSticker(buffer) {
     if (!hasAudio) return { sticker: await toAnimatedSticker(buffer), audio: null, seconds: Math.min(sourceDuration, 6), trimmed: false };
 
     const seconds = Math.min(sourceDuration, 30);
-    const maxStickerBytes = 500 * 1024;
+    const maxStickerBytes = SOUND_STICKER_MAX_BYTES;
 
-    const encodeSticker = async ({ fps, quality }) => {
+    const encodeSticker = async ({ size, fps, quality }) => {
       await runProcess("ffmpeg", [
         "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
         "-i", inputPath, "-t", String(seconds),
         "-map", "0:v:0", "-an",
         "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
-        "-vf", soundStickerFilter(fps),
+        "-vf", soundStickerFilter(fps, size),
         "-c:v", "libwebp", "-lossless", "0", "-quality", String(quality),
         "-compression_level", "6", "-preset", "picture",
         "-loop", "0", "-f", "webp", outputPath,
@@ -361,36 +281,21 @@ export async function toSoundSticker(buffer) {
     };
 
     let sticker = null;
-    let selected = preferredSoundStickerSetting(seconds);
-    let fullEncodes = 0;
+    let selected = null;
 
-    // Start with the reference encoder's duration-based 512px/FPS/quality profile.
-    // If the real output exceeds WhatsApp's 500 KiB sticker budget, use measured
-    // samples to select a lighter FPS/quality combination without shortening clips.
-    sticker = await encodeSticker(selected);
-    fullEncodes += 1;
-    if (sticker.length > maxStickerBytes) sticker = null;
-
-    if (!sticker) {
-      const bytesPerFrame = await measureSoundStickerBytesPerFrame(inputPath, dir, seconds);
-      let setting = planSoundStickerEncoding({
-        duration: seconds,
-        bytesPerFrame,
-        budgetBytes: Math.floor(maxStickerBytes * SOUND_STICKER_BUDGET_RATIO),
-      });
-
-      while (setting && fullEncodes < SOUND_STICKER_MAX_FULL_ENCODES) {
-        selected = setting;
-        sticker = await encodeSticker(setting);
-        fullEncodes += 1;
-        if (sticker.length <= maxStickerBytes) break;
-        sticker = null;
-        setting = nextLighterSoundStickerSetting(setting);
+    // Try a quality-first ladder. Every result is checked against the actual
+    // 500 KiB limit; a failed profile never prevents trying the next profile.
+    for (const profile of soundStickerProfiles(seconds)) {
+      const candidate = await encodeSticker(profile);
+      if (candidate.length <= maxStickerBytes) {
+        sticker = candidate;
+        selected = profile;
+        break;
       }
     }
 
     if (!sticker) {
-      throw new Error("Video 30 detik penuh tidak muat dalam batas 500 KB meskipun FPS dan kualitas sudah dioptimalkan. Durasi tidak dipotong; coba video dengan gerakan lebih sederhana.");
+      throw new Error("Video terlalu kompleks untuk batas 500 KB. Kompresor sudah mencoba beberapa kombinasi resolusi, FPS, dan kualitas tanpa memotong durasi. Coba video yang lebih singkat atau gerakannya lebih sederhana.");
     }
 
     await runProcess("ffmpeg", [
@@ -411,6 +316,7 @@ export async function toSoundSticker(buffer) {
       trimmed: sourceDuration > seconds + 0.25,
       fps: selected?.fps ?? null,
       quality: selected?.quality ?? null,
+      resolution: selected?.size ?? null,
       stickerBytes: sticker.length,
     };
   } finally {
