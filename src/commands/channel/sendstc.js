@@ -2,10 +2,10 @@ import { generateWAMessageFromContent, prepareWAMessageMedia } from '@whiskeysoc
 
 export const command = {
   name: 'sendstc',
-  description: 'Membuat sound sticker dari video/audio PM lalu mengirimkannya ke Channel owner.',
+  description: 'Membuat sound sticker dari video/audio PM lalu mengirimkannya ke Channel pribadi pengguna.',
   category: 'sticker',
   usage: 'sendstc (reply/kirim video atau audio di PM)',
-  permission: 'owner',
+  permission: 'user',
   minArgs: 0,
   maxArgs: 0,
   cooldown: 8000,
