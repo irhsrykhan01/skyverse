@@ -94,9 +94,15 @@ export function installWAPProtoSoundStickerPatch() {
   const originalToObject = Message.toObject;
 
   Message.fromObject = function fromObjectWithSoundSticker(value) {
-    const audio = value?.stickerMessage?.audioMessage;
-    const emoji = value?.stickerMessage?.stickerEmoji;
-    const result = originalFromObject.call(this, value);
+    const envelopeSticker = value?.audioStickerMessage?.message?.stickerMessage;
+    const normalized = envelopeSticker
+      ? { ...value, stickerMessage: envelopeSticker }
+      : value;
+    if (envelopeSticker) delete normalized.audioStickerMessage;
+
+    const audio = normalized?.stickerMessage?.audioMessage;
+    const emoji = normalized?.stickerMessage?.stickerEmoji;
+    const result = originalFromObject.call(this, normalized);
     if (audio && result.stickerMessage) {
       result.stickerMessage.audioMessage = Message.AudioMessage.fromObject(audio);
       if (emoji) result.stickerMessage.stickerEmoji = String(emoji);
