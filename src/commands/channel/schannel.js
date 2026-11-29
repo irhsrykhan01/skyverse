@@ -45,7 +45,7 @@ export const command = {
       ),
       prepareWAMessageMedia(
         { audio: output.audio, mimetype: 'audio/ogg; codecs=opus', ptt: false },
-        { upload, jid: channel.id },
+        { upload, newsletter: true },
       ),
     ]);
 
