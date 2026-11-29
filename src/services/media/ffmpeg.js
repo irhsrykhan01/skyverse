@@ -420,9 +420,77 @@ export async function toSoundSticker(buffer) {
 
 
 // Dedicated legacy profile for the ordinary .sticker command. Keep separate from .sch.
+const STICKER_COMMAND_SAMPLE_FPS = 10;
+const STICKER_COMMAND_QUALITIES = [82, 76, 70, 64, 58, 52, 46, 40, 35, 30];
+const STICKER_COMMAND_FPS = [15, 12, 10, 8, 6, 5, 4];
+const STICKER_COMMAND_MAX_FRAMES = 180;
+const STICKER_COMMAND_BUDGET = 470 * 1024;
+const STICKER_COMMAND_MAX_ENCODINGS = 5;
+
+function stickerCommandSampleWindows(duration) {
+  const windowSeconds = Math.min(1, duration);
+  if (duration <= 3) return [{ start: 0, end: duration }];
+  return Array.from({ length: 3 }, (_, index) => {
+    const start = ((duration - windowSeconds) * (index + 0.5)) / 3;
+    return { start, end: start + windowSeconds };
+  });
+}
+
+function stickerCommandFilter(fps) {
+  return 'fps=' + fps + ',scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0,setsar=1,format=yuva420p';
+}
+
+async function measureStickerCommandBytesPerFrame(inputPath, dir, duration) {
+  const windows = stickerCommandSampleWindows(duration);
+  const selection = windows.map(({ start, end }) => 'between(t,' + start.toFixed(3) + ',' + end.toFixed(3) + ')').join('+');
+  const filter = 'fps=' + STICKER_COMMAND_SAMPLE_FPS + ",select='" + selection + "',setpts=N/(" + STICKER_COMMAND_SAMPLE_FPS + '*TB),scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0,setsar=1,format=yuva420p';
+  return mapWithConcurrency(STICKER_COMMAND_QUALITIES, 3, async (quality) => {
+    const samplePath = join(dir, 'sticker-sample-q' + quality + '.webp');
+    await runProcess('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+      '-i', inputPath, '-t', String(duration),
+      '-map', '0:v:0', '-an',
+      '-map_metadata', '-1', '-map_chapters', '-1', '-sn', '-dn',
+      '-vf', filter,
+      '-c:v', 'libwebp', '-lossless', '0', '-quality', String(quality),
+      '-compression_level', '6', '-preset', 'picture',
+      '-loop', '0', '-f', 'webp', samplePath,
+    ]);
+    try {
+      const sample = await readFile(samplePath);
+      if (!isAnimatedWebp(sample)) throw new Error('Sampel WebP tidak menghasilkan animasi yang valid.');
+      return [quality, sample.length / countAnimatedFrames(sample)];
+    } finally {
+      await rm(samplePath, { force: true }).catch(() => {});
+    }
+  }).then((measurements) => Object.fromEntries(measurements));
+}
+
+function planStickerCommandEncoding({ duration, bytesPerFrame }) {
+  const fpsOptions = STICKER_COMMAND_FPS.filter((fps) => fps * duration <= STICKER_COMMAND_MAX_FRAMES);
+  const allowedFps = fpsOptions.length ? fpsOptions : [STICKER_COMMAND_FPS[STICKER_COMMAND_FPS.length - 1]];
+  for (const fps of allowedFps) {
+    for (const quality of STICKER_COMMAND_QUALITIES) {
+      const measured = bytesPerFrame[quality];
+      if (!Number.isFinite(measured)) continue;
+      const predictedBytes = Math.ceil(measured * fps * duration * 1.08 + 2048);
+      if (predictedBytes <= STICKER_COMMAND_BUDGET) return { fps, quality, predictedBytes, duration };
+    }
+  }
+  return { fps: allowedFps[allowedFps.length - 1], quality: STICKER_COMMAND_QUALITIES[STICKER_COMMAND_QUALITIES.length - 1], predictedBytes: Infinity, duration };
+}
+
+function nextStickerCommandEncoding(current) {
+  const lowerQuality = STICKER_COMMAND_QUALITIES.find((quality) => quality < current.quality);
+  if (lowerQuality !== undefined) return { fps: current.fps, quality: lowerQuality, duration: current.duration };
+  const lowerFps = STICKER_COMMAND_FPS.find((fps) => fps < current.fps && fps * current.duration <= STICKER_COMMAND_MAX_FRAMES);
+  if (lowerFps !== undefined) return { fps: lowerFps, quality: current.quality, duration: current.duration };
+  return null;
+}
+
 export async function toSoundStickerForStickerCommand(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 32) throw new Error('Video kosong atau tidak valid.');
-  const dir = await mkdtemp(join(tmpdir(), 'skyverse-sound-sticker-'));
+  const dir = await mkdtemp(join(tmpdir(), 'skyverse-sticker-command-'));
   const inputPath = join(dir, 'input.mp4');
   const audioPath = join(dir, 'audio.ogg');
   try {
@@ -435,11 +503,38 @@ export async function toSoundStickerForStickerCommand(buffer) {
     const hasAudio = metadata.streams.some((stream) => stream.codec_type === 'audio');
     if (!hasAudio) return { sticker: await toAnimatedSticker(buffer), audio: null, seconds: Math.min(sourceDuration, 6), trimmed: false };
     const seconds = Math.min(sourceDuration, 30);
-
+    const encodeSticker = async ({ fps, quality }) => {
+      const outputPath = join(dir, 'sticker-' + fps + 'fps-q' + quality + '.webp');
+      await runProcess('ffmpeg', [
+        '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+        '-i', inputPath, '-t', String(seconds),
+        '-map', '0:v:0', '-an',
+        '-map_metadata', '-1', '-map_chapters', '-1', '-sn', '-dn',
+        '-vf', stickerCommandFilter(fps),
+        '-c:v', 'libwebp', '-lossless', '0', '-quality', String(quality),
+        '-compression_level', '6', '-preset', 'picture',
+        '-loop', '0', '-f', 'webp', outputPath,
+      ]);
+      const candidate = await readFile(outputPath);
+      if (!isAnimatedWebp(candidate)) throw new Error('FFmpeg tidak menghasilkan animasi WebP yang valid.');
+      return candidate;
+    };
+    const bytesPerFrame = await measureStickerCommandBytesPerFrame(inputPath, dir, seconds);
+    let setting = planStickerCommandEncoding({ duration: seconds, bytesPerFrame });
+    let sticker = null;
+    let encodings = 0;
+    while (setting && encodings < STICKER_COMMAND_MAX_ENCODINGS) {
+      sticker = await encodeSticker(setting);
+      encodings += 1;
+      if (sticker.length <= MAX_ANIMATED_STICKER_BYTES) break;
+      sticker = null;
+      setting = nextStickerCommandEncoding(setting);
+    }
+    if (!sticker) throw new Error('Video masih melewati batas 500 KB pada kualitas minimum 30 dan kanvas stiker 512×512. Resolusi tidak akan diperkecil secara ekstrem; coba video dengan gerakan lebih sederhana.');
     await runProcess('ffmpeg', [
       '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
       '-i', inputPath, '-t', String(seconds),
-      '-map', '0:a:0', '-vn', '-map_metadata', '-1',
+      '-map', '0:a:0', '-vn', '-map_metadata', '-1', '-map_chapters', '-1',
       '-c:a', 'libopus', '-b:a', '32k', '-vbr', 'on',
       '-application', 'audio', '-frame_duration', '20',
       '-ar', '48000', '-ac', '1', '-f', 'ogg', audioPath,
@@ -447,35 +542,7 @@ export async function toSoundStickerForStickerCommand(buffer) {
     const audio = await readFile(audioPath);
     if (audio.length < 100 || audio.subarray(0, 4).toString('ascii') !== 'OggS') throw new Error('Audio Opus hasil konversi tidak valid.');
     if (audio.length > 950 * 1024) throw new Error('Audio hasil kompresi melewati batas ukuran sound sticker.');
-
-    let sticker = null;
-    const profiles = [
-      { dimension: 512, quality: 30 },
-      { dimension: 384, quality: 25 },
-      { dimension: 320, quality: 20 },
-      { dimension: 256, quality: 15 },
-      { dimension: 192, quality: 10 },
-      { dimension: 160, quality: 5 },
-      { dimension: 128, quality: 0 },
-    ];
-    for (const { dimension, quality } of profiles) {
-      const outputPath = join(dir, `sticker-${dimension}-${quality}.webp`);
-      await runProcess('ffmpeg', [
-        '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
-        '-i', inputPath, '-t', String(seconds),
-        '-map', '0:v:0', '-an',
-        '-vf', `fps=21,scale=${dimension}:${dimension}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${dimension}:${dimension}:(ow-iw)/2:(oh-ih)/2:color=black@0,format=rgba`,
-        '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(quality),
-        '-compression_level', '0', '-loop', '0', '-f', 'webp', outputPath,
-      ]);
-      const candidate = await readFile(outputPath);
-      if (isAnimatedWebp(candidate) && candidate.length <= 500 * 1024) {
-        sticker = candidate;
-        break;
-      }
-    }
-    if (!sticker) throw new Error('Video terlalu kompleks untuk batas ukuran sticker. Coba video yang lebih sederhana atau lebih pendek; FPS tetap dijaga minimal 21.');
-    return { sticker, audio, seconds, trimmed: sourceDuration > 30 };
+    return { sticker, audio, seconds, trimmed: sourceDuration > 30, fps: setting?.fps ?? null, quality: setting?.quality ?? null, stickerBytes: sticker.length };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
