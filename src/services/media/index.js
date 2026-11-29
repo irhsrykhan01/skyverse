@@ -12,3 +12,5 @@ export {
   toSmeme,
   toStickerWatermark,
 } from './ffmpeg.js';
+
+export { toChannelSoundSticker } from './channel-sound-sticker.js';
