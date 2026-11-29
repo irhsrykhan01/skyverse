@@ -422,10 +422,10 @@ export async function toSoundSticker(buffer) {
 // Dedicated legacy profile for the ordinary .sticker command. Keep separate from .sch.
 const STICKER_COMMAND_SAMPLE_FPS = 10;
 const STICKER_COMMAND_QUALITIES = [82, 76, 70, 64, 58, 52, 46, 40, 35, 30];
-const STICKER_COMMAND_FPS = [15, 12, 10, 8, 6, 5, 4];
+const STICKER_COMMAND_FPS = [15, 12, 10, 8, 6, 5, 4, 3, 2];
 const STICKER_COMMAND_MAX_FRAMES = 180;
 const STICKER_COMMAND_BUDGET = 470 * 1024;
-const STICKER_COMMAND_MAX_ENCODINGS = 5;
+const STICKER_COMMAND_MAX_ENCODINGS = 60;
 
 function stickerCommandSampleWindows(duration) {
   const windowSeconds = Math.min(1, duration);
@@ -482,10 +482,23 @@ function planStickerCommandEncoding({ duration, bytesPerFrame }) {
 
 function nextStickerCommandEncoding(current) {
   const qualityIndex = STICKER_COMMAND_QUALITIES.indexOf(current.quality);
-  const nextQuality = STICKER_COMMAND_QUALITIES[Math.min(qualityIndex + 3, STICKER_COMMAND_QUALITIES.length - 1)];
-  if (qualityIndex >= 0 && nextQuality < current.quality) return { fps: current.fps, quality: nextQuality, duration: current.duration };
-  const lowerFps = STICKER_COMMAND_FPS.find((fps) => fps < current.fps && fps * current.duration <= STICKER_COMMAND_MAX_FRAMES);
-  if (lowerFps !== undefined) return { fps: lowerFps, quality: current.quality, duration: current.duration };
+  const nextQuality = STICKER_COMMAND_QUALITIES[qualityIndex + 1];
+  if (nextQuality !== undefined) {
+    return { fps: current.fps, quality: nextQuality, duration: current.duration };
+  }
+
+  const lowerFps = STICKER_COMMAND_FPS.find((fps) =>
+    fps < current.fps && fps * current.duration <= STICKER_COMMAND_MAX_FRAMES
+  );
+  if (lowerFps !== undefined) {
+    // Once every quality at this FPS has failed, reduce frame rate and retry
+    // from the best quality. This avoids exhausting the retry budget at one FPS.
+    return {
+      fps: lowerFps,
+      quality: STICKER_COMMAND_QUALITIES[0],
+      duration: current.duration,
+    };
+  }
   return null;
 }
 
@@ -531,7 +544,11 @@ export async function toSoundStickerForStickerCommand(buffer) {
       sticker = null;
       setting = nextStickerCommandEncoding(setting);
     }
-    if (!sticker) throw new Error('Video masih melewati batas 500 KB pada kualitas minimum 30 dan kanvas stiker 512×512. Resolusi tidak akan diperkecil secara ekstrem; coba video dengan gerakan lebih sederhana.');
+    if (!sticker) {
+      throw new Error(
+        'Video masih melewati batas 500 KB setelah semua kombinasi kualitas dan FPS dicoba hingga 2 FPS pada kanvas 512×512. Resolusi tidak diperkecil secara ekstrem; coba video yang lebih singkat atau gerakannya lebih sederhana.'
+      );
+    }
     await runProcess('ffmpeg', [
       '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
       '-i', inputPath, '-t', String(seconds),
