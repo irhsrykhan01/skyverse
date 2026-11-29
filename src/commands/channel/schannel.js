@@ -53,19 +53,33 @@ export const command = {
       throw new Error('Gagal menyiapkan media sound sticker untuk Channel.');
     }
 
+    const stickerPayload = {
+      ...stickerContent.stickerMessage,
+      mimetype: 'image/webp',
+      width: 512,
+      height: 512,
+      isAnimated: true,
+      isAvatar: false,
+      isAiSticker: false,
+      isLottie: false,
+      stickerSentTs: Date.now(),
+      stickerEmoji: '🎵',
+      audioMessage: {
+        ...audioContent.audioMessage,
+        mimetype: 'audio/ogg; codecs=opus',
+        seconds: output.seconds,
+      },
+    };
+
+    // audioStickerMessage is the native envelope; the WAProto adapter below
+    // maps it to Baileys' internal stickerMessage shape before field-134 encoding.
     const generated = generateWAMessageFromContent(
       channel.id,
       {
-        stickerMessage: {
-          ...stickerContent.stickerMessage,
-          mimetype: 'image/webp',
-          isAnimated: true,
-          stickerSentTs: Date.now(),
-          audioMessage: {
-            ...audioContent.audioMessage,
-            mimetype: 'audio/ogg; codecs=opus',
+        audioStickerMessage: {
+          message: {
+            stickerMessage: stickerPayload,
           },
-          stickerEmoji: '🎵',
         },
       },
       { userJid: ctx.socket.user?.id },
