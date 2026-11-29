@@ -1,4 +1,5 @@
-import { generateWAMessageFromContent, prepareWAMessageMedia } from '@whiskeysockets/baileys';
+import { prepareWAMessageMedia } from '@whiskeysockets/baileys';
+import crypto from 'node:crypto';
 
 export const command = {
   name: 'sendstc',
@@ -50,33 +51,47 @@ export const command = {
       throw new Error('Gagal menyiapkan media sound sticker untuk Channel.');
     }
 
-    const generated = generateWAMessageFromContent(
-      channel.id,
-      {
-        stickerMessage: {
-          ...stickerMedia.stickerMessage,
-          mimetype: 'image/webp',
-          isAnimated: true,
-          width: 512,
-          height: 512,
-          stickerSentTs: Date.now(),
-          isAvatar: false,
-          isAiSticker: false,
-          isLottie: false,
-          audioMessage: {
-            ...audioMedia.audioMessage,
-            mimetype: 'audio/ogg; codecs=opus',
-            seconds: output.seconds,
-          },
-          stickerEmoji: '🎵',
+    const stickerPayload = {
+      ...stickerMedia.stickerMessage,
+      mimetype: 'image/webp',
+      isAnimated: true,
+      width: 512,
+      height: 512,
+      stickerSentTs: Date.now(),
+      isAvatar: false,
+      isAiSticker: false,
+      isLottie: false,
+      audioMessage: {
+        ...audioMedia.audioMessage,
+        mimetype: 'audio/ogg; codecs=opus',
+        seconds: output.seconds,
+      },
+      stickerEmoji: '🎵',
+    };
+
+    // Channel membutuhkan envelope audioStickerMessage, bukan stickerMessage biasa.
+    // Jangan sertakan quoted/context dari PM karena berasal dari chat berbeda.
+    const relayPayload = {
+      messageContextInfo: {
+        messageSecret: crypto.randomBytes(32),
+        limitSharingV2: {
+          sharingLimited: false,
+          trigger: 1,
+          limitSharingSettingTimestamp: Date.now(),
+          initiatedByMe: true,
         },
       },
-      { userJid: ctx.socket.user?.id },
-    );
+      audioStickerMessage: {
+        message: {
+          stickerMessage: stickerPayload,
+        },
+      },
+    };
 
-    // Gunakan WAProto patch SkyVerse; jangan bawa quoted/context dari PM.
-    await ctx.socket.relayMessage(channel.id, generated.message, {
-      messageId: generated.key.id,
+    await ctx.socket.relayMessage(channel.id, relayPayload, {
+      messageId: typeof ctx.socket.generateMessageTag === 'function'
+        ? ctx.socket.generateMessageTag()
+        : `skyverse-${Date.now()}`,
     });
 
     const durationNote = output.trimmed
