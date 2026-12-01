@@ -3,6 +3,7 @@ import makeWASocket, {
   Browsers,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
 } from '@whiskeysockets/baileys';
 import { Boom } from '@hapi/boom';
@@ -30,11 +31,27 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
 
   async function resolveWhatsAppVersion() {
     try {
-      const { version } = await fetchLatestBaileysVersion();
-      return version;
-    } catch {
-      return undefined;
+      const result = await fetchLatestWaWebVersion();
+      if (Array.isArray(result?.version) && result.version.length === 3) {
+        logger.info(`Menggunakan versi WhatsApp Web live: ${result.version.join('.')}`);
+        return result.version;
+      }
+    } catch (error) {
+      logger.warn(`Gagal mengambil versi WhatsApp Web live = ${error?.message ?? String(error)}`);
     }
+
+    try {
+      const result = await fetchLatestBaileysVersion();
+      if (Array.isArray(result?.version) && result.version.length === 3) {
+        logger.warn(`Fallback ke versi Baileys: ${result.version.join('.')}`);
+        return result.version;
+      }
+    } catch (error) {
+      logger.warn(`Gagal mengambil versi fallback Baileys = ${error?.message ?? String(error)}`);
+    }
+
+    logger.warn('Versi WhatsApp tidak berhasil diperbarui; Baileys akan menggunakan versi bawaannya.');
+    return undefined;
   }
 
   async function connect() {
