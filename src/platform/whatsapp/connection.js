@@ -1,3 +1,4 @@
+import { rm } from 'node:fs/promises';
 import makeWASocket, {
   Browsers,
   DisconnectReason,
@@ -24,6 +25,7 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
   let stopping = false;
   let reconnectTimer = null;
   let reconnectAttempt = 0;
+  let forceQrNextConnection = false;
   const baileysLogger = createWhatsAppLogger(config.whatsappLogLevel);
 
   async function resolveWhatsAppVersion() {
@@ -40,7 +42,8 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
 
     const { state, saveCreds } = await loadAuthState(config.authPath);
     const version = await resolveWhatsAppVersion();
-    const pairingEnabled = Boolean(config.usePairingCode) && !state.creds.registered;
+    const pairingEnabled = Boolean(config.usePairingCode) && !state.creds.registered && !forceQrNextConnection;
+    forceQrNextConnection = false;
     let pairingRequested = false;
 
     socket = makeWASocket({
@@ -96,8 +99,22 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
         const loggedOut = statusCode === DisconnectReason.loggedOut;
         socket = null;
 
-        if (stopping || loggedOut) {
+        if (stopping) {
           logger.warn(`WhatsApp terputus${statusCode ? ` (kode ${statusCode})` : ''}.`);
+          return;
+        }
+
+        if (loggedOut) {
+          logger.warn('Sesi WhatsApp sudah logout. Menghapus sesi lama agar QR baru dapat dibuat...');
+          try {
+            await rm(config.authPath, { recursive: true, force: true });
+            forceQrNextConnection = true;
+            reconnectAttempt = 0;
+            logger.info('Sesi lama berhasil dibersihkan. SkyVerse akan membuat koneksi baru dan menampilkan QR.');
+            scheduleReconnect(statusCode);
+          } catch (error) {
+            logger.error(`Gagal membersihkan sesi WhatsApp = ${error?.message ?? String(error)}. Hapus folder auth secara manual lalu restart.`);
+          }
           return;
         }
 
