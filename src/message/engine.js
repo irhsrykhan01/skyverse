@@ -115,8 +115,11 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
   async function handleMessage(socket, message) {
     if (!message?.message) return;
-    prune(); rememberNewsletterMessage(message); rememberGroupMessage(message);
     const chatId = message.key?.remoteJid;
+    // SkyVerse only processes messages originating from WhatsApp groups.
+    // Ignore private chats, channels, status, broadcasts, and unknown JID types.
+    if (typeof chatId !== 'string' || !chatId.endsWith('@g.us')) return;
+    prune(); rememberGroupMessage(message);
     const messageId = message.key?.id;
     const senderJid = message.key?.participant || message.key?.participantAlt || chatId;
     if (!chatId || !messageId || STATUS_JIDS.has(chatId) || message.key?.fromMe) return;
