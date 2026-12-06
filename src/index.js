@@ -101,12 +101,29 @@ for (const signal of shutdownSignals) {
   });
 }
 
+let fatalShutdownStarted = false;
+
+async function shutdownAfterFatal(label, error) {
+  if (fatalShutdownStarted) return;
+  fatalShutdownStarted = true;
+  logger.error(`Error fatal (${label}) = ${getErrorMessage(error)}`);
+  const forceExit = setTimeout(() => process.exit(1), 15_000);
+  try {
+    await lifecycle?.stop(label);
+  } catch (shutdownError) {
+    logger.error(`Error fatal shutdown = ${getErrorMessage(shutdownError)}`);
+  } finally {
+    clearTimeout(forceExit);
+    process.exit(1);
+  }
+}
+
 process.on('uncaughtException', (error) => {
-  logger.error(`Error fatal = ${getErrorMessage(error)}`);
+  void shutdownAfterFatal('uncaughtException', error);
 });
 
 process.on('unhandledRejection', (reason) => {
-  logger.error(`Error async = ${getErrorMessage(reason)}`);
+  void shutdownAfterFatal('unhandledRejection', reason);
 });
 
 main().catch((error) => {
