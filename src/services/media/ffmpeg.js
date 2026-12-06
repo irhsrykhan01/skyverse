@@ -24,13 +24,15 @@ async function acquireProcessSlot() {
     throw new Error('Server sedang memproses terlalu banyak media. Coba lagi sebentar.');
   }
   await new Promise((resolve) => processWaiters.push(resolve));
-  activeProcesses += 1;
 }
 
 function releaseProcessSlot() {
-  activeProcesses = Math.max(0, activeProcesses - 1);
   const next = processWaiters.shift();
-  if (next) next();
+  if (next) {
+    next();
+    return;
+  }
+  activeProcesses = Math.max(0, activeProcesses - 1);
 }
 
 function appendBounded(current, chunk) {
