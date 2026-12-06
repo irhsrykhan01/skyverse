@@ -70,22 +70,19 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       state.scheduled = false;
       state.running = true;
       activeChatWorkers += 1;
+      const task = state.messages.shift();
+      pendingMessages -= 1;
 
       void (async () => {
         try {
-          while (state.messages.length) {
-            const task = state.messages.shift();
-            pendingMessages -= 1;
-            try {
-              await handleMessage(task.socket, task.message);
-            } catch (error) {
-              logger.error(`Message processing failed = ${error?.message ?? String(error)}`, { chatId });
-            }
-          }
+          await handleMessage(task.socket, task.message);
+        } catch (error) {
+          logger.error(`Message processing failed = ${error?.message ?? String(error)}`, { chatId });
         } finally {
           state.running = false;
           activeChatWorkers -= 1;
           if (state.messages.length) {
+            // Re-queue this chat at the tail so busy groups cannot starve others.
             if (!state.scheduled) {
               state.scheduled = true;
               readyChats.push(chatId);
