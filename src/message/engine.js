@@ -52,6 +52,77 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const afk = createAfkService(repositories);
   const antidelete = createAntideleteService(repositories);
 
+  // Keep commands from the same group ordered while allowing independent groups
+  // to progress concurrently. The bounded queue prevents memory growth during bursts.
+  const MAX_ACTIVE_CHAT_WORKERS = 4;
+  const MAX_PENDING_MESSAGES = 250;
+  const chatQueues = new Map();
+  const readyChats = [];
+  let activeChatWorkers = 0;
+  let pendingMessages = 0;
+
+  function pumpMessageQueues() {
+    while (activeChatWorkers < MAX_ACTIVE_CHAT_WORKERS && readyChats.length) {
+      const chatId = readyChats.shift();
+      const state = chatQueues.get(chatId);
+      if (!state || state.running || !state.messages.length) continue;
+
+      state.scheduled = false;
+      state.running = true;
+      activeChatWorkers += 1;
+
+      void (async () => {
+        try {
+          while (state.messages.length) {
+            const task = state.messages.shift();
+            pendingMessages -= 1;
+            try {
+              await handleMessage(task.socket, task.message);
+            } catch (error) {
+              logger.error(`Message processing failed = ${error?.message ?? String(error)}`, { chatId });
+            }
+          }
+        } finally {
+          state.running = false;
+          activeChatWorkers -= 1;
+          if (state.messages.length) {
+            if (!state.scheduled) {
+              state.scheduled = true;
+              readyChats.push(chatId);
+            }
+          } else {
+            chatQueues.delete(chatId);
+          }
+          pumpMessageQueues();
+        }
+      })();
+    }
+  }
+
+  function enqueueMessage(socket, message) {
+    const chatId = message?.key?.remoteJid;
+    // SkyVerse intentionally remains group-only; private chats and channels are ignored.
+    if (typeof chatId !== 'string' || !chatId.endsWith('@g.us')) return;
+    if (pendingMessages >= MAX_PENDING_MESSAGES) {
+      logger.warn('Message queue is full; incoming message skipped.', { chatId, limit: MAX_PENDING_MESSAGES });
+      return;
+    }
+
+    let state = chatQueues.get(chatId);
+    if (!state) {
+      state = { messages: [], running: false, scheduled: false };
+      chatQueues.set(chatId, state);
+    }
+    state.messages.push({ socket, message });
+    pendingMessages += 1;
+
+    if (!state.running && !state.scheduled) {
+      state.scheduled = true;
+      readyChats.push(chatId);
+    }
+    pumpMessageQueues();
+  }
+
   function prune() {
     const now = Date.now();
     for (const [id, timestamp] of seen) if (now - timestamp > seenTtl) seen.delete(id);
@@ -269,9 +340,9 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       const existing = repositories.users.get(lid);
       if (existing) repositories.users.upsert({ jid: lid, phoneJid: pn, pushName: existing.push_name, isBot: Boolean(existing.is_bot) });
     });
-    socket.ev.on('messages.upsert', async ({ messages, type }) => {
+    socket.ev.on('messages.upsert', ({ messages, type }) => {
       if (type && type !== 'notify') return;
-      for (const message of messages ?? []) try { await handleMessage(socket, message); } catch (error) { logger.error(`Error = ${error?.message ?? String(error)}`); }
+      for (const message of messages ?? []) enqueueMessage(socket, message);
     });
     socket.ev.on('messages.delete', async (event) => { try { await handleDeletedMessages(socket, Array.isArray(event?.keys) ? event.keys : []); } catch (error) { logger.error(`Error anti-delete = ${error?.message ?? String(error)}`); } });
     socket.ev.on('group-participants.update', async (event) => { try { await handleParticipantsUpdate(socket, event); } catch (error) { logger.error(`Error group participants = ${error?.message ?? String(error)}`); } });
