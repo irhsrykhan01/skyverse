@@ -7,19 +7,87 @@ const MAX_STATIC_STICKER_BYTES = 100 * 1024;
 const MAX_ANIMATED_STICKER_BYTES = 500 * 1024;
 const MAX_ANIMATED_FRAMES = 180;
 
-function runProcess(command, args) {
+const PROCESS_TIMEOUT_MS = 120_000;
+const PROCESS_KILL_GRACE_MS = 2_000;
+const MAX_PROCESS_LOG_BYTES = 64 * 1024;
+const MAX_ACTIVE_PROCESSES = 2;
+const MAX_WAITING_PROCESSES = 16;
+let activeProcesses = 0;
+const processWaiters = [];
+
+async function acquireProcessSlot() {
+  if (activeProcesses < MAX_ACTIVE_PROCESSES) {
+    activeProcesses += 1;
+    return;
+  }
+  if (processWaiters.length >= MAX_WAITING_PROCESSES) {
+    throw new Error('Server sedang memproses terlalu banyak media. Coba lagi sebentar.');
+  }
+  await new Promise((resolve) => processWaiters.push(resolve));
+  activeProcesses += 1;
+}
+
+function releaseProcessSlot() {
+  activeProcesses = Math.max(0, activeProcesses - 1);
+  const next = processWaiters.shift();
+  if (next) next();
+}
+
+function appendBounded(current, chunk) {
+  const next = current + chunk.toString();
+  return next.length > MAX_PROCESS_LOG_BYTES ? next.slice(-MAX_PROCESS_LOG_BYTES) : next;
+}
+
+async function runProcess(command, args, { timeoutMs = PROCESS_TIMEOUT_MS } = {}) {
+  await acquireProcessSlot();
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    const stdout = [];
-    const stderr = [];
-    child.stdout.on('data', (chunk) => stdout.push(chunk));
-    child.stderr.on('data', (chunk) => stderr.push(chunk));
-    child.once('error', (error) => reject(new Error(`${command} tidak tersedia: ${error.message}`)));
-    child.once('close', (code) => {
-      const out = Buffer.concat(stdout).toString();
-      const err = Buffer.concat(stderr).toString().trim();
-      if (code === 0) return resolve({ stdout: out, stderr: err });
-      reject(new Error(`${command} gagal (${code}): ${err || out || 'unknown error'}`));
+    let child;
+    let settled = false;
+    let timedOut = false;
+    let stdout = '';
+    let stderr = '';
+    let killTimer = null;
+
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      child?.kill('SIGTERM');
+      killTimer = setTimeout(() => child?.kill('SIGKILL'), PROCESS_KILL_GRACE_MS);
+      killTimer.unref?.();
+    }, timeoutMs);
+
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      if (killTimer) clearTimeout(killTimer);
+      releaseProcessSlot();
+      callback(value);
+    };
+
+    try {
+      child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (error) {
+      finish(reject, new Error(command + ' tidak tersedia: ' + error.message));
+      return;
+    }
+
+    child.stdout.on('data', (chunk) => { stdout = appendBounded(stdout, chunk); });
+    child.stderr.on('data', (chunk) => { stderr = appendBounded(stderr, chunk); });
+    child.once('error', (error) => {
+      finish(reject, new Error(command + ' tidak tersedia: ' + error.message));
+    });
+    child.once('close', (code, signal) => {
+      const out = stdout.trim();
+      const err = stderr.trim();
+      if (timedOut) {
+        finish(reject, new Error(command + ' melewati batas waktu ' + Math.ceil(timeoutMs / 1000) + ' detik dan dihentikan.'));
+        return;
+      }
+      if (code === 0) {
+        finish(resolve, { stdout: out, stderr: err });
+        return;
+      }
+      finish(reject, new Error(command + ' gagal (' + (code ?? signal) + '): ' + (err || out || 'unknown error')));
     });
   });
 }
