@@ -50,9 +50,39 @@ export function findMediaSource(value, { baseUrl = 'https://api.siputzx.my.id' }
   return null;
 }
 
-function decodeDataUrl(value) {
+function decodeDataUrl(value, maxBytes) {
   const match = /^data:[^;]+;base64,(.+)$/is.exec(value);
-  return match ? Buffer.from(match[1], 'base64') : null;
+  if (!match) return null;
+  // Reject oversized encoded payloads before allocating the decoded Buffer.
+  if (match[1].length > Math.ceil(maxBytes * 4 / 3) + 8) {
+    throw new Error('Media dari provider terlalu besar untuk diproses.');
+  }
+  return Buffer.from(match[1], 'base64');
+}
+
+async function readBoundedResponse(response, maxBytes) {
+  if (!response.body?.getReader) {
+    throw new Error('Provider tidak mengirim stream media yang dapat dibaca.');
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error('Media dari provider terlalu besar untuk diproses.');
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
 }
 
 function likelyMediaBuffer(buffer, expectedType, contentType = '') {
@@ -85,7 +115,7 @@ export async function downloadMediaSource(source, { maxBytes = 12 * 1024 * 1024,
   }
 
   if (source.kind === 'data') {
-    const buffer = decodeDataUrl(source.value);
+    const buffer = decodeDataUrl(source.value, maxBytes);
     if (!buffer) throw new Error('Provider mengembalikan data media yang tidak valid.');
     if (buffer.length > maxBytes) throw new Error('Media dari provider terlalu besar untuk diproses.');
     const mime = String(source.value).match(/^data:([^;]+);/i)?.[1] ?? '';
@@ -104,8 +134,7 @@ export async function downloadMediaSource(source, { maxBytes = 12 * 1024 * 1024,
   const length = Number(response.headers.get('content-length') ?? 0);
   if (length > maxBytes) throw new Error('Media dari provider terlalu besar untuk diproses.');
 
-  const buffer = Buffer.from(await response.arrayBuffer());
-  if (buffer.length > maxBytes) throw new Error('Media dari provider terlalu besar untuk diproses.');
+  const buffer = await readBoundedResponse(response, maxBytes);
   if (!likelyMediaBuffer(buffer, expectedType, contentType)) {
     throw new Error('Provider tidak mengembalikan file media yang valid.');
   }
