@@ -190,7 +190,7 @@ function normalizeMediaItems(data, fallbackType = 'video', platform = '') {
 }
 
 async function btchDownload(client, baseUrl, platform, sourceUrl) {
-  const endpoint = withUrl(baseUrl.replace(/\\/+$/, '') + '/api/download/' + platform, sourceUrl);
+  const endpoint = withUrl(baseUrl.replace(/\/+$/, '') + '/api/download/' + platform, sourceUrl);
   const data = await requestJson(client, 'btch-downloader:' + platform, endpoint, {
     validate: (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value)),
   });
