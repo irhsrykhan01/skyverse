@@ -27,7 +27,7 @@ export function createRemoveBgProvider({
 
       const response = await client.requestBuffer(
         'clearbackdrop-removebg',
-        \`\${baseUrl.replace(/\/$/, '')}/remove-background\`,
+        `${baseUrl.replace(/\/$/, '')}/remove-background`,
         {
           method: 'POST',
           body: form,
