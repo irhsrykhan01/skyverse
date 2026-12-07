@@ -1,11 +1,13 @@
-const DEFAULT_BRAT_BASE_URL = 'https://aqul-brat.hf.space';
-const DEFAULT_NEXRAY_BASE_URL = 'https://api.nexray.web.id';
 import { createProviderHttpClient } from './http.js';
 
 const DEFAULT_BRAT_BASE_URL = 'https://aqul-brat.hf.space';
 const DEFAULT_NEXRAY_BASE_URL = 'https://api.nexray.web.id';
 const MAX_BRAT_TEXT_LENGTH = 250;
 const MAX_BRATVID_FRAMES = 24;
+
+function baseUrl(value) {
+  return String(value).replace(/\\/+$/, '');
+}
 
 async function requestMedia(client, provider, url, { maxBytes = 12 * 1024 * 1024 } = {}) {
   const response = await client.request(provider, url, {
