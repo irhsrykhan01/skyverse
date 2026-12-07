@@ -6,7 +6,7 @@ const MAX_BRAT_TEXT_LENGTH = 250;
 const MAX_BRATVID_FRAMES = 24;
 
 function baseUrl(value) {
-  return String(value).replace(/\\/+$/, '');
+  return String(value).replace(/\/+$/, '');
 }
 
 async function requestMedia(client, provider, url, { maxBytes = 12 * 1024 * 1024 } = {}) {
