@@ -13,9 +13,16 @@ import { normalizePhoneNumber } from '../security/identity.js';
 import { createRichMessage, htmlToText } from '../platform/whatsapp/rich.js';
 import { proto } from '@whiskeysockets/baileys';
 import { installWAPProtoSoundStickerPatch } from '../platform/whatsapp/sound-sticker-proto.js';
+import { setBoundedCacheEntry } from '../utils/bounded-cache.js';
+import { createDatabase } from '../database/database.js';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { getReconnectDelay } from '../platform/whatsapp/retry.js';
 
 assertReconnectPolicy();
+assertBoundedCachePolicy();
+await assertDatabaseSnapshotFlush();
 
 function assertReconnectPolicy() {
   assert(getReconnectDelay(1, () => 0) === 1600, 'Reconnect delay minimum jitter regression.');
@@ -23,6 +30,46 @@ function assertReconnectPolicy() {
   assert(getReconnectDelay(5, () => 0) === 24000, 'Reconnect delay capped backoff regression.');
   assert(getReconnectDelay(5, () => 1) === 30000, 'Reconnect delay maximum cap regression.');
   assert(getReconnectDelay(100, () => 1) === 30000, 'Reconnect delay must remain capped for long outages.');
+}
+
+function assertBoundedCachePolicy() {
+  const cache = new Map([['oldest', 1], ['recent', 2]]);
+  setBoundedCacheEntry(cache, 'newest', 3, 2);
+  assert(cache.size === 2 && !cache.has('oldest'), 'Bounded cache did not evict the oldest entry.');
+  assert(cache.get('recent') === 2 && cache.get('newest') === 3, 'Bounded cache lost retained entries.');
+  setBoundedCacheEntry(cache, 'recent', 4, 2);
+  assert([...cache.keys()].join(',') === 'newest,recent', 'Bounded cache update did not refresh insertion order.');
+  let rejected = false;
+  try { setBoundedCacheEntry(cache, 'invalid', 5, 0); } catch { rejected = true; }
+  assert(rejected, 'Bounded cache accepted an invalid capacity.');
+}
+
+async function assertDatabaseSnapshotFlush() {
+  const directory = await mkdtemp(join(tmpdir(), 'skyverse-p2-db-'));
+  const databasePath = join(directory, 'skyverse.sqlite');
+  const silentLogger = Object.freeze({ debug() {}, info() {}, warn() {}, error() {} });
+
+  try {
+    const database = await createDatabase(databasePath, silentLogger);
+    database.exec('CREATE TABLE p2_snapshot_test (id INTEGER PRIMARY KEY, value INTEGER NOT NULL)');
+    database.exec('INSERT INTO p2_snapshot_test (id, value) VALUES (1, 1)');
+
+    // Mutate after the first snapshot was captured, while its filesystem write is pending.
+    const firstFlush = database.persist();
+    database.exec('UPDATE p2_snapshot_test SET value = 2 WHERE id = 1');
+    await Promise.all([firstFlush, database.persist()]);
+    await database.close();
+
+    const reopened = await createDatabase(databasePath, silentLogger);
+    try {
+      const row = reopened.get('SELECT value FROM p2_snapshot_test WHERE id = 1');
+      assert(row?.value === 2, 'Latest database mutation was not persisted across an overlapping flush.');
+    } finally {
+      await reopened.close();
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 }
 
 function assert(condition, message) {
