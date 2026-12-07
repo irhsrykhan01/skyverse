@@ -1,8 +1,8 @@
+import { createProviderHttpClient } from './http.js';
+
 const USER_AGENT = 'SkyVerseDownloader/1.0 (+WhatsApp bot)';
-const CAPCUT_API_BASE = 'https://api.siputzx.my.id';
-const BTCH_API_BASE = 'https://btch-downloader-api-green.vercel.app';
-const TIKWM = 'https://www.tikwm.com/api/';
-const REQUEST_TIMEOUT_MS = 45_000;
+const DEFAULT_BTCH_API_BASE = 'https://btch-downloader-api-green.vercel.app';
+const DEFAULT_TIKWM_API = 'https://www.tikwm.com/api/';
 
 export function normalizeYouTubeUrl(value) {
   let parsed;
@@ -68,32 +68,16 @@ function withUrl(endpoint, sourceUrl) {
   return url;
 }
 
-async function requestJson(url) {
-  const response = await fetch(url, {
+async function requestJson(client, provider, url, options = {}) {
+  return client.requestJson(provider, url, {
+    timeoutMs: 45_000,
+    maxBytes: 4 * 1024 * 1024,
     headers: {
       accept: 'application/json',
       'user-agent': USER_AGENT,
     },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    ...options,
   });
-  const text = await response.text();
-  let data;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    const contentType = response.headers.get('content-type') ?? 'unknown content-type';
-    const preview = text.replace(/\s+/g, ' ').trim().slice(0, 180);
-    throw new Error('Provider mengirim respons non-JSON (HTTP ' + response.status + ', ' + contentType + ')' + (preview ? ': ' + preview : '.'));
-  }
-
-  if (!response.ok) {
-    const detail = data?.message ?? data?.error?.message ?? data?.error ?? 'HTTP ' + response.status;
-    throw new Error('Downloader gagal (' + response.status + '): ' + String(detail));
-  }
-  if (data?.success === false || data?.status === false || (typeof data?.code === 'number' && data.code !== 0)) {
-    throw new Error(String(data?.message ?? data?.msg ?? data?.error?.message ?? data?.error ?? 'Provider menolak permintaan.'));
-  }
-  return data;
 }
 
 function isMediaUrl(value) {
@@ -205,11 +189,13 @@ function normalizeMediaItems(data, fallbackType = 'video', platform = '') {
     });
 }
 
-async function btchDownload(platform, sourceUrl) {
-  const endpoint = withUrl(BTCH_API_BASE + '/api/download/' + platform, sourceUrl);
-  const data = await requestJson(endpoint);
-  if (!data || data.success !== true) {
-    const detail = data?.error?.message ?? data?.error ?? 'Respons API tidak valid.';
+async function btchDownload(client, baseUrl, platform, sourceUrl) {
+  const endpoint = withUrl(baseUrl.replace(/\\/+$/, '') + '/api/download/' + platform, sourceUrl);
+  const data = await requestJson(client, 'btch-downloader:' + platform, endpoint, {
+    validate: (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value)),
+  });
+  if (data?.success !== true) {
+    const detail = data?.error?.message ?? data?.error ?? data?.message ?? 'Respons API tidak valid.';
     throw new Error('btch-downloader API: ' + String(detail));
   }
   return data;
@@ -251,27 +237,63 @@ function normalizeTikwm(data) {
   };
 }
 
-export function createPublicDownloaderProvider() {
+export function createPublicDownloaderProvider({
+  baseUrl = DEFAULT_BTCH_API_BASE,
+  tikwmUrl = DEFAULT_TIKWM_API,
+  fetchImpl = globalThis.fetch,
+  httpOptions = {},
+} = {}) {
+  const client = createProviderHttpClient({
+    fetchImpl,
+    timeoutMs: 45_000,
+    maxResponseBytes: 4 * 1024 * 1024,
+    retries: 2,
+    failureThreshold: 3,
+    cooldownMs: 20_000,
+    ...httpOptions,
+  });
+
   async function capcut(url) {
-    const endpoint = withUrl(CAPCUT_API_BASE + '/api/d/capcut', url);
-    const data = await requestJson(endpoint);
-    const payload = data?.data ?? data?.result ?? data;
-    return { result: payload };
+    const data = await btchDownload(client, baseUrl, 'capcut', url);
+    return buildMediaResponse(data, 'CapCut');
   }
 
   async function tikwm(url) {
-    const endpoint = withUrl(TIKWM, url);
+    const endpoint = withUrl(tikwmUrl, url);
     endpoint.searchParams.set('hd', '1');
-    return normalizeTikwm(await requestJson(endpoint));
+    const data = await requestJson(client, 'tikwm', endpoint);
+    return normalizeTikwm(data);
+  }
+
+  async function tiktok(url) {
+    const sourceUrl = normalizeAllowedUrl(
+      url,
+      ['tiktok.com'],
+      'Masukkan URL video TikTok publik yang valid.',
+    );
+
+    try {
+      const data = await btchDownload(client, baseUrl, 'tiktok', sourceUrl);
+      return buildMediaResponse(data, 'TikTok');
+    } catch (primaryError) {
+      try {
+        return await tikwm(sourceUrl);
+      } catch (fallbackError) {
+        throw new AggregateError(
+          [primaryError, fallbackError],
+          'Semua provider TikTok sedang gagal. Coba lagi beberapa saat.',
+        );
+      }
+    }
   }
 
   async function instagram(url) {
-    const data = await btchDownload('instagram', normalizeInstagramUrl(url));
+    const data = await btchDownload(client, baseUrl, 'instagram', normalizeInstagramUrl(url));
     return buildMediaResponse(data, 'Instagram');
   }
 
   async function youtube(url) {
-    const data = await btchDownload('youtube', normalizeYouTubeUrl(url));
+    const data = await btchDownload(client, baseUrl, 'youtube', normalizeYouTubeUrl(url));
     const normalized = normalizeMediaItems(data, 'video', 'youtube');
     const raw = getRawResult(data);
     const video = normalized.find((item) => item.type === 'video')?.url
@@ -287,7 +309,7 @@ export function createPublicDownloaderProvider() {
   }
 
   async function youtubeMp3(url) {
-    const data = await btchDownload('youtube', normalizeYouTubeUrl(url));
+    const data = await btchDownload(client, baseUrl, 'youtube', normalizeYouTubeUrl(url));
     const normalized = normalizeMediaItems(data, 'video', 'youtube');
     const raw = getRawResult(data);
     const audio = normalized.find((item) => item.type === 'audio')?.url
@@ -297,17 +319,17 @@ export function createPublicDownloaderProvider() {
   }
 
   async function pinterest(url) {
-    const data = await btchDownload('pinterest', normalizePinterestUrl(url));
+    const data = await btchDownload(client, baseUrl, 'pinterest', normalizePinterestUrl(url));
     return buildMediaResponse(data, 'Pinterest');
   }
 
   async function twitter(url) {
-    const data = await btchDownload('twitter', normalizeTwitterUrl(url));
+    const data = await btchDownload(client, baseUrl, 'twitter', normalizeTwitterUrl(url));
     return buildMediaResponse(data, 'Twitter/X');
   }
 
   return Object.freeze({
-    tiktok: tikwm,
+    tiktok,
     youtube,
     youtubeMp3,
     instagram,
