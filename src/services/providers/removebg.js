@@ -1,30 +1,46 @@
-export function createRemoveBgProvider({ baseUrl = 'https://clearbackdrop.com/api/v1' } = {}) {
+import { createProviderHttpClient } from './http.js';
+
+export function createRemoveBgProvider({
+  baseUrl = 'https://clearbackdrop.com/api/v1',
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  const client = createProviderHttpClient({
+    fetchImpl,
+    timeoutMs: 45_000,
+    maxResponseBytes: 20 * 1024 * 1024,
+    retries: 2,
+    failureThreshold: 3,
+    cooldownMs: 30_000,
+  });
+
   return Object.freeze({
     async remove(buffer, { filename = 'image.jpg', mimeType = 'image/jpeg' } = {}) {
-      if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new Error('Input gambar kosong.');
+      if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+        throw new Error('Input gambar kosong.');
+      }
+      if (buffer.length > 20 * 1024 * 1024) {
+        throw new Error('Input gambar terlalu besar untuk diproses.');
+      }
 
       const form = new FormData();
       form.append('image', new Blob([buffer], { type: mimeType }), filename);
 
-      const response = await fetch(`${baseUrl.replace(/\/$/, '')}/remove-background`, {
-        method: 'POST',
-        body: form,
-        signal: AbortSignal.timeout(45_000),
-      });
+      const response = await client.requestBuffer(
+        'clearbackdrop-removebg',
+        `${baseUrl.replace(/\/$/, '')}/remove-background`,
+        {
+          method: 'POST',
+          body: form,
+          timeoutMs: 45_000,
+          maxBytes: 20 * 1024 * 1024,
+          expectedContentType: 'image/',
+        },
+      );
 
-      if (!response.ok) {
-        const detail = await response.text().catch(() => '');
-        throw new Error(`ClearBackdrop gagal (${response.status})${detail ? `: ${detail.slice(0, 300)}` : ''}`);
+      const output = response.data;
+      if (!Buffer.isBuffer(output) || output.length === 0) {
+        throw new Error('ClearBackdrop mengembalikan file kosong.');
       }
-
-      const contentType = response.headers.get('content-type') ?? '';
-      if (!contentType.startsWith('image/')) {
-        throw new Error('ClearBackdrop tidak mengembalikan PNG hasil remove background.');
-      }
-
-      const output = Buffer.from(await response.arrayBuffer());
-      if (output.length === 0) throw new Error('ClearBackdrop mengembalikan file kosong.');
-      if (output.length > 20 * 1024 * 1024) throw new Error('Hasil ClearBackdrop terlalu besar untuk dikirim.');
       return output;
     },
   });

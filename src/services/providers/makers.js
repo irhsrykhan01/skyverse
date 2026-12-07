@@ -1,74 +1,32 @@
+import { createProviderHttpClient } from './http.js';
+
 const DEFAULT_BRAT_BASE_URL = 'https://aqul-brat.hf.space';
 const DEFAULT_NEXRAY_BASE_URL = 'https://api.nexray.web.id';
-const RETRIES = 2;
 const MAX_BRAT_TEXT_LENGTH = 250;
 const MAX_BRATVID_FRAMES = 24;
 
-function wait(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function baseUrl(value) {
+  return String(value).replace(/\/+$/, '');
 }
 
-function baseUrl(baseUrl) {
-  return String(baseUrl).replace(/\/+$/, '');
-}
+async function requestMedia(client, provider, url, { maxBytes = 12 * 1024 * 1024 } = {}) {
+  const response = await client.request(provider, url, {
+    responseType: 'auto',
+    timeoutMs: 30_000,
+    maxBytes,
+    headers: { accept: 'image/*, application/json, */*' },
+  });
 
-function retryable(status) {
-  return status === 408 || status === 425 || status === 429 || status >= 500;
-}
-
-async function requestMedia(url, { maxBytes = 12 * 1024 * 1024 } = {}) {
-  let lastError = null;
-
-  for (let attempt = 0; attempt <= RETRIES; attempt += 1) {
-    try {
-      const response = await fetch(url, {
-        headers: { accept: 'image/*, application/json, */*' },
-        signal: AbortSignal.timeout(30_000),
-      });
-
-      const contentType = String(response.headers.get('content-type') ?? '').toLowerCase();
-      if (!response.ok) {
-        const text = await response.text().catch(() => '');
-        let message = `Maker request failed (${response.status})`;
-        try {
-          const body = text ? JSON.parse(text) : null;
-          message = body?.error?.message ?? body?.error ?? body?.message ?? message;
-        } catch {}
-        const error = new Error(`${message} [${url}]`);
-        error.status = response.status;
-        if (!retryable(response.status) || attempt >= RETRIES) throw error;
-        lastError = error;
-        await wait(500 * (attempt + 1));
-        continue;
-      }
-
-      const length = Number(response.headers.get('content-length') ?? 0);
-      if (length > maxBytes) throw new Error('Media dari maker terlalu besar untuk diproses.');
-
-      if (contentType.startsWith('image/') || contentType.startsWith('video/') || contentType.startsWith('audio/')) {
-        const media = Buffer.from(await response.arrayBuffer());
-        if (!media.length) throw new Error('Maker mengembalikan media kosong.');
-        if (media.length > maxBytes) throw new Error('Media dari maker terlalu besar untuk diproses.');
-        return { media, mimeType: contentType.split(';', 1)[0] };
-      }
-
-      const text = await response.text();
-      if (!text) throw new Error('Maker mengembalikan response kosong.');
-      const body = JSON.parse(text);
-      if (body && typeof body === 'object' && body.status === false) {
-        throw new Error(String(body.error?.message ?? body.error ?? body.message ?? 'Maker menolak request.'));
-      }
-      return body;
-    } catch (error) {
-      lastError = error;
-      const status = Number(error?.status ?? 0);
-      const retry = !status || retryable(status) || /fetch failed|ECONNRESET|ETIMEDOUT|UND_ERR/i.test(String(error?.message ?? ''));
-      if (!retry || attempt >= RETRIES) throw error;
-      await wait(500 * (attempt + 1));
-    }
+  if (Buffer.isBuffer(response.data)) {
+    if (!response.data.length) throw new Error('Maker mengembalikan media kosong.');
+    return { media: response.data, mimeType: response.contentType.split(';', 1)[0] };
   }
 
-  throw lastError ?? new Error('Maker request failed.');
+  const body = response.data;
+  if (body && typeof body === 'object' && body.status === false) {
+    throw new Error(String(body.error?.message ?? body.error ?? body.message ?? 'Maker menolak request.'));
+  }
+  return body;
 }
 
 function validateBratText(text) {
@@ -89,10 +47,12 @@ function progressivePhrases(text) {
 export function createMakerProvider({
   bratBaseUrl = DEFAULT_BRAT_BASE_URL,
   nexrayBaseUrl = DEFAULT_NEXRAY_BASE_URL,
+  fetchImpl = globalThis.fetch,
 } = {}) {
+  const client = createProviderHttpClient({ fetchImpl, retries: 2, failureThreshold: 3, cooldownMs: 20_000 });
   const brat = (text) => {
     const value = validateBratText(text);
-    return requestMedia(`${baseUrl(bratBaseUrl)}/?text=${encodeURIComponent(value)}`);
+    return requestMedia(client, 'brat-maker', `${baseUrl(bratBaseUrl)}/?text=${encodeURIComponent(value)}`);
   };
 
   const bratFrames = async (text) => {
@@ -112,7 +72,7 @@ export function createMakerProvider({
   const iqc = (text) => {
     const value = String(text).trim();
     if (!value) throw new Error('Teks IQC tidak boleh kosong.');
-    return requestMedia(`${baseUrl(nexrayBaseUrl)}/maker/iqc?text=${encodeURIComponent(value)}`);
+    return requestMedia(client, 'nexray-iqc', `${baseUrl(nexrayBaseUrl)}/maker/iqc?text=${encodeURIComponent(value)}`);
   };
 
   return Object.freeze({ brat, bratFrames, iqc });

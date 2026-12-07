@@ -8,7 +8,10 @@ export function createProviderManager(config) {
     nexrayBaseUrl: config.nexrayBaseUrl,
   });
 
-  const downloader = createPublicDownloaderProvider();
+  const downloader = createPublicDownloaderProvider({
+    baseUrl: config.downloaderBaseUrl,
+    tikwmUrl: config.tikwmApiUrl,
+  });
 
   const removebg = createRemoveBgProvider({
     baseUrl: config.removeBgBaseUrl,

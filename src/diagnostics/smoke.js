@@ -19,10 +19,103 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getReconnectDelay } from '../platform/whatsapp/retry.js';
+import { createProviderHttpClient } from '../services/providers/http.js';
 
 assertReconnectPolicy();
 assertBoundedCachePolicy();
+await assertProviderHttpClient();
 await assertDatabaseSnapshotFlush();
+
+async function assertProviderHttpClient() {
+  let calls = 0;
+  const retryClient = createProviderHttpClient({
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls === 1) return new Response('temporary failure', { status: 503 });
+      return new Response(JSON.stringify({ success: true, value: 7 }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+    sleep: async () => {},
+    random: () => 0,
+  });
+  const retried = await retryClient.requestJson('retry-test', 'https://example.invalid/test', {
+    validate: (value) => value?.success === true,
+  });
+  assert(calls === 2 && retried.value === 7, 'Provider client did not retry a transient HTTP failure.');
+
+  let circuitNow = 1_000;
+  let circuitHealthy = false;
+  const circuitClient = createProviderHttpClient({
+    fetchImpl: async () => circuitHealthy
+      ? new Response(JSON.stringify({ recovered: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+      : new Response('upstream unavailable', { status: 503 }),
+    retries: 0,
+    failureThreshold: 1,
+    cooldownMs: 2_000,
+    now: () => circuitNow,
+    sleep: async () => {},
+  });
+  let upstreamFailed = false;
+  try { await circuitClient.requestJson('circuit-test', 'https://example.invalid/test'); }
+  catch (error) { upstreamFailed = error?.status === 503; }
+  assert(upstreamFailed, 'Provider client did not surface the upstream HTTP failure.');
+  let circuitOpened = false;
+  try { await circuitClient.requestJson('circuit-test', 'https://example.invalid/test'); }
+  catch (error) { circuitOpened = error?.code === 'CIRCUIT_OPEN'; }
+  assert(circuitOpened, 'Provider circuit breaker did not open after repeated failures.');
+  circuitNow += 2_001;
+  circuitHealthy = true;
+  const recovered = await circuitClient.requestJson('circuit-test', 'https://example.invalid/test');
+  assert(recovered.recovered === true, 'Provider client recovery probe failed.');
+
+  const oversizedClient = createProviderHttpClient({
+    fetchImpl: async () => new Response('x'.repeat(2_048), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }),
+    retries: 0,
+  });
+  let oversizedRejected = false;
+  try {
+    await oversizedClient.requestJson('size-test', 'https://example.invalid/test', { maxBytes: 1_024 });
+  } catch (error) {
+    oversizedRejected = error?.code === 'RESPONSE_TOO_LARGE';
+  }
+  assert(oversizedRejected, 'Provider client accepted a response above its configured size limit.');
+
+  let btchCalls = 0;
+  const { createPublicDownloaderProvider } = await import('../services/providers/public-downloader.js');
+  const downloader = createPublicDownloaderProvider({
+    baseUrl: 'https://btch.example',
+    tikwmUrl: 'https://tikwm.example/api/',
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.startsWith('https://btch.example/')) {
+        btchCalls += 1;
+        return new Response('upstream unavailable', { status: 503 });
+      }
+      if (target.startsWith('https://tikwm.example/')) {
+        return new Response(JSON.stringify({
+          code: 0,
+          data: { title: 'Fallback fixture', play: 'https://cdn.example/video.mp4' },
+        }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      throw new Error('Unexpected provider URL in smoke test.');
+    },
+    httpOptions: { sleep: async () => {}, random: () => 0 },
+  });
+  const fallback = await downloader.tiktok('https://www.tiktok.com/@fixture/video/123456789');
+  assert(btchCalls === 3, 'TikTok primary provider retry count regression.');
+  assert(fallback?.result?.video === 'https://cdn.example/video.mp4', 'TikTok fallback provider did not return valid media.');
+}
 
 function assertReconnectPolicy() {
   assert(getReconnectDelay(1, () => 0) === 1600, 'Reconnect delay minimum jitter regression.');
@@ -111,6 +204,8 @@ assert(typeof providers.makers?.bratFrames === 'function', 'Maker provider is mi
 assert(typeof providers.makers?.iqc === 'function', 'Maker provider is missing iqc().');
 assert(config.bratBaseUrl === 'https://aqul-brat.hf.space', 'Default Brat provider URL regression.');
 assert(config.nexrayBaseUrl === 'https://api.nexray.web.id', 'Default Nexray provider URL regression.');
+assert(config.downloaderBaseUrl === 'https://btch-downloader-api-green.vercel.app', 'Default downloader provider URL regression.');
+assert(config.tikwmApiUrl === 'https://www.tikwm.com/api/', 'Default TikWM fallback URL regression.');
 assert(typeof providers.downloader?.tiktok === 'function', 'TikWM provider is missing.');
 assert(typeof providers.downloader?.youtube === 'function', 'btch-downloader YouTube MP4 provider is missing.');
 assert(typeof providers.downloader?.youtubeMp3 === 'function', 'btch-downloader YouTube MP3 provider is missing.');
