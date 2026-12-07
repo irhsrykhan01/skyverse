@@ -13,6 +13,17 @@ import { normalizePhoneNumber } from '../security/identity.js';
 import { createRichMessage, htmlToText } from '../platform/whatsapp/rich.js';
 import { proto } from '@whiskeysockets/baileys';
 import { installWAPProtoSoundStickerPatch } from '../platform/whatsapp/sound-sticker-proto.js';
+import { getReconnectDelay } from '../platform/whatsapp/retry.js';
+
+assertReconnectPolicy();
+
+function assertReconnectPolicy() {
+  assert(getReconnectDelay(1, () => 0) === 1600, 'Reconnect delay minimum jitter regression.');
+  assert(getReconnectDelay(1, () => 1) === 2000, 'Reconnect delay maximum jitter regression.');
+  assert(getReconnectDelay(5, () => 0) === 24000, 'Reconnect delay capped backoff regression.');
+  assert(getReconnectDelay(5, () => 1) === 30000, 'Reconnect delay maximum cap regression.');
+  assert(getReconnectDelay(100, () => 1) === 30000, 'Reconnect delay must remain capped for long outages.');
+}
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
