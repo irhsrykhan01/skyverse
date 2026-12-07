@@ -46,8 +46,14 @@ async function assertProviderHttpClient() {
   assert(calls === 2 && retried.value === 7, 'Provider client did not retry a transient HTTP failure.');
 
   let circuitNow = 1_000;
+  let circuitHealthy = false;
   const circuitClient = createProviderHttpClient({
-    fetchImpl: async () => new Response('upstream unavailable', { status: 503 }),
+    fetchImpl: async () => circuitHealthy
+      ? new Response(JSON.stringify({ recovered: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+      : new Response('upstream unavailable', { status: 503 }),
     retries: 0,
     failureThreshold: 1,
     cooldownMs: 2_000,
@@ -63,18 +69,8 @@ async function assertProviderHttpClient() {
   catch (error) { circuitOpened = error?.code === 'CIRCUIT_OPEN'; }
   assert(circuitOpened, 'Provider circuit breaker did not open after repeated failures.');
   circuitNow += 2_001;
-
-  const recoveredClient = createProviderHttpClient({
-    fetchImpl: async () => new Response(JSON.stringify({ recovered: true }), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    }),
-    retries: 0,
-    failureThreshold: 1,
-    cooldownMs: 1_000,
-    now: () => circuitNow,
-  });
-  const recovered = await recoveredClient.requestJson('recovery-test', 'https://example.invalid/test');
+  circuitHealthy = true;
+  const recovered = await circuitClient.requestJson('circuit-test', 'https://example.invalid/test');
   assert(recovered.recovered === true, 'Provider client recovery probe failed.');
 
   const oversizedClient = createProviderHttpClient({
