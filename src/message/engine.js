@@ -1,5 +1,6 @@
 import { createMessageContext } from './context.js';
 import { parseIncomingMessage } from './parser.js';
+import { setBoundedCacheEntry } from '../utils/bounded-cache.js';
 import { createAfkService } from '../services/afk.js';
 import { createAntideleteService } from '../services/antidelete.js';
 import { getMessageText } from './parser.js';
@@ -11,6 +12,12 @@ const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
 const NEWSLETTER_META_TTL = 6 * 60 * 60 * 1000;
 const GROUP_MESSAGE_TTL = 30 * 60 * 1000;
 const MAX_GROUP_CACHED_MESSAGES = 250;
+const MAX_SEEN_MESSAGES = 20_000;
+const MAX_COOLDOWNS = 10_000;
+const MAX_NEWSLETTER_MESSAGES = 2_000;
+const MAX_CACHED_GROUPS = 200;
+const MAX_LID_MAPPINGS = 10_000;
+const CACHE_PRUNE_INTERVAL = 15_000;
 const USER_INPUT_PREFIXES = ['USER_INPUT:', 'USER_INPUT_MEDIA:'];
 
 function displaySender(jid, phoneJid, chatId) {
@@ -48,6 +55,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const groupMessages = new Map();
   const lidToPn = new Map();
   const seenTtl = 60_000;
+  let lastCachePruneAt = 0;
+  let activeSocket = null;
   const slowCommandDelay = 900;
   const afk = createAfkService(repositories);
   const antidelete = createAntideleteService(repositories);
@@ -75,7 +84,10 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
       void (async () => {
         try {
-          await handleMessage(task.socket, task.message);
+          // Drop work queued by a socket that has since been replaced or closed.
+          if (task.socket === activeSocket) {
+            await handleMessage(task.socket, task.message);
+          }
         } catch (error) {
           logger.error(`Message processing failed = ${error?.message ?? String(error)}`, { chatId });
         } finally {
@@ -97,6 +109,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   }
 
   function enqueueMessage(socket, message) {
+    if (socket !== activeSocket) return;
     const chatId = message?.key?.remoteJid;
     // SkyVerse intentionally remains group-only; private chats and channels are ignored.
     if (typeof chatId !== 'string' || !chatId.endsWith('@g.us')) return;
@@ -120,8 +133,11 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     pumpMessageQueues();
   }
 
-  function prune() {
+  function prune(force = false) {
     const now = Date.now();
+    if (!force && now - lastCachePruneAt < CACHE_PRUNE_INTERVAL) return;
+    lastCachePruneAt = now;
+
     for (const [id, timestamp] of seen) if (now - timestamp > seenTtl) seen.delete(id);
     for (const [key, until] of cooldowns) if (until <= now) cooldowns.delete(key);
     for (const [key, value] of newsletterMessages) if (value.expiresAt <= now) newsletterMessages.delete(key);
@@ -137,11 +153,18 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (!chatId?.endsWith('@newsletter') || !messageId) return;
     const serverId = message.key?.server_id;
     if (!serverId) return;
-    newsletterMessages.set(`${chatId}:${messageId}`, { serverId: String(serverId), participant: message.key?.participant ?? null, fromMe: Boolean(message.key?.fromMe), messageId, expiresAt: Date.now() + NEWSLETTER_META_TTL });
+    setBoundedCacheEntry(newsletterMessages, `${chatId}:${messageId}`, { serverId: String(serverId), participant: message.key?.participant ?? null, fromMe: Boolean(message.key?.fromMe), messageId, expiresAt: Date.now() + NEWSLETTER_META_TTL }, MAX_NEWSLETTER_MESSAGES);
   }
   function resolveNewsletterMessage(remoteJid, messageId) {
     if (!remoteJid?.endsWith('@newsletter') || !messageId) return null;
-    return newsletterMessages.get(`${remoteJid}:${messageId}`) ?? null;
+    const key = `${remoteJid}:${messageId}`;
+    const value = newsletterMessages.get(key);
+    if (!value) return null;
+    if (value.expiresAt <= Date.now()) {
+      newsletterMessages.delete(key);
+      return null;
+    }
+    return value;
   }
   function rememberGroupMessage(message) {
     const chatId = message.key?.remoteJid;
@@ -150,7 +173,14 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const settings = antidelete.get(chatId);
     if (!settings.enabled) return;
     let cache = groupMessages.get(chatId);
-    if (!cache) { cache = new Map(); groupMessages.set(chatId, cache); }
+    if (!cache) {
+      cache = new Map();
+      setBoundedCacheEntry(groupMessages, chatId, cache, MAX_CACHED_GROUPS);
+    } else {
+      // Refresh this group's LRU position without changing its cached messages.
+      groupMessages.delete(chatId);
+      groupMessages.set(chatId, cache);
+    }
     cache.set(messageId, { message, senderJid: message.key?.participant ?? chatId, pushName: getPushName(message, message.key?.participant ?? chatId), createdAt: Date.now(), expiresAt: Date.now() + settings.ttl });
     while (cache.size > MAX_GROUP_CACHED_MESSAGES) cache.delete(cache.keys().next().value);
   }
@@ -158,7 +188,19 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const jid = key?.remoteJid;
     const id = key?.id;
     if (!jid?.endsWith('@g.us') || !id) return null;
-    return groupMessages.get(jid)?.get(id)?.message ?? null;
+
+    const messages = groupMessages.get(jid);
+    const cached = messages?.get(id);
+    if (!cached) return null;
+    if (cached.expiresAt <= Date.now()) {
+      messages.delete(id);
+      if (!messages.size) groupMessages.delete(jid);
+      return null;
+    }
+
+    groupMessages.delete(jid);
+    groupMessages.set(jid, messages);
+    return cached.message;
   }
   async function safeReact(context, emoji) { try { await context.react(emoji); } catch (error) { logger.debug('Progress reaction failed', { emoji, error: error?.message ?? String(error) }); } }
   async function handleAfkState(socket, message, chatId, senderJid) {
@@ -192,8 +234,10 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const senderJid = message.key?.participant || message.key?.participantAlt || chatId;
     if (!chatId || !messageId || STATUS_JIDS.has(chatId) || message.key?.fromMe) return;
     const dedupKey = `${chatId}:${messageId}`;
-    if (seen.has(dedupKey)) return;
-    seen.set(dedupKey, Date.now());
+    const seenAt = seen.get(dedupKey);
+    if (seenAt && Date.now() - seenAt <= seenTtl) return;
+    if (seenAt) seen.delete(dedupKey);
+    setBoundedCacheEntry(seen, dedupKey, Date.now(), MAX_SEEN_MESSAGES);
 
     const senderPhoneJid = message.key?.participantAlt ?? message.key?.remoteJidAlt ?? lidToPn.get(senderJid) ?? null;
     repositories.users.upsert({ jid: senderJid, phoneJid: senderPhoneJid, pushName: message.pushName ?? null, isBot: false });
@@ -266,7 +310,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       cooldownKey = `${command.name}:${senderJid ?? chatId}`;
       const until = cooldowns.get(cooldownKey) ?? 0;
       if (until > Date.now()) { await context.reply(`Tunggu ${Math.ceil((until - Date.now()) / 1000)} detik sebelum memakai command ini lagi.`); return; }
-      cooldowns.set(cooldownKey, Date.now() + command.cooldown);
+      setBoundedCacheEntry(cooldowns, cooldownKey, Date.now() + command.cooldown, MAX_COOLDOWNS);
     }
 
     let slowReactionTimer = null;
@@ -329,27 +373,57 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   }
 
   function attach(socket) {
-    socket.ev.on('lid-mapping.update', async (mapping) => {
-      const lid = mapping?.lid;
-      const pn = mapping?.pn;
-      if (!lid || !pn || !String(lid).endsWith('@lid') || !String(pn).endsWith('@s.whatsapp.net')) return;
-      lidToPn.set(lid, pn);
-      const existing = repositories.users.get(lid);
-      if (existing) repositories.users.upsert({ jid: lid, phoneJid: pn, pushName: existing.push_name, isBot: Boolean(existing.is_bot) });
+    activeSocket = socket;
+
+    socket.ev.on('lid-mapping.update', (mapping) => {
+      if (socket !== activeSocket) return;
+      try {
+        const lid = mapping?.lid;
+        const pn = mapping?.pn;
+        if (!lid || !pn || !String(lid).endsWith('@lid') || !String(pn).endsWith('@s.whatsapp.net')) return;
+        setBoundedCacheEntry(lidToPn, lid, pn, MAX_LID_MAPPINGS);
+        const existing = repositories.users.get(lid);
+        if (existing) repositories.users.upsert({ jid: lid, phoneJid: pn, pushName: existing.push_name, isBot: Boolean(existing.is_bot) });
+      } catch (error) {
+        logger.error('LID mapping update failed = ' + (error?.message ?? String(error)));
+      }
     });
-    socket.ev.on('messages.upsert', ({ messages, type }) => {
-      if (type && type !== 'notify') return;
+
+    socket.ev.on('messages.upsert', ({ messages, type } = {}) => {
+      if (socket !== activeSocket || (type && type !== 'notify')) return;
       for (const message of messages ?? []) enqueueMessage(socket, message);
     });
-    socket.ev.on('messages.delete', async (event) => { try { await handleDeletedMessages(socket, Array.isArray(event?.keys) ? event.keys : []); } catch (error) { logger.error(`Error anti-delete = ${error?.message ?? String(error)}`); } });
-    socket.ev.on('group-participants.update', async (event) => { try { await handleParticipantsUpdate(socket, event); } catch (error) { logger.error(`Error group participants = ${error?.message ?? String(error)}`); } });
+
+    socket.ev.on('messages.delete', async (event) => {
+      if (socket !== activeSocket) return;
+      try { await handleDeletedMessages(socket, Array.isArray(event?.keys) ? event.keys : []); }
+      catch (error) { logger.error('Error anti-delete = ' + (error?.message ?? String(error))); }
+    });
+
+    socket.ev.on('group-participants.update', async (event) => {
+      if (socket !== activeSocket) return;
+      try { await handleParticipantsUpdate(socket, event); }
+      catch (error) { logger.error('Error group participants = ' + (error?.message ?? String(error))); }
+    });
+
     socket.ev.on('messages.update', () => {});
     socket.ev.on('messages.reaction', () => {});
     socket.ev.on('message-receipt.update', () => {});
     socket.ev.on('presence.update', () => {});
     socket.ev.on('groups.upsert', () => {});
     socket.ev.on('groups.update', () => {});
-    socket.ev.on('connection.update', async ({ connection }) => { if (connection === 'open' && config.autoOnline) try { await socket.sendPresenceUpdate('available'); } catch (error) { logger.debug('Presence update failed', { error: error?.message ?? String(error) }); } });
+
+    socket.ev.on('connection.update', async ({ connection } = {}) => {
+      if (socket !== activeSocket) return;
+      if (connection === 'close') {
+        activeSocket = null;
+        return;
+      }
+      if (connection === 'open' && config.autoOnline) {
+        try { await socket.sendPresenceUpdate('available'); }
+        catch (error) { logger.debug('Presence update failed', { error: error?.message ?? String(error) }); }
+      }
+    });
   }
 
   return Object.freeze({ attach, handleMessage });

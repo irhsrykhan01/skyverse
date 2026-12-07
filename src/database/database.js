@@ -1,4 +1,4 @@
-import { readFile, writeFile, mkdir, rename, rm } from 'node:fs/promises';
+import { readFile, open, mkdir, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,26 +88,64 @@ export async function createDatabase(databasePath, logger) {
   let closed = false;
   let flushPromise = null;
 
-  async function persist() {
-    if (closed || !dirty) return;
-    if (flushPromise) return flushPromise;
-
+  async function writeSnapshotPass() {
     const writeVersion = dirtyVersion;
     const exported = Buffer.from(database.export());
+    const temporaryPath = databasePath + '.' + process.pid + '.' + randomUUID() + '.tmp';
+    let fileHandle = null;
 
-    flushPromise = (async () => {
-      const temporaryPath = `${databasePath}.${process.pid}.${randomUUID()}.tmp`;
+    try {
+      fileHandle = await open(temporaryPath, 'wx');
+      await fileHandle.writeFile(exported);
+      await fileHandle.sync();
+      await fileHandle.close();
+      fileHandle = null;
+
+      await rename(temporaryPath, databasePath);
+
       try {
-        await writeFile(temporaryPath, exported, { flag: 'wx' });
-        await rename(temporaryPath, databasePath);
-        if (dirtyVersion === writeVersion) dirty = false;
+        const directoryHandle = await open(dirname(databasePath), 'r');
+        try {
+          await directoryHandle.sync();
+        } finally {
+          await directoryHandle.close();
+        }
       } catch (error) {
-        await rm(temporaryPath, { force: true }).catch(() => {});
-        throw error;
+        if (!['EINVAL', 'ENOTSUP', 'EISDIR', 'EPERM'].includes(error?.code)) throw error;
+        logger.debug('Database directory sync is unavailable on this filesystem.', {
+          code: error?.code,
+        });
       }
-    })().finally(() => { flushPromise = null; });
 
-    return flushPromise;
+      if (dirtyVersion === writeVersion) dirty = false;
+    } catch (error) {
+      if (fileHandle) await fileHandle.close().catch(() => {});
+      await rm(temporaryPath, { force: true }).catch(() => {});
+      throw error;
+    }
+  }
+
+  async function persist() {
+    if (closed || !dirty) return;
+    if (flushPromise) {
+      await flushPromise;
+      if (!closed && dirty) return persist();
+      return;
+    }
+
+    const pending = (async () => {
+      let passes = 0;
+      do {
+        await writeSnapshotPass();
+        passes += 1;
+      } while (!closed && dirty && passes < 3);
+    })();
+
+    const wrapped = pending.finally(() => {
+      if (flushPromise === wrapped) flushPromise = null;
+    });
+    flushPromise = wrapped;
+    return wrapped;
   }
 
   const flushTimer = setInterval(() => {
