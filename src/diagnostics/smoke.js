@@ -204,6 +204,8 @@ assert(typeof providers.makers?.bratFrames === 'function', 'Maker provider is mi
 assert(typeof providers.makers?.iqc === 'function', 'Maker provider is missing iqc().');
 assert(config.bratBaseUrl === 'https://aqul-brat.hf.space', 'Default Brat provider URL regression.');
 assert(config.nexrayBaseUrl === 'https://api.nexray.web.id', 'Default Nexray provider URL regression.');
+assert(config.downloaderBaseUrl === 'https://btch-downloader-api-green.vercel.app', 'Default downloader provider URL regression.');
+assert(config.tikwmApiUrl === 'https://www.tikwm.com/api/', 'Default TikWM fallback URL regression.');
 assert(typeof providers.downloader?.tiktok === 'function', 'TikWM provider is missing.');
 assert(typeof providers.downloader?.youtube === 'function', 'btch-downloader YouTube MP4 provider is missing.');
 assert(typeof providers.downloader?.youtubeMp3 === 'function', 'btch-downloader YouTube MP3 provider is missing.');
