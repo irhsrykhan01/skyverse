@@ -276,14 +276,16 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         return;
       }
       if (result.result === 'safe') {
-        economy.addCoins(senderJid, result.reward, 'game:board:win');
-        const sent = await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → ✅', '+' + result.reward + ' 🪙', '', 'Pilih angka berikutnya!', '', result.board, '', 'Ketikkan angka dan Reply pesan ini.'].join('\n') }, { quoted: message });
+        const sent = await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → ✅', '', 'Pilih angka berikutnya!', '', result.board, '', 'Ketikkan angka dan Reply pesan ini.'].join('\n') }, { quoted: message });
         updateBombMessage(senderJid, sent?.key?.id ?? null);
+      } else if (result.result === 'win') {
+        economy.addCoins(senderJid, result.reward, 'game:bomb:win');
+        await economy.persist();
+        await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → ✅', '🏆 *BOMB GAME MENANG!*', '+' + result.reward + ' 🪙'].join('\n') }, { quoted: message });
       } else {
-        const wallet = economy.getWallet(senderJid);
-        const penalty = Math.min(wallet.coins, result.penalty);
-        if (penalty > 0) economy.spendCoins(senderJid, penalty, 'game:board:loss');
-        await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → 💣', '', 'BOOM!! 💥💥', '', '- ' + penalty + ' 🪙', 'Game selesai!'].join('\n') }, { quoted: message });
+        economy.addCoins(senderJid, result.reward, 'game:bomb:loss');
+        await economy.persist();
+        await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → 💣', '', 'BOOM!! 💥💥', 'Game selesai!', '+' + result.reward + ' 🪙'].join('\n') }, { quoted: message });
       }
       return;
     }
