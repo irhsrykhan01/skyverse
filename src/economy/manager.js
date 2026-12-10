@@ -20,6 +20,9 @@ export class EconomyManager {
     this.repositories.users.upsert({ jid: id, ...options });
     const now = Date.now();
     this.database.exec('INSERT OR IGNORE INTO economy_wallets (user_jid, daily_limit, bonus_limit, updated_at) VALUES (?, ?, 0, ?)', [id, this.dailyLimit, now]);
+    const today = todayWIB(now);
+    const wallet = this.database.get('SELECT last_daily_reset FROM economy_wallets WHERE user_jid=?', [id]);
+    if (wallet?.last_daily_reset !== today) this.database.exec('UPDATE economy_wallets SET daily_limit=?,last_daily_reset=?,updated_at=? WHERE user_jid=?', [this.dailyLimit,today,now,id]);
     return this.repositories.users.get(id);
   }
   getWallet(id, options = {}) {
@@ -41,6 +44,29 @@ export class EconomyManager {
     return this.repositories.economy.debit({ userJid: id, amount: value, reason });
   }
   persist() { return this.database.persist(); }
+  consumeLimit(id, options = {}) {
+    this.ensureUser(id, options);
+    let result = { ok: false };
+    this.database.transaction(() => {
+      const wallet = this.database.get('SELECT daily_limit,bonus_limit FROM economy_wallets WHERE user_jid=?', [id]);
+      const daily = Number(wallet.daily_limit) || 0, bonus = Number(wallet.bonus_limit) || 0;
+      if (daily > 0) { this.database.exec('UPDATE economy_wallets SET daily_limit=daily_limit-1,updated_at=? WHERE user_jid=?', [Date.now(),id]); result = { ok: true, source: 'daily' }; }
+      else if (bonus > 0) { this.database.exec('UPDATE economy_wallets SET bonus_limit=bonus_limit-1,updated_at=? WHERE user_jid=?', [Date.now(),id]); result = { ok: true, source: 'bonus' }; }
+    });
+    return result;
+  }
+  refundLimit(id, receipt) {
+    if (!receipt?.ok) return false;
+    const column = receipt.source === 'bonus' ? 'bonus_limit' : 'daily_limit';
+    this.database.exec(`UPDATE economy_wallets SET ${column}=${column}+1,updated_at=? WHERE user_jid=?`, [Date.now(),id]);
+    return true;
+  }
+  gameReward() {
+    const total = GAME_REWARDS.reduce((sum, item) => sum + item.weight, 0);
+    let pick = Math.random() * total;
+    for (const item of GAME_REWARDS) { pick -= item.weight; if (pick < 0) return item.value; }
+    return GAME_REWARDS[0].value;
+  }
   claimHourly(id, now = Date.now(), options = {}) {
     this.ensureUser(id, options);
     let result;
