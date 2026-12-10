@@ -7,6 +7,13 @@ const toBoolean = (value, fallback) => {
 };
 
 export function loadConfig(env = process.env) {
+  const configuredDownloaderBase = clean(env.SOCIAL_DOWNLOADER_API_BASE_URL)
+    ?? clean(env.DOWNLOADER_API_BASE_URL);
+  const downloaderBaseUrl = configuredDownloaderBase
+    && configuredDownloaderBase.replace(/\/+$/, '') !== 'https://btch-downloader-api-green.vercel.app'
+    ? configuredDownloaderBase
+    : defaults.downloaderBaseUrl;
+
   return Object.freeze({
     nodeEnv: clean(env.NODE_ENV) ?? defaults.nodeEnv,
     botName: clean(env.BOT_NAME) ?? defaults.botName,
@@ -18,7 +25,7 @@ export function loadConfig(env = process.env) {
     bratBaseUrl: clean(env.BRAT_BASE_URL) ?? defaults.bratBaseUrl,
     nexrayBaseUrl: clean(env.NEXRAY_BASE_URL) ?? defaults.nexrayBaseUrl,
     removeBgBaseUrl: clean(env.REMOVE_BG_BASE_URL) ?? defaults.removeBgBaseUrl,
-    downloaderBaseUrl: (() => {\n      const configured = clean(env.SOCIAL_DOWNLOADER_API_BASE_URL) ?? clean(env.DOWNLOADER_API_BASE_URL);\n      return configured && configured.replace(/\\/+$/, '') !== 'https://btch-downloader-api-green.vercel.app'\n        ? configured\n        : defaults.downloaderBaseUrl;\n    })(),
+    downloaderBaseUrl,
     tikwmApiUrl: clean(env.TIKWM_API_URL) ?? defaults.tikwmApiUrl,
     whatsappLogLevel: clean(env.WHATSAPP_LOG_LEVEL) ?? defaults.whatsappLogLevel,
     autoRead: toBoolean(env.AUTO_READ, defaults.autoRead),
