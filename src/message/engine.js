@@ -241,7 +241,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
     const senderPhoneJid = message.key?.participantAlt ?? message.key?.remoteJidAlt ?? lidToPn.get(senderJid) ?? null;
     repositories.users.upsert({ jid: senderJid, phoneJid: senderPhoneJid, pushName: message.pushName ?? null, isBot: false });
-    if (chatId.endsWith('@g.us')) repositories.groups.upsert({ jid: chatId });
+    if (chatId.endsWith('@g.us')) { repositories.groups.upsert({ jid: chatId }); economy.touchGroupMember(chatId, senderJid); }
     try { await handleAfkState(socket, message, chatId, senderJid); } catch (error) { logger.debug('AFK handler failed', { error: error?.message ?? String(error) }); }
     if (config.autoRead) try { await socket.readMessages([message.key]); } catch (error) { logger.debug('Read receipt failed', { error: error?.message ?? String(error) }); }
 
