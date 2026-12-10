@@ -21,15 +21,22 @@ export const command = {
       return;
     }
 
-    const sent = await ctx.socket.sendMessage(ctx.chatId, {
+    const receipt = ctx.economy.consumeLimit(ctx.senderJid, { pushName: ctx.message?.pushName ?? null });
+    if (!receipt.ok) { await ctx.reply('Limit kamu habis. Tunggu reset harian atau beli tambahan di .shop.'); return; }
+
+    let sent;
+    try { sent = await ctx.socket.sendMessage(ctx.chatId, {
       text: ['💣 *BOMB GAME*', '', 'Pilih Angka di bawah ini untuk di buka isinya!.', '', BOARD, '', 'Ketikkan Angka dan Reply pesan ini.'].join('\n'),
-    }, { quoted: ctx.message });
+    }, { quoted: ctx.message }); } catch (error) { ctx.economy.refundLimit(ctx.senderJid, receipt); await ctx.economy.persist(); throw error; }
 
     if (!sent?.key?.id) {
+      ctx.economy.refundLimit(ctx.senderJid, receipt);
+      await ctx.economy.persist();
       await ctx.reply('Game gagal dimulai karena pesan game tidak mendapatkan ID.');
       return;
     }
 
     startBombGame(ctx.senderJid, { chatId: ctx.chatId, gameMessageId: sent.key.id });
+    await ctx.economy.persist();
   },
 };

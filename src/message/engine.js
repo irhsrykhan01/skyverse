@@ -241,7 +241,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
     const senderPhoneJid = message.key?.participantAlt ?? message.key?.remoteJidAlt ?? lidToPn.get(senderJid) ?? null;
     repositories.users.upsert({ jid: senderJid, phoneJid: senderPhoneJid, pushName: message.pushName ?? null, isBot: false });
-    if (chatId.endsWith('@g.us')) repositories.groups.upsert({ jid: chatId });
+    if (chatId.endsWith('@g.us')) { repositories.groups.upsert({ jid: chatId }); economy.touchGroupMember(chatId, senderJid); }
     try { await handleAfkState(socket, message, chatId, senderJid); } catch (error) { logger.debug('AFK handler failed', { error: error?.message ?? String(error) }); }
     if (config.autoRead) try { await socket.readMessages([message.key]); } catch (error) { logger.debug('Read receipt failed', { error: error?.message ?? String(error) }); }
 
@@ -276,14 +276,16 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         return;
       }
       if (result.result === 'safe') {
-        economy.addCoins(senderJid, result.reward, 'game:board:win');
-        const sent = await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → ✅', '+' + result.reward + ' 🪙', '', 'Pilih angka berikutnya!', '', result.board, '', 'Ketikkan angka dan Reply pesan ini.'].join('\n') }, { quoted: message });
+        const sent = await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → ✅', '', 'Pilih angka berikutnya!', '', result.board, '', 'Ketikkan angka dan Reply pesan ini.'].join('\n') }, { quoted: message });
         updateBombMessage(senderJid, sent?.key?.id ?? null);
+      } else if (result.result === 'win') {
+        economy.addCoins(senderJid, result.reward, 'game:bomb:win');
+        await economy.persist();
+        await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → ✅', '🏆 *BOMB GAME MENANG!*', '+' + result.reward + ' 🪙'].join('\n') }, { quoted: message });
       } else {
-        const wallet = economy.getWallet(senderJid);
-        const penalty = Math.min(wallet.coins, result.penalty);
-        if (penalty > 0) economy.spendCoins(senderJid, penalty, 'game:board:loss');
-        await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → 💣', '', 'BOOM!! 💥💥', '', '- ' + penalty + ' 🪙', 'Game selesai!'].join('\n') }, { quoted: message });
+        economy.addCoins(senderJid, result.reward, 'game:bomb:loss');
+        await economy.persist();
+        await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → 💣', '', 'BOOM!! 💥💥', 'Game selesai!', '+' + result.reward + ' 🪙'].join('\n') }, { quoted: message });
       }
       return;
     }

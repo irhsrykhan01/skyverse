@@ -15,6 +15,8 @@ import { proto } from '@whiskeysockets/baileys';
 import { installWAPProtoSoundStickerPatch } from '../platform/whatsapp/sound-sticker-proto.js';
 import { setBoundedCacheEntry } from '../utils/bounded-cache.js';
 import { createDatabase } from '../database/database.js';
+import { createRepositories } from '../database/repositories.js';
+import { migrateEconomySchema } from '../economy/schema.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -252,25 +254,36 @@ assert(soundStickerRoundTrip.stickerMessage?.stickerEmoji === '🎵', 'Sound sti
 assert(typeof downloadResolvedMedia === 'function', 'Central media downloader export is missing.');
 assert(typeof resolveMediaTarget === 'function', 'Media target resolver export is missing.');
 
-let fakeUser = { jid: 'smoke@lid', number: '628000000000', coins: economyDefaults.newUserCoins, is_premium: 0, premium_until: null, last_claim_at: 0 };
-const fakeRepositories = {
-  users: { get: () => fakeUser, upsert: () => ({ created: false, user: fakeUser }) },
-  economy: {
-    credit: ({ amount }) => { fakeUser.coins += amount; return { ok: true, balance: fakeUser.coins, added: amount }; },
-    debit: ({ amount }) => { if (fakeUser.coins < amount) return { ok: false, balance: fakeUser.coins, required: amount }; fakeUser.coins -= amount; return { ok: true, balance: fakeUser.coins, spent: amount, required: amount }; },
-    claim: ({ amount, now }) => { if (now - fakeUser.last_claim_at < economyDefaults.claimCooldownMs) return { ok: false, remaining: economyDefaults.claimCooldownMs - (now - fakeUser.last_claim_at), balance: fakeUser.coins }; fakeUser.coins += amount; fakeUser.last_claim_at = now; return { ok: true, amount, balance: fakeUser.coins, nextClaimAt: now + economyDefaults.claimCooldownMs }; },
-    history: () => [],
-  },
-};
-const economy = new EconomyManager({ repositories: fakeRepositories });
-assert(economy.getCoins('smoke@lid') === 100, 'Economy default wallet is not 100 coins.');
-const spent = economy.spendCoins('smoke@lid', 10, 'smoke');
-assert(spent.ok && spent.balance === 90, 'Economy debit contract failed.');
-const credited = economy.addCoins('smoke@lid', 10, 'smoke');
-assert(credited === 100, 'Economy credit contract failed.');
-const claim = economy.claim('smoke@lid', Date.now());
-assert(claim.ok && claim.amount >= 2 && claim.amount <= 7, 'Economy claim reward contract failed.');
-
+const economyDirectory = await mkdtemp(join(tmpdir(), 'skyverse-economy-smoke-'));
+const economyDatabase = await createDatabase(join(economyDirectory, 'economy.sqlite'), { info() {}, debug() {}, warn() {}, error() {} });
+try {
+  migrateEconomySchema(economyDatabase);
+  const economyRepositories = createRepositories(economyDatabase);
+  const economy = new EconomyManager({ repositories: economyRepositories, database: economyDatabase });
+  const p1 = 'smoke1@s.whatsapp.net';
+  const p2 = 'smoke2@s.whatsapp.net';
+  assert(economy.getWallet(p1).coins === 100, 'Economy default wallet is not 100 coins.');
+  assert(economy.getWallet(p1).limit === 10, 'New wallet must start with 10 daily limits.');
+  const spent = economy.spendCoins(p1, 10, 'smoke');
+  assert(spent.ok && spent.balance === 90, 'Economy debit contract failed.');
+  assert(economy.addCoins(p1, 10, 'smoke') === 100, 'Economy credit contract failed.');
+  const hourly = economy.claimHourly(p1, Date.now());
+  assert(hourly.ok && hourly.amount === 25, 'Hourly claim contract failed.');
+  const daily = economy.claimDaily(p1, Date.now());
+  assert(daily.ok && daily.streak === 1 && daily.amount === 150, 'Daily claim/streak contract failed.');
+  assert(economy.consumeLimit(p1).ok, 'Daily limit consumption failed.');
+  assert(economy.buyLimit(p1, 5).ok, 'Limit shop purchase failed.');
+  assert(economy.transfer(p1, p2, 100).ok, 'Coin transfer failed.');
+  assert(economy.createCode({ code: 'SMOKETEST', amount: 50, maxUses: 2, createdBy: 'owner' }).ok, 'Redeem code creation failed.');
+  assert(economy.redeem(p2, 'SMOKETEST').ok, 'Redeem code claim failed.');
+  economy.touchGroupMember('smoke-group@g.us', p1);
+  economy.touchGroupMember('smoke-group@g.us', p2);
+  assert(economy.leaderboard('smoke-group@g.us').length === 2, 'Group leaderboard membership failed.');
+  await economy.persist();
+} finally {
+  await economyDatabase.close();
+  await rm(economyDirectory, { recursive: true, force: true });
+}
 const bombSession = startBombGame('smoke');
 const visibleBomb = getBombGame('smoke');
 assert(visibleBomb?.userId === 'smoke', 'Bomb game session contract failed.');
