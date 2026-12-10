@@ -9,7 +9,7 @@ export function normalizeYouTubeUrl(value) {
   try { parsed = new URL(String(value)); }
   catch { throw new Error('Masukkan URL YouTube yang valid.'); }
 
-  const host = parsed.hostname.toLowerCase().replace(/^www\\./, '');
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
   if (!['youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be'].includes(host)) {
     throw new Error('URL harus berasal dari YouTube.');
   }
@@ -35,7 +35,7 @@ function normalizeAllowedUrl(value, domains, message) {
   try { parsed = new URL(String(value)); }
   catch { throw new Error(message); }
 
-  const host = parsed.hostname.toLowerCase().replace(/^www\\./, '');
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
   const allowed = domains.some((domain) => host === domain || host.endsWith('.' + domain));
   if (!['http:', 'https:'].includes(parsed.protocol) || !allowed) throw new Error(message);
   return parsed.toString();
@@ -43,7 +43,7 @@ function normalizeAllowedUrl(value, domains, message) {
 
 function normalizeInstagramUrl(value) {
   const url = normalizeAllowedUrl(value, ['instagram.com'], 'Masukkan URL postingan atau Reel Instagram yang valid.');
-  if (!/^\\/(?:p|reel|reels|tv)\\/[A-Za-z0-9_-]+\\/?/i.test(new URL(url).pathname)) {
+  if (!/^\/(?:p|reel|reels|tv)\/[A-Za-z0-9_-]+\/?/i.test(new URL(url).pathname)) {
     throw new Error('Gunakan URL postingan, Reel, atau video Instagram.');
   }
   return url;
@@ -55,7 +55,7 @@ function normalizePinterestUrl(value) {
 
 function normalizeTwitterUrl(value) {
   const url = normalizeAllowedUrl(value, ['x.com', 'twitter.com'], 'Masukkan URL postingan X/Twitter yang valid.');
-  if (!/\\/status\\/\\d+/i.test(new URL(url).pathname)) {
+  if (!/\/status\/\d+/i.test(new URL(url).pathname)) {
     throw new Error('Gunakan URL postingan X/Twitter yang memiliki ID status.');
   }
   return url;
@@ -77,7 +77,7 @@ async function requestJson(client, provider, url, options = {}) {
 }
 
 function isMediaUrl(value) {
-  return typeof value === 'string' && /^https?:\\/\\/\\S+$/i.test(value);
+  return typeof value === 'string' && /^https?:\/\/\S+$/i.test(value);
 }
 
 function apiError(data, provider) {
@@ -105,7 +105,7 @@ function buildResponse({ title = null, author = null, medias = [] } = {}) {
 
 function absoluteTikwmUrl(value) {
   if (typeof value !== 'string' || !value.trim()) return value;
-  if (/^https?:\\/\\//i.test(value)) return value;
+  if (/^https?:\/\//i.test(value)) return value;
   return new URL(value, 'https://www.tikwm.com').toString();
 }
 
@@ -113,16 +113,18 @@ function normalizeTikwm(data) {
   const item = data?.data;
   if (!item || data?.code !== 0) throw new Error(String(data?.msg ?? 'TikWM tidak menemukan media.'));
   const images = Array.isArray(item.images) ? item.images.map(absoluteTikwmUrl) : [];
+  const video = absoluteTikwmUrl(item.hdplay ?? item.play);
+  const audio = absoluteTikwmUrl(item.music_info?.play ?? item.music);
   return {
     result: {
       title: item.title ?? 'TikTok Media',
       author: item.author?.nickname ?? item.author?.unique_id ?? null,
-      video: absoluteTikwmUrl(item.hdplay ?? item.play),
-      audio: absoluteTikwmUrl(item.music_info?.play ?? item.music),
+      video,
+      audio,
       images,
       medias: [
-        mediaItem(absoluteTikwmUrl(item.hdplay ?? item.play), 'video'),
-        mediaItem(absoluteTikwmUrl(item.music_info?.play ?? item.music), 'audio'),
+        mediaItem(video, 'video'),
+        mediaItem(audio, 'audio'),
         ...images.map((url) => mediaItem(url, 'image')),
       ].filter(Boolean),
     },
@@ -144,7 +146,7 @@ export function createPublicDownloaderProvider({
     cooldownMs: 20_000,
     ...httpOptions,
   });
-  const apiBase = String(baseUrl).replace(/\\/+$/, '');
+  const apiBase = String(baseUrl).replace(/\/+$/, '');
 
   async function socialDownload(provider, endpoint, sourceUrl) {
     const url = withUrl(apiBase + '/api/downloader/' + endpoint, sourceUrl);
@@ -171,10 +173,14 @@ export function createPublicDownloaderProvider({
     const rows = Array.isArray(data) ? data : Array.isArray(data?.result) ? data.result : Array.isArray(data?.data) ? data.data : [data];
     const medias = rows.flatMap((row) => {
       const candidate = row?.url ?? row?.download_url ?? row?.video;
-      const type = row?.type === 'image' || /\\.(jpe?g|png|webp)(?:[?#]|$)/i.test(String(candidate)) ? 'image' : 'video';
+      const type = row?.type === 'image' || /\.(jpe?g|png|webp)(?:[?#]|$)/i.test(String(candidate)) ? 'image' : 'video';
       return [mediaItem(candidate, type, 'Instagram media')];
     });
-    return buildResponse({ title: rows[0]?.title ?? null, author: rows[0]?.creator ?? rows[0]?.author ?? null, medias });
+    return buildResponse({
+      title: rows[0]?.title ?? null,
+      author: rows[0]?.creator ?? rows[0]?.author ?? null,
+      medias,
+    });
   }
 
   async function youtube(url) {
