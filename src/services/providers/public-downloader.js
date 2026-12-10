@@ -186,11 +186,12 @@ export function createPublicDownloaderProvider({
   async function youtube(url) {
     const data = await socialDownload('youtube', 'youtube', normalizeYouTubeUrl(url));
     const video = data?.mp4 ?? data?.video ?? data?.url;
-    return buildResponse({
+    const response = buildResponse({
       title: data?.title ?? 'YouTube',
       author: data?.author ?? null,
       medias: [mediaItem(video, 'video', 'MP4 Video')],
     });
+    return { result: { ...response.result, video } };
   }
 
   async function youtubeMp3(url) {
