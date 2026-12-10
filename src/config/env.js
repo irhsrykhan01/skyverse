@@ -18,7 +18,7 @@ export function loadConfig(env = process.env) {
     bratBaseUrl: clean(env.BRAT_BASE_URL) ?? defaults.bratBaseUrl,
     nexrayBaseUrl: clean(env.NEXRAY_BASE_URL) ?? defaults.nexrayBaseUrl,
     removeBgBaseUrl: clean(env.REMOVE_BG_BASE_URL) ?? defaults.removeBgBaseUrl,
-    downloaderBaseUrl: clean(env.DOWNLOADER_API_BASE_URL) ?? defaults.downloaderBaseUrl,
+    downloaderBaseUrl: (() => {\n      const configured = clean(env.SOCIAL_DOWNLOADER_API_BASE_URL) ?? clean(env.DOWNLOADER_API_BASE_URL);\n      return configured && configured.replace(/\\/+$/, '') !== 'https://btch-downloader-api-green.vercel.app'\n        ? configured\n        : defaults.downloaderBaseUrl;\n    })(),
     tikwmApiUrl: clean(env.TIKWM_API_URL) ?? defaults.tikwmApiUrl,
     whatsappLogLevel: clean(env.WHATSAPP_LOG_LEVEL) ?? defaults.whatsappLogLevel,
     autoRead: toBoolean(env.AUTO_READ, defaults.autoRead),
