@@ -1,7 +1,7 @@
 import { createProviderHttpClient } from './http.js';
 
 const USER_AGENT = 'SkyVerseDownloader/1.0 (+WhatsApp bot)';
-const DEFAULT_BTCH_API_BASE = 'https://btch-downloader-api-green.vercel.app';
+const DEFAULT_SOCIAL_API_BASE = 'https://backend1.tioo.eu.org';
 const DEFAULT_TIKWM_API = 'https://www.tikwm.com/api/';
 
 export function normalizeYouTubeUrl(value) {
@@ -43,8 +43,7 @@ function normalizeAllowedUrl(value, domains, message) {
 
 function normalizeInstagramUrl(value) {
   const url = normalizeAllowedUrl(value, ['instagram.com'], 'Masukkan URL postingan atau Reel Instagram yang valid.');
-  const parsed = new URL(url);
-  if (!/^\/(?:p|reel|reels|tv)\/[A-Za-z0-9_-]+\/?/i.test(parsed.pathname)) {
+  if (!/^\/(?:p|reel|reels|tv)\/[A-Za-z0-9_-]+\/?/i.test(new URL(url).pathname)) {
     throw new Error('Gunakan URL postingan, Reel, atau video Instagram.');
   }
   return url;
@@ -72,10 +71,7 @@ async function requestJson(client, provider, url, options = {}) {
   return client.requestJson(provider, url, {
     timeoutMs: 45_000,
     maxBytes: 4 * 1024 * 1024,
-    headers: {
-      accept: 'application/json',
-      'user-agent': USER_AGENT,
-    },
+    headers: { accept: 'application/json', 'user-agent': USER_AGENT },
     ...options,
   });
 }
@@ -84,136 +80,27 @@ function isMediaUrl(value) {
   return typeof value === 'string' && /^https?:\/\/\S+$/i.test(value);
 }
 
-function getRawResult(data) {
-  return data?.result && typeof data.result === 'object' ? data.result : {};
+function apiError(data, provider) {
+  if (data?.status === false || data?.success === false) {
+    const detail = data?.message ?? data?.msg ?? data?.error?.message ?? data?.error;
+    throw new Error(provider + ': ' + String(detail ?? 'Provider menolak permintaan.'));
+  }
 }
 
-function getNormalizedItems(data) {
-  const normalized = data?.normalized;
-  if (normalized?.kind === 'media' && Array.isArray(normalized.media)) return normalized.media;
-  if (normalized?.kind === 'list' && Array.isArray(normalized.items)) {
-    return normalized.items.filter((item) => item?.downloadable !== false);
-  }
-  return [];
-}
-
-function getRawMediaItems(data, platform) {
-  const raw = getRawResult(data);
-  const platformKey = String(platform).toLowerCase();
-
-  if (platformKey === 'youtube') {
-    return [
-      ...(isMediaUrl(raw.mp4) ? [{ label: 'MP4 Video', type: 'video', url: raw.mp4 }] : []),
-      ...(isMediaUrl(raw.mp3) ? [{ label: 'MP3 Audio', type: 'audio', url: raw.mp3 }] : []),
-    ];
-  }
-
-  if (platformKey === 'instagram') {
-    const list = Array.isArray(raw.result) ? raw.result : Array.isArray(raw) ? raw : [];
-    return list
-      .filter((item) => isMediaUrl(item?.url))
-      .map((item) => ({
-        label: 'Instagram media',
-        type: classifyMedia({ url: item.url, label: 'video' }, 'video'),
-        url: item.url,
-      }));
-  }
-
-  if (platformKey === 'twitter' || platformKey === 'twitter/x') {
-    const variants = Array.isArray(raw.url) ? raw.url : [];
-    return variants.flatMap((entry) => {
-      if (!entry || typeof entry !== 'object') return [];
-      return Object.entries(entry)
-        .filter(([, url]) => isMediaUrl(url))
-        .map(([quality, url]) => ({ label: quality.toUpperCase(), type: 'video', url }));
-    });
-  }
-
-  if (platformKey === 'pinterest') {
-    const layer = raw.result && typeof raw.result === 'object' ? raw.result : raw;
-    const pin = layer.result && typeof layer.result === 'object' && !Array.isArray(layer.result)
-      ? layer.result
-      : layer;
-    const images = pin.images && typeof pin.images === 'object' ? pin.images : {};
-    const imageUrl = images.orig?.url
-      ?? images['736x']?.url
-      ?? images['600x315']?.url
-      ?? pin.image_url
-      ?? pin.image
-      ?? null;
-    return [
-      ...(isMediaUrl(pin.video_url) ? [{ label: 'Video', type: 'video', url: pin.video_url }] : []),
-      ...(isMediaUrl(imageUrl) ? [{ label: 'Image', type: 'image', url: imageUrl }] : []),
-    ];
-  }
-
-  return [];
-}
-
-function classifyMedia(item, fallback = 'video') {
-  const declared = String(item?.type ?? '').toLowerCase();
-  if (['video', 'image', 'audio'].includes(declared)) return declared;
-
-  const label = String(item?.label ?? '').toLowerCase();
-  if (/(image|photo|picture|thumbnail)/.test(label)) return 'image';
-  if (/(audio|mp3|music|song)/.test(label)) return 'audio';
-  if (/(video|mp4)/.test(label)) return 'video';
-
-  const url = String(item?.url ?? '');
-  const path = (() => {
-    try { return new URL(url).pathname.toLowerCase(); }
-    catch { return url.toLowerCase().split('?')[0]; }
-  })();
-  if (/\.(jpe?g|png|gif|webp|avif)$/i.test(path)) return 'image';
-  if (/\.(mp3|m4a|aac|ogg|wav|opus)$/i.test(path)) return 'audio';
-  if (/\.(mp4|webm|mov|m4v|mkv)$/i.test(path)) return 'video';
-  return fallback;
-}
-
-function normalizeMediaItems(data, fallbackType = 'video', platform = '') {
-  const normalized = getNormalizedItems(data);
-  const items = normalized.length ? normalized : getRawMediaItems(data, platform);
-  return items
-    .filter((item) => isMediaUrl(item?.url))
-    .map((item) => {
-      const type = classifyMedia(item, fallbackType);
-      const mimeType = String(item?.mimetype ?? item?.mimeType ?? (
-        type === 'image' ? 'image/jpeg' : type === 'audio' ? 'audio/mpeg' : 'video/mp4'
-      ));
-      return {
-        label: item?.label ?? (type === 'image' ? 'Image' : type === 'audio' ? 'Audio' : 'Video'),
-        type,
-        mimeType,
-        url: item.url,
-      };
-    });
-}
-
-async function btchDownload(client, baseUrl, platform, sourceUrl) {
-  const endpoint = withUrl(baseUrl.replace(/\/+$/, '') + '/api/download/' + platform, sourceUrl);
-  const data = await requestJson(client, 'btch-downloader:' + platform, endpoint, {
-    validate: (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value)),
-  });
-  if (data?.success !== true) {
-    const detail = data?.error?.message ?? data?.error ?? data?.message ?? 'Respons API tidak valid.';
-    throw new Error('btch-downloader API: ' + String(detail));
-  }
-  return data;
-}
-
-function buildMediaResponse(data, platform, fallbackType = 'video') {
-  const medias = normalizeMediaItems(data, fallbackType, platform);
-  if (!medias.length) {
-    throw new Error(platform + ' tidak mengembalikan tautan media yang bisa diunduh.');
-  }
-
+function mediaItem(url, type = 'video', label = null) {
+  if (!isMediaUrl(url)) return null;
   return {
-    result: {
-      title: data?.normalized?.title ?? getRawResult(data).title ?? null,
-      author: data?.normalized?.author ?? getRawResult(data).author ?? null,
-      medias,
-    },
+    label: label ?? (type === 'image' ? 'Image' : type === 'audio' ? 'Audio' : 'Video'),
+    type,
+    mimeType: type === 'image' ? 'image/jpeg' : type === 'audio' ? 'audio/mpeg' : 'video/mp4',
+    url,
   };
+}
+
+function buildResponse({ title = null, author = null, medias = [] } = {}) {
+  const valid = medias.filter(Boolean);
+  if (!valid.length) throw new Error('Provider tidak mengembalikan tautan media yang bisa diunduh.');
+  return { result: { title, author, medias: valid } };
 }
 
 function absoluteTikwmUrl(value) {
@@ -226,19 +113,26 @@ function normalizeTikwm(data) {
   const item = data?.data;
   if (!item || data?.code !== 0) throw new Error(String(data?.msg ?? 'TikWM tidak menemukan media.'));
   const images = Array.isArray(item.images) ? item.images.map(absoluteTikwmUrl) : [];
+  const video = absoluteTikwmUrl(item.hdplay ?? item.play);
+  const audio = absoluteTikwmUrl(item.music_info?.play ?? item.music);
   return {
     result: {
       title: item.title ?? 'TikTok Media',
       author: item.author?.nickname ?? item.author?.unique_id ?? null,
-      video: absoluteTikwmUrl(item.hdplay ?? item.play),
-      audio: absoluteTikwmUrl(item.music_info?.play ?? item.music),
+      video,
+      audio,
       images,
+      medias: [
+        mediaItem(video, 'video'),
+        mediaItem(audio, 'audio'),
+        ...images.map((url) => mediaItem(url, 'image')),
+      ].filter(Boolean),
     },
   };
 }
 
 export function createPublicDownloaderProvider({
-  baseUrl = DEFAULT_BTCH_API_BASE,
+  baseUrl = DEFAULT_SOCIAL_API_BASE,
   tikwmUrl = DEFAULT_TIKWM_API,
   fetchImpl = globalThis.fetch,
   httpOptions = {},
@@ -252,89 +146,106 @@ export function createPublicDownloaderProvider({
     cooldownMs: 20_000,
     ...httpOptions,
   });
+  const apiBase = String(baseUrl).replace(/\/+$/, '');
 
-  async function capcut(url) {
-    const data = await btchDownload(client, baseUrl, 'capcut', url);
-    return buildMediaResponse(data, 'CapCut');
+  async function socialDownload(provider, endpoint, sourceUrl) {
+    const url = withUrl(apiBase + '/api/downloader/' + endpoint, sourceUrl);
+    const data = await requestJson(client, 'social-api:' + provider, url, {
+      validate: (value) => Boolean(value && typeof value === 'object'),
+    });
+    apiError(data, provider);
+    return data;
   }
 
   async function tikwm(url) {
     const endpoint = withUrl(tikwmUrl, url);
     endpoint.searchParams.set('hd', '1');
-    const data = await requestJson(client, 'tikwm', endpoint);
-    return normalizeTikwm(data);
+    return normalizeTikwm(await requestJson(client, 'tikwm', endpoint));
   }
 
   async function tiktok(url) {
-    const sourceUrl = normalizeAllowedUrl(
-      url,
-      ['tiktok.com'],
-      'Masukkan URL video TikTok publik yang valid.',
-    );
-
-    try {
-      const data = await btchDownload(client, baseUrl, 'tiktok', sourceUrl);
-      return buildMediaResponse(data, 'TikTok');
-    } catch (primaryError) {
-      try {
-        return await tikwm(sourceUrl);
-      } catch (fallbackError) {
-        throw new AggregateError(
-          [primaryError, fallbackError],
-          'Semua provider TikTok sedang gagal. Coba lagi beberapa saat.',
-        );
-      }
-    }
+    const sourceUrl = normalizeAllowedUrl(url, ['tiktok.com'], 'Masukkan URL video TikTok publik yang valid.');
+    return tikwm(sourceUrl);
   }
 
   async function instagram(url) {
-    const data = await btchDownload(client, baseUrl, 'instagram', normalizeInstagramUrl(url));
-    return buildMediaResponse(data, 'Instagram');
+    const data = await socialDownload('instagram', 'igdl', normalizeInstagramUrl(url));
+    const rows = Array.isArray(data) ? data : Array.isArray(data?.result) ? data.result : Array.isArray(data?.data) ? data.data : [data];
+    const medias = rows.flatMap((row) => {
+      const candidate = row?.url ?? row?.download_url ?? row?.video;
+      const type = row?.type === 'image' || /\.(jpe?g|png|webp)(?:[?#]|$)/i.test(String(candidate)) ? 'image' : 'video';
+      return [mediaItem(candidate, type, 'Instagram media')];
+    });
+    return buildResponse({
+      title: rows[0]?.title ?? null,
+      author: rows[0]?.creator ?? rows[0]?.author ?? null,
+      medias,
+    });
   }
 
   async function youtube(url) {
-    const data = await btchDownload(client, baseUrl, 'youtube', normalizeYouTubeUrl(url));
-    const normalized = normalizeMediaItems(data, 'video', 'youtube');
-    const raw = getRawResult(data);
-    const video = normalized.find((item) => item.type === 'video')?.url
-      ?? (isMediaUrl(raw.mp4) ? raw.mp4 : null);
-    if (!video) throw new Error('YouTube tidak mengembalikan tautan video MP4.');
-    return {
-      result: {
-        title: data?.normalized?.title ?? raw.title ?? 'YouTube',
-        video,
-        medias: [{ label: 'MP4 Video', type: 'video', mimeType: 'video/mp4', url: video }],
-      },
-    };
+    const data = await socialDownload('youtube', 'youtube', normalizeYouTubeUrl(url));
+    const video = data?.mp4 ?? data?.video ?? data?.url;
+    const response = buildResponse({
+      title: data?.title ?? 'YouTube',
+      author: data?.author ?? null,
+      medias: [mediaItem(video, 'video', 'MP4 Video')],
+    });
+    return { result: { ...response.result, video } };
   }
 
   async function youtubeMp3(url) {
-    const data = await btchDownload(client, baseUrl, 'youtube', normalizeYouTubeUrl(url));
-    const normalized = normalizeMediaItems(data, 'video', 'youtube');
-    const raw = getRawResult(data);
-    const audio = normalized.find((item) => item.type === 'audio')?.url
-      ?? (isMediaUrl(raw.mp3) ? raw.mp3 : null);
-    if (!audio) throw new Error('YouTube tidak mengembalikan tautan audio MP3.');
+    const data = await socialDownload('youtube-mp3', 'youtube', normalizeYouTubeUrl(url));
+    const audio = data?.mp3 ?? data?.audio;
+    if (!isMediaUrl(audio)) throw new Error('YouTube tidak mengembalikan tautan audio MP3.');
     return { result: { audio } };
   }
 
   async function pinterest(url) {
-    const data = await btchDownload(client, baseUrl, 'pinterest', normalizePinterestUrl(url));
-    return buildMediaResponse(data, 'Pinterest');
+    const data = await socialDownload('pinterest', 'pinterest', normalizePinterestUrl(url));
+    const pin = data?.result && typeof data.result === 'object' ? data.result : data;
+    const images = pin?.images && typeof pin.images === 'object' ? pin.images : {};
+    const videoCandidates = [
+      pin?.video_url,
+      pin?.videos?.video_list?.V_720P?.url,
+      pin?.videos?.video_list?.V_480P?.url,
+      ...(Array.isArray(pin?.videos) ? pin.videos.map((item) => item?.url) : []),
+    ];
+    const video = videoCandidates.find(isMediaUrl);
+    const image = images.orig?.url ?? images['736x']?.url ?? images['600x315']?.url ?? pin?.image ?? pin?.image_url;
+    return buildResponse({
+      title: pin?.title ?? null,
+      author: pin?.user?.username ?? null,
+      medias: [mediaItem(video, 'video'), mediaItem(image, 'image')],
+    });
   }
 
   async function twitter(url) {
-    const data = await btchDownload(client, baseUrl, 'twitter', normalizeTwitterUrl(url));
-    return buildMediaResponse(data, 'Twitter/X');
+    const data = await socialDownload('twitter', 'twitter', normalizeTwitterUrl(url));
+    const variants = Array.isArray(data?.url) ? data.url : Array.isArray(data?.result?.url) ? data.result.url : [];
+    const medias = variants.flatMap((entry) => {
+      if (typeof entry === 'string') return [mediaItem(entry, 'video')];
+      if (!entry || typeof entry !== 'object') return [];
+      return Object.entries(entry)
+        .filter(([, value]) => isMediaUrl(value))
+        .map(([quality, value]) => mediaItem(value, 'video', quality.toUpperCase()));
+    });
+    return buildResponse({ title: data?.title ?? null, author: data?.creator ?? null, medias });
   }
 
-  return Object.freeze({
-    tiktok,
-    youtube,
-    youtubeMp3,
-    instagram,
-    pinterest,
-    capcut,
-    twitter,
-  });
+  async function capcut(url) {
+    const data = await socialDownload(
+      'capcut',
+      'capcut',
+      normalizeAllowedUrl(url, ['capcut.com'], 'Masukkan URL template atau video CapCut yang valid.'),
+    );
+    const video = data?.originalVideoUrl ?? data?.videoUrl ?? data?.video;
+    return buildResponse({
+      title: data?.title ?? null,
+      author: data?.authorName ?? null,
+      medias: [mediaItem(video, 'video', 'CapCut video')],
+    });
+  }
+
+  return Object.freeze({ tiktok, youtube, youtubeMp3, instagram, pinterest, capcut, twitter });
 }
