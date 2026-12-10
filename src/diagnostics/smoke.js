@@ -88,35 +88,54 @@ async function assertProviderHttpClient() {
   }
   assert(oversizedRejected, 'Provider client accepted a response above its configured size limit.');
 
-  let btchCalls = 0;
   const { createPublicDownloaderProvider } = await import('../services/providers/public-downloader.js');
+  const jsonResponse = (data) => new Response(JSON.stringify(data), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
   const downloader = createPublicDownloaderProvider({
-    baseUrl: 'https://btch.example',
+    baseUrl: 'https://social.example',
     tikwmUrl: 'https://tikwm.example/api/',
-    fetchImpl: async (url) => {
-      const target = String(url);
-      if (target.startsWith('https://btch.example/')) {
-        btchCalls += 1;
-        return new Response('upstream unavailable', { status: 503 });
+    fetchImpl: async (input) => {
+      const target = String(input);
+      if (target.startsWith('https://social.example/api/downloader/igdl?')) {
+        return jsonResponse([{ status: true, creator: 'fixture', url: 'https://cdn.example/ig.mp4' }]);
+      }
+      if (target.startsWith('https://social.example/api/downloader/youtube?')) {
+        return jsonResponse({ status: true, title: 'YT fixture', mp4: 'https://cdn.example/yt.mp4', mp3: 'https://cdn.example/yt.mp3' });
+      }
+      if (target.startsWith('https://social.example/api/downloader/pinterest?')) {
+        return jsonResponse({ success: true, result: { title: 'Pin fixture', images: { orig: { url: 'https://cdn.example/pin.jpg' } } } });
+      }
+      if (target.startsWith('https://social.example/api/downloader/twitter?')) {
+        return jsonResponse({ status: true, title: 'X fixture', url: [{ HD: 'https://cdn.example/x.mp4' }] });
+      }
+      if (target.startsWith('https://social.example/api/downloader/capcut?')) {
+        return jsonResponse({ status: true, title: 'CapCut fixture', originalVideoUrl: 'https://cdn.example/capcut.mp4' });
       }
       if (target.startsWith('https://tikwm.example/')) {
-        return new Response(JSON.stringify({
-          code: 0,
-          data: { title: 'Fallback fixture', play: 'https://cdn.example/video.mp4' },
-        }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
+        return jsonResponse({ code: 0, data: { title: 'TikTok fixture', play: 'https://cdn.example/tt.mp4' } });
       }
-      throw new Error('Unexpected provider URL in smoke test.');
+      throw new Error('Unexpected provider URL in smoke test: ' + target);
     },
     httpOptions: { sleep: async () => {}, random: () => 0 },
   });
-  const fallback = await downloader.tiktok('https://www.tiktok.com/@fixture/video/123456789');
-  assert(btchCalls === 3, 'TikTok primary provider retry count regression.');
-  assert(fallback?.result?.video === 'https://cdn.example/video.mp4', 'TikTok fallback provider did not return valid media.');
-}
 
+  const ig = await downloader.instagram('https://www.instagram.com/reel/Fixture123/');
+  assert(ig.result.medias[0]?.url === 'https://cdn.example/ig.mp4', 'Instagram response adapter regression.');
+  const yt = await downloader.youtube('https://www.youtube.com/watch?v=Fixture123');
+  assert(yt.result.video === 'https://cdn.example/yt.mp4', 'YouTube response adapter regression.');
+  const ytAudio = await downloader.youtubeMp3('https://youtu.be/Fixture123');
+  assert(ytAudio.result.audio === 'https://cdn.example/yt.mp3', 'YouTube MP3 response adapter regression.');
+  const pin = await downloader.pinterest('https://www.pinterest.com/pin/123456/');
+  assert(pin.result.medias[0]?.url === 'https://cdn.example/pin.jpg', 'Pinterest response adapter regression.');
+  const twitter = await downloader.twitter('https://x.com/example/status/123456789');
+  assert(twitter.result.medias[0]?.url === 'https://cdn.example/x.mp4', 'Twitter response adapter regression.');
+  const capcut = await downloader.capcut('https://www.capcut.com/template-detail/123456789');
+  assert(capcut.result.medias[0]?.url === 'https://cdn.example/capcut.mp4', 'CapCut response adapter regression.');
+  const tt = await downloader.tiktok('https://www.tiktok.com/@fixture/video/123456789');
+  assert(tt.result.video === 'https://cdn.example/tt.mp4', 'TikTok provider regression.');
+}
 function assertReconnectPolicy() {
   assert(getReconnectDelay(1, () => 0) === 1600, 'Reconnect delay minimum jitter regression.');
   assert(getReconnectDelay(1, () => 1) === 2000, 'Reconnect delay maximum jitter regression.');
@@ -204,7 +223,7 @@ assert(typeof providers.makers?.bratFrames === 'function', 'Maker provider is mi
 assert(typeof providers.makers?.iqc === 'function', 'Maker provider is missing iqc().');
 assert(config.bratBaseUrl === 'https://aqul-brat.hf.space', 'Default Brat provider URL regression.');
 assert(config.nexrayBaseUrl === 'https://api.nexray.web.id', 'Default Nexray provider URL regression.');
-assert(config.downloaderBaseUrl === 'https://btch-downloader-api-green.vercel.app', 'Default downloader provider URL regression.');
+assert(config.downloaderBaseUrl === 'https://backend1.tioo.eu.org', 'Default downloader provider URL regression.');
 assert(config.tikwmApiUrl === 'https://www.tikwm.com/api/', 'Default TikWM fallback URL regression.');
 assert(typeof providers.downloader?.tiktok === 'function', 'TikWM provider is missing.');
 assert(typeof providers.downloader?.youtube === 'function', 'btch-downloader YouTube MP4 provider is missing.');
