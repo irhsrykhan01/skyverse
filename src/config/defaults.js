@@ -8,7 +8,7 @@ export const defaults = Object.freeze({
   bratBaseUrl: 'https://aqul-brat.hf.space',
   nexrayBaseUrl: 'https://api.nexray.web.id',
   removeBgBaseUrl: 'https://clearbackdrop.com/api/v1',
-  downloaderBaseUrl: 'https://btch-downloader-api-green.vercel.app',
+  downloaderBaseUrl: 'https://backend1.tioo.eu.org',
   tikwmApiUrl: 'https://www.tikwm.com/api/',
   whatsappLogLevel: 'silent',
   autoRead: true,
