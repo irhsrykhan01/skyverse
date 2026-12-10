@@ -1,91 +1,149 @@
-const DEFAULT_NEW_USER_COINS = 100;
-const MIN_CLAIM_COINS = 2;
-const MAX_CLAIM_COINS = 7;
-const CLAIM_COOLDOWN_MS = 3 * 60 * 60 * 1000;
-
-function validAmount(amount) {
-  const value = Number(amount);
-  if (!Number.isFinite(value) || value < 0) return 0;
-  return Math.floor(value);
-}
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const DAILY_LIMIT = 10;
+const HOURLY_REWARD = 25;
+const DAILY_REWARDS = [150, 175, 200, 225, 250, 300, 500];
+const SHOP = Object.freeze([{ amount: 5, price: 100 }, { amount: 10, price: 180 }, { amount: 25, price: 400 }, { amount: 50, price: 750 }]);
+const GAME_REWARDS = Object.freeze([{ value: 5, weight: 40 }, { value: 8, weight: 25 }, { value: 12, weight: 18 }, { value: 18, weight: 10 }, { value: 25, weight: 5 }, { value: 35, weight: 2 }]);
+const todayWIB = (timestamp = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(timestamp);
+const validInt = (value) => Number.isSafeInteger(Number(value)) ? Math.floor(Number(value)) : 0;
 
 export class EconomyManager {
-  constructor({ repositories }) {
-    if (!repositories?.users || !repositories?.economy) {
-      throw new Error('EconomyManager membutuhkan repositories.users dan repositories.economy.');
-    }
+  constructor({ repositories, database, config = {} }) {
+    if (!repositories?.users || !repositories?.economy || !database) throw new Error('EconomyManager membutuhkan repositories dan database.');
     this.repositories = repositories;
+    this.database = database;
+    this.dailyLimit = Math.max(1, validInt(config.economyDailyLimit ?? DAILY_LIMIT));
   }
-
-  getUser(id) {
+  ensureUser(id, options = {}) {
+    if (!id) throw new Error('Economy user ID wajib diisi.');
+    this.repositories.users.upsert({ jid: id, ...options });
+    const now = Date.now();
+    this.database.exec('INSERT OR IGNORE INTO economy_wallets (user_jid, daily_limit, bonus_limit, updated_at) VALUES (?, ?, 0, ?)', [id, this.dailyLimit, now]);
     return this.repositories.users.get(id);
   }
-
-  ensureUser(id, { pushName = null, isBot = false } = {}) {
-    if (!id) throw new Error('Economy user ID wajib diisi.');
-    return this.repositories.users.upsert({ jid: id, pushName, isBot }).user;
-  }
-
   getWallet(id, options = {}) {
     const user = this.ensureUser(id, options);
-    return Object.freeze({
-      id: user.jid,
-      number: user.number ?? null,
-      coins: Math.max(0, Number(user.coins) || 0),
-      isPremium: Boolean(user.is_premium),
-      premiumUntil: user.premium_until == null ? null : Number(user.premium_until),
-      lastClaimAt: Math.max(0, Number(user.last_claim_at) || 0),
-    });
+    const wallet = this.database.get('SELECT * FROM economy_wallets WHERE user_jid = ?', [id]);
+    return Object.freeze({ id, coins: Math.max(0, Number(user.coins) || 0), limit: Math.max(0, Number(wallet.daily_limit) || 0) + Math.max(0, Number(wallet.bonus_limit) || 0), dailyLimit: Number(wallet.daily_limit) || 0, bonusLimit: Number(wallet.bonus_limit) || 0, streak: Number(user.daily_streak) || 0 });
   }
-
-  getCoins(id) {
-    return this.getWallet(id).coins;
-  }
-
+  getCoins(id) { return this.getWallet(id).coins; }
   addCoins(id, amount, reason = 'unknown', options = {}) {
     this.ensureUser(id, options);
-    const value = validAmount(amount);
-    if (!value) return this.getCoins(id);
+    const value = validInt(amount);
+    if (value <= 0) return this.getCoins(id);
     return this.repositories.economy.credit({ userJid: id, amount: value, reason }).balance;
   }
-
   spendCoins(id, amount, reason = 'feature', options = {}) {
     this.ensureUser(id, options);
-    const value = validAmount(amount);
+    const value = validInt(amount);
+    if (value <= 0) return { ok: false, balance: this.getCoins(id), required: value };
     return this.repositories.economy.debit({ userJid: id, amount: value, reason });
   }
-
-  canClaim(id, now = Date.now(), options = {}) {
-    const user = this.ensureUser(id, options);
-    const lastClaim = Math.max(0, Number(user.last_claim_at) || 0);
-    const remaining = Math.max(0, CLAIM_COOLDOWN_MS - (now - lastClaim));
-    return Object.freeze({
-      ok: remaining === 0,
-      remaining,
-      nextClaimAt: now + remaining,
-    });
-  }
-
-  claim(id, now = Date.now(), options = {}) {
+  persist() { return this.database.persist(); }
+  claimHourly(id, now = Date.now(), options = {}) {
     this.ensureUser(id, options);
-    const amount = Math.floor(Math.random() * (MAX_CLAIM_COINS - MIN_CLAIM_COINS + 1)) + MIN_CLAIM_COINS;
-    return this.repositories.economy.claim({
-      userJid: id,
-      amount,
-      now,
-      cooldownMs: CLAIM_COOLDOWN_MS,
-      reason: 'claim',
+    let result;
+    this.database.transaction(() => {
+      const user = this.database.get('SELECT coins, last_hourly_claim FROM users WHERE jid = ?', [id]);
+      const remaining = Math.max(0, HOUR - (now - (Number(user.last_hourly_claim) || 0)));
+      if (remaining) { result = { ok: false, remaining, balance: Number(user.coins) || 0 }; return; }
+      const balance = (Number(user.coins) || 0) + HOURLY_REWARD;
+      this.database.exec('UPDATE users SET coins = ?, last_hourly_claim = ?, updated_at = ? WHERE jid = ?', [balance, now, now, id]);
+      this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?,'credit',?,?,?,?)", [id, HOURLY_REWARD, balance, 'hourly:claim', now]);
+      result = { ok: true, amount: HOURLY_REWARD, balance };
     });
+    return result;
   }
-
-  history(id, limit = 20) {
-    this.ensureUser(id);
-    return this.repositories.economy.history(id, limit);
+  claimDaily(id, now = Date.now(), options = {}) {
+    this.ensureUser(id, options);
+    const today = todayWIB(now);
+    let result;
+    this.database.transaction(() => {
+      const user = this.database.get('SELECT coins,last_daily_claim,daily_streak FROM users WHERE jid = ?', [id]);
+      if (user.last_daily_claim === today) { result = { ok: false, already: true, balance: Number(user.coins) || 0 }; return; }
+      const yesterday = todayWIB(now - DAY);
+      const streak = user.last_daily_claim === yesterday ? Math.min(7, (Number(user.daily_streak) || 0) + 1) : 1;
+      const amount = DAILY_REWARDS[streak - 1];
+      const balance = (Number(user.coins) || 0) + amount;
+      this.database.exec('UPDATE users SET coins=?,last_daily_claim=?,daily_streak=?,updated_at=? WHERE jid=?', [balance, today, streak, now, id]);
+      this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?,'credit',?,?,?,?)", [id, amount, balance, 'daily:claim', now]);
+      result = { ok: true, amount, balance, streak };
+    });
+    return result;
   }
+  buyLimit(id, amount, options = {}) {
+    this.ensureUser(id, options);
+    const item = SHOP.find((entry) => entry.amount === validInt(amount));
+    if (!item) return { ok: false, reason: 'item' };
+    let result;
+    this.database.transaction(() => {
+      const user = this.database.get('SELECT coins FROM users WHERE jid=?', [id]);
+      const balance = Number(user.coins) || 0;
+      if (balance < item.price) { result = { ok: false, reason: 'funds', balance, price: item.price }; return; }
+      const wallet = this.database.get('SELECT bonus_limit FROM economy_wallets WHERE user_jid=?', [id]);
+      const nextBalance = balance - item.price;
+      this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [nextBalance, Date.now(), id]);
+      this.database.exec('UPDATE economy_wallets SET bonus_limit=?,updated_at=? WHERE user_jid=?', [(Number(wallet.bonus_limit) || 0) + item.amount, Date.now(), id]);
+      this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?,'debit',?,?,?,?)", [id, item.price, nextBalance, 'shop:limit', Date.now()]);
+      result = { ok: true, amount: item.amount, price: item.price, balance: nextBalance };
+    });
+    return result;
+  }
+  transfer(from, to, amount, options = {}) {
+    this.ensureUser(from, options); this.ensureUser(to);
+    const value = validInt(amount);
+    if (from === to || value < 100 || value > 5000) return { ok: false, reason: 'amount' };
+    let result;
+    this.database.transaction(() => {
+      const sender = this.database.get('SELECT coins FROM users WHERE jid=?', [from]);
+      const receiver = this.database.get('SELECT coins FROM users WHERE jid=?', [to]);
+      const balance = Number(sender.coins) || 0;
+      if (balance < value) { result = { ok: false, reason: 'funds', balance }; return; }
+      const senderBalance = balance - value;
+      const receiverBalance = (Number(receiver.coins) || 0) + value;
+      const now = Date.now();
+      this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [senderBalance, now, from]);
+      this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [receiverBalance, now, to]);
+      this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?, 'transfer_out', ?, ?, ?, ?)", [from, value, senderBalance, to, now]);
+      this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?, 'transfer_in', ?, ?, ?, ?)", [to, value, receiverBalance, from, now]);
+      result = { ok: true, balance: senderBalance };
+    });
+    return result;
+  }
+  createCode({ code, amount, maxUses, expiresAt = null, createdBy }) {
+    const normalized = String(code || '').trim().toUpperCase();
+    const reward = validInt(amount), uses = validInt(maxUses);
+    if (!/^[A-Z0-9_-]{4,32}$/.test(normalized) || reward < 1 || uses < 1 || uses > 10000) return { ok: false };
+    try { this.database.exec('INSERT INTO economy_redeem_codes(code,amount,max_uses,expires_at,created_by,created_at) VALUES(?,?,?,?,?,?)', [normalized,reward,uses,expiresAt,createdBy,Date.now()]); return { ok: true, code: normalized }; }
+    catch { return { ok: false, duplicate: true }; }
+  }
+  redeem(id, code, options = {}) {
+    this.ensureUser(id, options);
+    const normalized = String(code || '').trim().toUpperCase();
+    let result;
+    this.database.transaction(() => {
+      const item = this.database.get('SELECT * FROM economy_redeem_codes WHERE code=?', [normalized]);
+      if (!item || (item.expires_at && Number(item.expires_at) <= Date.now()) || Number(item.uses) >= Number(item.max_uses)) { result = { ok: false }; return; }
+      if (this.database.get('SELECT code FROM economy_redeem_uses WHERE code=? AND user_jid=?', [normalized,id])) { result = { ok: false, used: true }; return; }
+      const user = this.database.get('SELECT coins FROM users WHERE jid=?', [id]);
+      const balance = (Number(user.coins) || 0) + Number(item.amount);
+      const now = Date.now();
+      this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [balance,now,id]);
+      this.database.exec('UPDATE economy_redeem_codes SET uses=uses+1 WHERE code=?', [normalized]);
+      this.database.exec('INSERT INTO economy_redeem_uses(code,user_jid,redeemed_at) VALUES(?,?,?)', [normalized,id,now]);
+      this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?,'credit',?,?,?,?)", [id,item.amount,balance,'redeem:'+normalized,now]);
+      result = { ok: true, amount: Number(item.amount), balance };
+    });
+    return result;
+  }
+  leaderboard(groupId, limit = 10) {
+    return this.database.all('SELECT u.jid,u.push_name,u.coins FROM economy_group_members gm JOIN users u ON u.jid=gm.user_jid WHERE gm.group_jid=? ORDER BY u.coins DESC LIMIT ?', [groupId, Math.max(1, Math.min(10, validInt(limit) || 10))]);
+  }
+  touchGroupMember(groupId, userId) {
+    if (!groupId?.endsWith('@g.us') || !userId) return;
+    this.database.exec('INSERT INTO economy_group_members(group_jid,user_jid,last_seen_at) VALUES(?,?,?) ON CONFLICT(group_jid,user_jid) DO UPDATE SET last_seen_at=excluded.last_seen_at', [groupId,userId,Date.now()]);
+  }
+  history(id, limit = 20) { this.ensureUser(id); return this.repositories.economy.history(id, limit); }
 }
-
-export const economyDefaults = Object.freeze({
-  newUserCoins: DEFAULT_NEW_USER_COINS,
-  claimCooldownMs: CLAIM_COOLDOWN_MS,
-  claimReward: [MIN_CLAIM_COINS, MAX_CLAIM_COINS],
-});
+export const economyDefaults = Object.freeze({ newUserCoins: 100, dailyLimit: DAILY_LIMIT, hourlyReward: HOURLY_REWARD, hourlyCooldownMs: HOUR, dailyRewards: DAILY_REWARDS, shop: SHOP, gameRewards: GAME_REWARDS });
