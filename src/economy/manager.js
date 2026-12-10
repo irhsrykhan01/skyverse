@@ -170,6 +170,39 @@ export class EconomyManager {
     if (!groupId?.endsWith('@g.us') || !userId) return;
     this.database.exec('INSERT INTO economy_group_members(group_jid,user_jid,last_seen_at) VALUES(?,?,?) ON CONFLICT(group_jid,user_jid) DO UPDATE SET last_seen_at=excluded.last_seen_at', [groupId,userId,Date.now()]);
   }
+  addLimit(id, amount) {
+    this.ensureUser(id);
+    const value = validInt(amount);
+    if (value < 1 || value > 100000) return { ok: false };
+    this.database.exec('UPDATE economy_wallets SET bonus_limit=bonus_limit+?,updated_at=? WHERE user_jid=?', [value,Date.now(),id]);
+    return { ok: true, wallet: this.getWallet(id) };
+  }
+  takeLimit(id, amount) {
+    this.ensureUser(id);
+    const value = validInt(amount);
+    if (value < 1) return { ok: false };
+    let result = { ok: false };
+    this.database.transaction(() => {
+      const wallet = this.database.get('SELECT daily_limit,bonus_limit FROM economy_wallets WHERE user_jid=?', [id]);
+      const total = (Number(wallet.daily_limit)||0) + (Number(wallet.bonus_limit)||0);
+      if (total < value) { result = { ok: false, total }; return; }
+      const fromBonus = Math.min(Number(wallet.bonus_limit)||0, value);
+      const fromDaily = value - fromBonus;
+      this.database.exec('UPDATE economy_wallets SET bonus_limit=bonus_limit-?,daily_limit=daily_limit-?,updated_at=? WHERE user_jid=?', [fromBonus,fromDaily,Date.now(),id]);
+      result = { ok: true, wallet: this.getWallet(id) };
+    });
+    return result;
+  }
+  resetEconomy(id) {
+    this.ensureUser(id);
+    const now = Date.now();
+    this.database.transaction(() => {
+      this.database.exec('UPDATE users SET coins=100,last_daily_claim=NULL,daily_streak=0,last_hourly_claim=0,last_claim_at=0,updated_at=? WHERE jid=?', [now,id]);
+      this.database.exec('UPDATE economy_wallets SET daily_limit=?,bonus_limit=0,last_daily_reset=?,updated_at=? WHERE user_jid=?', [this.dailyLimit,todayWIB(now),now,id]);
+      this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?,'admin_reset',0,100,'admin:reseteco',?)", [id,now]);
+    });
+    return this.getWallet(id);
+  }
   history(id, limit = 20) { this.ensureUser(id); return this.repositories.economy.history(id, limit); }
 }
 export const economyDefaults = Object.freeze({ newUserCoins: 100, dailyLimit: DAILY_LIMIT, hourlyReward: HOURLY_REWARD, hourlyCooldownMs: HOUR, dailyRewards: DAILY_REWARDS, shop: SHOP, gameRewards: GAME_REWARDS });
