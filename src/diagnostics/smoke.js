@@ -224,6 +224,7 @@ assert(typeof providers.makers?.iqc === 'function', 'Maker provider is missing i
 assert(config.bratBaseUrl === 'https://aqul-brat.hf.space', 'Default Brat provider URL regression.');
 assert(config.nexrayBaseUrl === 'https://api.nexray.web.id', 'Default Nexray provider URL regression.');
 assert(config.downloaderBaseUrl === 'https://backend1.tioo.eu.org', 'Default downloader provider URL regression.');
+assert(loadConfig({ DOWNLOADER_API_BASE_URL: 'https://btch-downloader-api-green.vercel.app' }).downloaderBaseUrl === 'https://backend1.tioo.eu.org', 'Legacy BTCH endpoint environment value was not safely replaced.');
 assert(config.tikwmApiUrl === 'https://www.tikwm.com/api/', 'Default TikWM fallback URL regression.');
 assert(typeof providers.downloader?.tiktok === 'function', 'TikWM provider is missing.');
 assert(typeof providers.downloader?.youtube === 'function', 'btch-downloader YouTube MP4 provider is missing.');
