@@ -1,24 +1,19 @@
 const GRID_SIZE = 9;
 
 const WIN_REWARDS = Object.freeze([
-  { value: 3, weight: 28 },
-  { value: 4, weight: 24 },
-  { value: 5, weight: 18 },
-  { value: 6, weight: 12 },
-  { value: 7, weight: 8 },
-  { value: 8, weight: 6 },
-  { value: 9, weight: 3 },
-  { value: 10, weight: 1 },
+  { value: 5, weight: 40 },
+  { value: 8, weight: 25 },
+  { value: 12, weight: 18 },
+  { value: 18, weight: 10 },
+  { value: 25, weight: 5 },
+  { value: 35, weight: 2 },
 ]);
 
-const LOSE_PENALTIES = Object.freeze([
-  { value: 3, weight: 40 },
-  { value: 4, weight: 24 },
-  { value: 5, weight: 16 },
-  { value: 6, weight: 10 },
-  { value: 7, weight: 6 },
-  { value: 8, weight: 3 },
-  { value: 9, weight: 1 },
+const LOSE_REWARDS = Object.freeze([
+  { value: 2, weight: 50 },
+  { value: 3, weight: 30 },
+  { value: 5, weight: 15 },
+  { value: 8, weight: 5 },
 ]);
 
 const SESSION_TIMEOUT_MS = 15 * 60 * 1000;
@@ -135,7 +130,7 @@ export function guessBomb(userId, guess, { now = Date.now() } = {}) {
   session.lastActionAt = now;
 
   if (value === session.bomb) {
-    const penalty = weightedRandom(LOSE_PENALTIES);
+    const reward = weightedRandom(LOSE_REWARDS);
     const bomb = session.bomb;
     sessions.delete(userId);
 
@@ -144,22 +139,18 @@ export function guessBomb(userId, guess, { now = Date.now() } = {}) {
       result: 'lose',
       bomb,
       selected: value,
-      penalty,
+      reward,
     };
   }
 
   session.opened.add(value);
-  const reward = weightedRandom(WIN_REWARDS);
-
-  return {
-    ok: true,
-    result: 'safe',
-    selected: value,
-    reward,
-    opened: [...session.opened],
-    remaining: GRID_SIZE - 1 - session.opened.size,
-    board: makeBoard(session.opened),
-  };
+  const remaining = GRID_SIZE - 1 - session.opened.size;
+  if (remaining === 0) {
+    const reward = weightedRandom(WIN_REWARDS);
+    sessions.delete(userId);
+    return { ok: true, result: 'win', selected: value, reward, opened: [...session.opened], remaining: 0, board: makeBoard(session.opened) };
+  }
+  return { ok: true, result: 'safe', selected: value, reward: 0, opened: [...session.opened], remaining, board: makeBoard(session.opened) };
 }
 
 export function formatBombBoard(userId) {
