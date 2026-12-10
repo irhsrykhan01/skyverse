@@ -1,0 +1,1 @@
+export const command={name:'shop',description:'Melihat toko Limit.',category:'economy',access:'npc',aliases:[],usage:'shop',permission:'user',minArgs:0,maxArgs:0,cooldown:0,cost:0,async execute(ctx){await ctx.reply('🛒 *LIMIT SHOP*\\n5 Limit — 100 Coin\\n10 Limit — 180 Coin\\n25 Limit — 400 Coin\\n50 Limit — 750 Coin\\n\\nBeli: .buy (jumlah limit)');}};
