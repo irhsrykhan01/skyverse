@@ -26,6 +26,7 @@ import { setBoundedCacheEntry } from '../utils/bounded-cache.js';
 import { createDatabase } from '../database/database.js';
 import { createRepositories } from '../database/repositories.js';
 import { createAfkService } from '../services/afk.js';
+import { createGroupWarningService } from '../services/group-warnings.js';
 import { migrateEconomySchema } from '../economy/schema.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -399,6 +400,17 @@ try {
   afkService.clear({ senderJid: afkPhone });
   assert(!afkService.get({ senderJid: afkLid }), 'AFK clear through a verified PN alias did not clear the canonical LID record.');
   assert(!afkService.get({ senderJid: '628123456788@s.whatsapp.net' }), 'AFK alias lookup matched a different phone number.');
+
+  const warningService = createGroupWarningService(economyRepositories);
+  const warningGroup = 'smoke-warnings@g.us';
+  economyRepositories.settings.set('group-user', warningGroup + ':' + afkPhone, 'warnings', '2');
+  assert(warningService.get(warningGroup, [afkLid, afkPhone]) === 2, 'Legacy PN warning count was not found through participant aliases.');
+  assert(warningService.add(warningGroup, [afkLid, afkPhone]) === 3, 'Warning count did not increment from legacy alias data.');
+  assert(warningService.get(warningGroup, afkLid) === 3, 'Warning count was not synchronized to the LID alias.');
+  assert(warningService.remove(warningGroup, afkPhone) === 2, 'Warning count could not be reduced through the PN alias.');
+  assert(warningService.get(warningGroup, afkLid) === 2, 'Warning count was not synchronized after removal.');
+  assert(warningService.reset(warningGroup, [afkLid, afkPhone]) === 0, 'Warning reset failed across aliases.');
+  assert(warningService.get(warningGroup, afkLid) === 0, 'Warning reset left a stale LID alias count.');
 
   const p1 = 'smoke1@s.whatsapp.net';
   const p2 = 'smoke2@s.whatsapp.net';
