@@ -5,7 +5,7 @@ import { isLikelyProviderMediaBuffer } from '../services/providers/media-respons
 import { extractInviteCode } from '../services/newsletter.js';
 import { findGroupParticipant, participantMatchesAny } from '../services/group-target.js';
 import { classifyDownloaderMedia, fetchPublicMedia } from '../services/providers/downloader-response.js';
-import { getIncomingChatKind, isSupportedIncomingChat } from '../message/engine.js';
+import { getIncomingChatKind, isSupportedIncomingChat, shouldQueueIncomingMessage } from '../message/engine.js';
 import { resolveSenderPhoneJid } from '../message/context.js';
 import { loadConfig } from '../config/env.js';
 import { createProviderManager } from '../services/providers/manager.js';
@@ -38,6 +38,11 @@ assert(isSupportedIncomingChat('123456789@hosted.lid'), 'Hosted LID private mess
 assert(isSupportedIncomingChat('123456789@newsletter'), 'WhatsApp Channel message routing must be enabled.');
 assert(!isSupportedIncomingChat('status@broadcast'), 'Status/broadcast messages must remain excluded.');
 assert(!isSupportedIncomingChat('123456789@broadcast'), 'Broadcast messages must remain excluded.');
+assert(shouldQueueIncomingMessage({ key: { remoteJid: '120363000000000000@g.us' } }), 'Group messages must enter the queue.');
+assert(shouldQueueIncomingMessage({ key: { remoteJid: '628123456789@s.whatsapp.net' } }), 'Private messages must enter the queue.');
+assert(shouldQueueIncomingMessage({ key: { remoteJid: '123456789@newsletter' } }), 'Channel messages must enter the queue.');
+assert(!shouldQueueIncomingMessage({ key: { remoteJid: 'status@broadcast' } }), 'Status messages must not enter the queue.');
+assert(!shouldQueueIncomingMessage(null), 'Malformed messages must not enter the queue.');
 const safeAuth = resolveSafeAuthPath('./sessions/whatsapp', process.cwd());
 assert(safeAuth === resolve(process.cwd(), './sessions/whatsapp'), 'Safe auth path resolver changed a valid session directory.');
 assert(resolveSafeAuthPath('./sessions/secondary', process.cwd()) === resolve(process.cwd(), './sessions/secondary'), 'A separate session directory under ./sessions should be accepted.');
