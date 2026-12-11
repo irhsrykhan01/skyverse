@@ -375,20 +375,22 @@ export function toAnimatedSticker(buffer) { return withTempMedia(buffer, '.webp'
 const SOUND_STICKER_MAX_FRAMES = 360;
 const SOUND_STICKER_MAX_BYTES = 500 * 1024;
 
-// Profiles are ordered from best visual quality to stronger compression.
-// Each candidate is validated by its REAL encoded size, not a sample estimate.
+// Profiles are ordered from best visual quality to a compact emergency fallback.
+// Lower profiles reduce both pixel count and frame count for long/high-motion clips.
 export function soundStickerProfiles(duration) {
   const safeDuration = Math.max(1, Math.min(30, Number(duration) || 1));
   const frameRate = Math.max(5, Math.min(15, Math.floor(SOUND_STICKER_MAX_FRAMES / safeDuration)));
   const firstQuality = Math.max(24, Math.min(65, Math.round(65 - safeDuration * 1.1)));
-  // Escalate compression progressively: preserve duration/audio while reducing
-  // resolution and frame rate only when the 500 KB WebP budget requires it.
   return [
     { size: 512, fps: frameRate, quality: firstQuality },
     { size: 512, fps: Math.max(8, frameRate - 2), quality: Math.max(16, firstQuality - 12) },
-    { size: 384, fps: Math.max(7, Math.min(frameRate - 2, Math.floor(360 / safeDuration))), quality: Math.max(13, firstQuality - 20) },
-    { size: 320, fps: Math.max(6, Math.min(frameRate - 3, Math.floor(300 / safeDuration))), quality: Math.max(10, firstQuality - 27) },
-    { size: 256, fps: Math.max(5, Math.min(frameRate - 4, Math.floor(240 / safeDuration))), quality: Math.max(8, firstQuality - 34) },
+    { size: 384, fps: Math.max(7, Math.min(frameRate - 2, Math.floor(300 / safeDuration))), quality: Math.max(13, firstQuality - 20) },
+    { size: 320, fps: Math.max(6, Math.min(frameRate - 3, Math.floor(240 / safeDuration))), quality: Math.max(10, firstQuality - 27) },
+    { size: 256, fps: Math.max(5, Math.min(frameRate - 4, Math.floor(180 / safeDuration))), quality: Math.max(8, firstQuality - 34) },
+    { size: 192, fps: Math.max(4, Math.min(5, Math.floor(150 / safeDuration))), quality: 7 },
+    { size: 160, fps: Math.max(3, Math.min(4, Math.floor(120 / safeDuration))), quality: 5 },
+    { size: 128, fps: Math.max(2, Math.min(3, Math.floor(90 / safeDuration))), quality: 4 },
+    { size: 96, fps: Math.max(1, Math.min(2, Math.floor(60 / safeDuration))), quality: 3 },
   ];
 }
 
@@ -425,7 +427,7 @@ export async function toSoundSticker(buffer) {
         "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
         "-vf", soundStickerFilter(fps, size),
         "-c:v", "libwebp", "-lossless", "0", "-quality", String(quality),
-        "-compression_level", "3", "-preset", "picture",
+        "-compression_level", "6", "-preset", "picture",
         "-loop", "0", "-f", "webp", outputPath,
       ];
       addOutputFileLimit(args, outputPath, maxStickerBytes);
