@@ -1,5 +1,5 @@
 import { createGroupWarningService } from '../../services/group-warnings.js';
-import { getGroupTarget } from '../../services/group-target.js';
+import { findGroupParticipant, getGroupTarget, participantMatchesAny } from '../../services/group-target.js';
 
 export const command = {
   name: 'warn',
@@ -16,15 +16,16 @@ export const command = {
     const target = getGroupTarget(ctx.message, ctx.parsed.args);
     if (!target) throw new Error('Mention member yang ingin diberi peringatan.');
     const metadata = await ctx.getGroupMetadata();
-    const participant = metadata.participants?.find((item) => [item.id, item.pn, item.lid].filter(Boolean).includes(target));
+    const participant = findGroupParticipant(metadata.participants, target);
     if (!participant) throw new Error('Target bukan anggota group.');
-    if ([participant.id, participant.pn, participant.lid].filter(Boolean).includes(ctx.senderJid)) throw new Error('Kamu tidak bisa memberi warning ke diri sendiri.');
+    if (participantMatchesAny(participant, [ctx.senderJid, ctx.senderPhoneJid])) throw new Error('Kamu tidak bisa memberi warning ke diri sendiri.');
+    const canonicalTarget = participant.id ?? target;
 
     const reason = ctx.parsed.args.filter((item) => !String(item).includes('@')).join(' ').trim() || 'Tidak ada alasan';
     const service = createGroupWarningService(ctx.repositories);
-    const count = service.add(ctx.chatId, target);
-    await ctx.reply(`⚠️ Warning diberikan.\nTarget: @${target.split('@')[0]}\nJumlah: ${count}\nAlasan: ${reason}`, {
-      sendOptions: { mentions: [target] },
+    const count = service.add(ctx.chatId, canonicalTarget);
+    await ctx.reply(`⚠️ Warning diberikan.\nTarget: @${canonicalTarget.split('@')[0]}\nJumlah: ${count}\nAlasan: ${reason}`, {
+      sendOptions: { mentions: [canonicalTarget] },
     });
   },
 };
