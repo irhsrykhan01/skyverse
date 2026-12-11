@@ -384,7 +384,7 @@ export function soundStickerProfiles(duration) {
   const firstQuality = Math.max(18, Math.min(65, Math.round(65 - safeDuration * 1.35)));
   return [
     { size: 512, fps, quality: firstQuality },
-    { size: 512, fps, quality: Math.max(10, firstQuality - 15) },
+    { size: 512, fps: Math.max(10, fps - 2), quality: Math.max(10, firstQuality - 15) },
   ];
 }
 
