@@ -1,5 +1,111 @@
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
+
 function isMediaUrl(value) {
   return typeof value === 'string' && /^https?:\/\//i.test(value);
+}
+
+
+function isPrivateAddress(address) {
+  const version = isIP(address);
+  if (version === 4) {
+    const octets = address.split('.').map(Number);
+    const [a, b] = octets;
+    return a === 0 || a === 10 || a === 127 || a >= 224
+      || (a === 100 && b >= 64 && b <= 127)
+      || (a === 169 && b === 254)
+      || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && (b === 0 || b === 168))
+      || (a === 198 && (b === 18 || b === 19 || b === 51))
+      || (a === 203 && b === 0);
+  }
+  if (version === 6) {
+    const value = address.toLowerCase().split('%')[0];
+    if (value.startsWith('::ffff:')) {
+      const mapped = value.slice(7);
+      return isIP(mapped) === 4 ? isPrivateAddress(mapped) : true;
+    }
+    return !/^[23]/.test(value);
+  }
+  return true;
+}
+
+async function validatePublicMediaUrl(value) {
+  let parsed;
+  try { parsed = new URL(value); } catch {
+    throw Object.assign(new Error('URL media dari provider tidak valid.'), { retryable: false });
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+    throw Object.assign(new Error('URL media harus menggunakan HTTP(S) tanpa kredensial.'), { retryable: false });
+  }
+
+  const hostname = parsed.hostname.toLowerCase().replace(/^\\[|\\]$/g, '');
+  if (!hostname || hostname === 'localhost' || hostname.endsWith('.localhost')
+    || hostname.endsWith('.local') || hostname.endsWith('.internal')
+    || hostname.endsWith('.test') || hostname.endsWith('.invalid')) {
+    throw Object.assign(new Error('Tujuan URL media lokal atau privat ditolak.'), { retryable: false });
+  }
+
+  const directIp = isIP(hostname);
+  const addresses = directIp
+    ? [{ address: hostname }]
+    : await lookup(hostname, { all: true, verbatim: true }).catch(() => []);
+  if (!addresses.length || addresses.some((item) => isPrivateAddress(item.address))) {
+    throw Object.assign(new Error('Tujuan URL media tidak dapat diverifikasi sebagai alamat publik.'), { retryable: false });
+  }
+  return parsed;
+}
+
+async function fetchPublicMedia(value) {
+  let currentUrl = value;
+  for (let redirect = 0; redirect <= 3; redirect += 1) {
+    const parsed = await validatePublicMediaUrl(currentUrl);
+    const response = await fetch(parsed, {
+      headers: { accept: 'image/*, video/*, audio/*, */*' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(45_000),
+    });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('location');
+      await response.body?.cancel?.().catch?.(() => {});
+      if (!location || redirect === 3) throw Object.assign(new Error('Redirect URL media terlalu banyak atau tidak valid.'), { retryable: false });
+      currentUrl = new URL(location, parsed).toString();
+      continue;
+    }
+    return response;
+  }
+  throw Object.assign(new Error('Redirect URL media tidak dapat diselesaikan.'), { retryable: false });
+}
+
+async function readBoundedMedia(response, maxBytes) {
+  const declaredLength = Number(response.headers.get('content-length') ?? 0);
+  if (declaredLength > maxBytes) {
+    await response.body?.cancel?.().catch?.(() => {});
+    throw Object.assign(new Error('Media provider terlalu besar untuk dikirim.'), { retryable: false });
+  }
+  if (!response.body?.getReader) {
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length > maxBytes) throw Object.assign(new Error('Media provider terlalu besar untuk dikirim.'), { retryable: false });
+    return buffer;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw Object.assign(new Error('Media provider terlalu besar untuk dikirim.'), { retryable: false });
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
 }
 
 function collectUrls(value, path = [], output = [], seen = new Set()) {
@@ -91,11 +197,7 @@ async function downloadUrl(url, { maxBytes = 30 * 1024 * 1024, retries = 2, kind
 
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     try {
-      const response = await fetch(url, {
-        headers: { accept: 'image/*, video/*, audio/*, */*' },
-        redirect: 'follow',
-        signal: AbortSignal.timeout(45_000),
-      });
+      const response = await fetchPublicMedia(url);
       if (!response.ok) {
         const error = new Error(`Gagal mengambil media provider (${response.status}).`);
         error.status = response.status;
@@ -105,7 +207,7 @@ async function downloadUrl(url, { maxBytes = 30 * 1024 * 1024, retries = 2, kind
       const length = Number(response.headers.get('content-length') ?? 0);
       if (length > maxBytes) throw new Error('Media provider terlalu besar untuk dikirim.');
 
-      const buffer = Buffer.from(await response.arrayBuffer());
+      const buffer = await readBoundedMedia(response, maxBytes);
       if (!buffer.length) throw new Error('Provider mengembalikan media kosong.');
       if (buffer.length > maxBytes) throw new Error('Media provider terlalu besar untuk dikirim.');
       if (!isLikelyMediaBuffer(buffer, kind)) {
@@ -114,7 +216,7 @@ async function downloadUrl(url, { maxBytes = 30 * 1024 * 1024, retries = 2, kind
       return buffer;
     } catch (error) {
       lastError = error;
-      if (attempt >= retries) break;
+      if (error?.retryable === false || attempt >= retries) break;
       await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
     }
   }
