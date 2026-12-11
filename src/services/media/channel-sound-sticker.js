@@ -67,6 +67,7 @@ export async function toChannelSoundSticker(buffer) {
     const profiles = soundStickerProfiles(seconds);
 
     async function encodeSticker(fps, quality) {
+      await rm(stickerPath, { force: true }).catch(() => {});
       const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y'];
       if (hasVideo) {
         args.push('-i', inputPath);
@@ -143,6 +144,10 @@ export async function toChannelSoundSticker(buffer) {
           break;
         }
       } catch (error) {
+        const oversizedOutput = await stat(stickerPath)
+          .then((metadata) => metadata.size > MAX_STICKER_BYTES)
+          .catch(() => false);
+        if (oversizedOutput) continue;
         stickerError = error;
         break;
       }
