@@ -112,6 +112,16 @@ export function createRepositories(database) {
     ) : undefined;
   }
 
+  function findUserByNumber(number) {
+    const normalized = normalizePhoneNumber(number);
+    if (!normalized) return undefined;
+    const match = database.get(
+      'SELECT jid FROM users WHERE number = ? ORDER BY updated_at DESC, jid LIMIT 1',
+      [normalized],
+    );
+    return match ? getUser(match.jid) : undefined;
+  }
+
   function updateWallet(jid, { coins, isPremium, premiumUntil, lastClaimAt }) {
     const user = getUser(jid);
     if (!user) return undefined;
@@ -225,7 +235,7 @@ export function createRepositories(database) {
   }
 
   return Object.freeze({
-    users: Object.freeze({ upsert: upsertUser, get: getUser, updateWallet }),
+    users: Object.freeze({ upsert: upsertUser, get: getUser, findByNumber: findUserByNumber, updateWallet }),
     groups: Object.freeze({ upsert: upsertGroup }),
     commands: Object.freeze({ increment: incrementCommand, stats, userStats, userCommandUsage }),
     economy: Object.freeze({
