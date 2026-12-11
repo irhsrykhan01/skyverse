@@ -18,25 +18,44 @@ function createQuestion() {
 }
 
 const sessions = new Map();
+const SESSION_TIMEOUT_MS = 5 * 60 * 1000;
 
-export function startMathQuiz(userId) {
+export function startMathQuiz(userId, { chatId = null, gameMessageId = null, now = Date.now() } = {}) {
   const question = createQuestion();
-  const session = { ...question, startedAt: Date.now() };
+  const session = { ...question, chatId, gameMessageId, startedAt: now, lastActionAt: now };
   sessions.set(userId, session);
   return session;
 }
 
 export function getMathQuiz(userId) {
-  return sessions.get(userId) ?? null;
+  const session = sessions.get(userId);
+  if (!session) return null;
+  if (Date.now() - session.lastActionAt > SESSION_TIMEOUT_MS) {
+    sessions.delete(userId);
+    return null;
+  }
+  return { ...session };
+}
+
+export function updateMathQuizMessage(userId, gameMessageId) {
+  const session = sessions.get(userId);
+  if (session) session.gameMessageId = gameMessageId;
+}
+
+export function isMathQuizReply(userId, { chatId, stanzaId } = {}) {
+  const session = getMathQuiz(userId);
+  return Boolean(session && session.gameMessageId && session.gameMessageId === stanzaId
+    && (!session.chatId || session.chatId === chatId));
 }
 
 export function stopMathQuiz(userId) {
   sessions.delete(userId);
 }
 
-export function answerMathQuiz(userId, answer) {
-  const session = sessions.get(userId);
+export function answerMathQuiz(userId, answer, { chatId } = {}) {
+  const session = getMathQuiz(userId);
   if (!session) return { ok: false, reason: 'not_started' };
+  if (session.chatId && chatId && session.chatId !== chatId) return { ok: false, reason: 'wrong_chat' };
   const value = Number(answer);
   if (!Number.isFinite(value) || !Number.isInteger(value)) return { ok: false, reason: 'invalid' };
   stopMathQuiz(userId);
