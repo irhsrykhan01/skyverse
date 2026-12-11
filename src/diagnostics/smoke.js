@@ -43,6 +43,8 @@ assert(!isSupportedIncomingChat('status@broadcast'), 'Status/broadcast messages 
 assert(!isSupportedIncomingChat('123456789@broadcast'), 'Broadcast messages must remain excluded.');
 assert(shouldQueueIncomingMessage({ key: { remoteJid: '120363000000000000@g.us' } }), 'Group messages must enter the queue.');
 assert(shouldQueueIncomingMessage({ key: { remoteJid: '628123456789@s.whatsapp.net' } }), 'Private messages must enter the queue.');
+assert(shouldQueueIncomingMessage({ key: { remoteJid: '123456789@lid' } }), 'LID private messages must enter the queue.');
+assert(shouldQueueIncomingMessage({ key: { remoteJid: '123456789@hosted.lid' } }), 'Hosted LID private messages must enter the queue.');
 assert(shouldQueueIncomingMessage({ key: { remoteJid: '123456789@newsletter' } }), 'Channel messages must enter the queue.');
 assert(!shouldQueueIncomingMessage({ key: { remoteJid: 'status@broadcast' } }), 'Status messages must not enter the queue.');
 assert(!shouldQueueIncomingMessage(null), 'Malformed messages must not enter the queue.');
