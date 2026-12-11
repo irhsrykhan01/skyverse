@@ -1,5 +1,6 @@
 import { createCommandRegistry } from '../commands/registry.js';
 import { resolveSafeAuthPath } from '../platform/whatsapp/auth.js';
+import { relayChannelSoundSticker } from '../platform/whatsapp/channel-sound-sticker.js';
 import { isLikelyProviderMediaBuffer } from '../services/providers/media-response.js';
 import { extractInviteCode } from '../services/newsletter.js';
 import { findGroupParticipant, participantMatchesAny } from '../services/group-target.js';
@@ -71,6 +72,16 @@ assert(getIncomingChatKind('123456789@newsletter') === 'channel', 'Channel handl
 assert(getIncomingChatKind('123456789@broadcast') === 'unsupported', 'Broadcast handler routing must remain disabled.');
 const mappedPhone = resolveSenderPhoneJid({ key: { participant: '12345@lid' } }, '12345@lid', (jid) => jid === '12345@lid' ? '628123456789@s.whatsapp.net' : null);
 assert(mappedPhone === '628123456789@s.whatsapp.net', 'LID-to-phone mapping was not applied in message context.');
+const channelRelayCapture = {};
+await relayChannelSoundSticker({
+  generateMessageTag: () => 'CHANNEL-STICKER-SMOKE',
+  relayMessage: async (...args) => { channelRelayCapture.args = args; },
+}, '123456789@newsletter', { mimetype: 'image/webp', audioMessage: { mimetype: 'audio/ogg; codecs=opus' } });
+const [relayJid, relayPayload, relayOptions] = channelRelayCapture.args ?? [];
+assert(relayJid === '123456789@newsletter', 'Sound sticker Channel relay used the wrong destination.');
+assert(relayPayload?.audioStickerMessage?.message?.stickerMessage?.audioMessage, 'Sound sticker Channel envelope is missing audioStickerMessage.');
+assert(relayPayload?.messageContextInfo?.messageSecret?.length === 32, 'Sound sticker Channel envelope has an invalid message secret.');
+assert(relayOptions?.messageId === 'CHANNEL-STICKER-SMOKE', 'Sound sticker Channel relay did not use the generated message tag.');
 assertReconnectPolicy();
 assertBoundedCachePolicy();
 await assertProviderHttpClient();
