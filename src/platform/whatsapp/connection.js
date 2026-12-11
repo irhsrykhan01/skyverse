@@ -146,7 +146,8 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
   }
 
   async function createSocket() {
-    const { state, saveCreds } = await loadAuthState(config.authPath);
+    const authPath = resolveSafeAuthPath(config.authPath);
+    const { state, saveCreds } = await loadAuthState(authPath);
     if (stopping) return null;
 
     const version = await resolveWhatsAppVersion();
