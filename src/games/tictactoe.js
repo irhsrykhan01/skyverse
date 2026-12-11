@@ -1,6 +1,7 @@
 const WIN_LINES = Object.freeze([[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]]);
 const games = new Map();
 const playerGames = new Map();
+const SESSION_TIMEOUT_MS = 15 * 60 * 1000;
 
 function checkWinner(board) {
   for (const [a, b, c] of WIN_LINES) {
@@ -19,20 +20,34 @@ function removeGame(game) {
   playerGames.delete(game.player2);
 }
 
-export function startTicTacToe(chatId, { player1, player2, gameMessageId = null } = {}) {
+export function startTicTacToe(chatId, { player1, player2, gameMessageId = null, now = Date.now() } = {}) {
   if (!chatId || !player1 || !player2 || player1 === player2) return null;
-  const old = games.get(chatId);
-  if (old) removeGame(old);
-  const game = { chatId, player1, player2, board: Array(9).fill(null), turn: player1, status: 'active', gameMessageId, startedAt: Date.now() };
+  for (const player of [player1, player2]) {
+    const existingChat = playerGames.get(player);
+    const existingGame = existingChat ? games.get(existingChat) : null;
+    if (existingGame) expireGame(existingGame, now);
+    else if (existingChat) playerGames.delete(player);
+  }
+  const existingInChat = games.get(chatId);
+  if (existingInChat) expireGame(existingInChat, now);
+  if (games.has(chatId) || playerGames.has(player1) || playerGames.has(player2)) return null;
+  const game = { chatId, player1, player2, board: Array(9).fill(null), turn: player1, status: 'active', gameMessageId, startedAt: now, lastActionAt: now };
   games.set(chatId, game);
   playerGames.set(player1, chatId);
   playerGames.set(player2, chatId);
   return snapshot(game);
 }
 
+function expireGame(game, now = Date.now()) {
+  if (!game || now - game.lastActionAt <= SESSION_TIMEOUT_MS) return false;
+  removeGame(game);
+  return true;
+}
+
 export function getTicTacToe(chatId) {
   const game = games.get(chatId);
-  return game ? snapshot(game) : null;
+  if (!game || expireGame(game)) return null;
+  return snapshot(game);
 }
 
 export function updateTicTacToeMessage(chatIdOrPlayer, gameMessageId) {
@@ -49,7 +64,8 @@ export function stopTicTacToe(chatId) {
 export function isTicTacToeReply(chatIdOrPlayer, { chatId = null, stanzaId } = {}) {
   const resolvedChatId = chatId || (games.has(chatIdOrPlayer) ? chatIdOrPlayer : playerGames.get(chatIdOrPlayer));
   const game = resolvedChatId ? games.get(resolvedChatId) : null;
-  return Boolean(game && game.status === 'active' && stanzaId && game.gameMessageId === stanzaId && (!chatId || game.chatId === chatId) && (game.player1 === chatIdOrPlayer || game.player2 === chatIdOrPlayer || games.has(chatIdOrPlayer)));
+  if (!game || expireGame(game)) return false;
+  return Boolean(game.status === 'active' && stanzaId && game.gameMessageId === stanzaId && (!chatId || game.chatId === chatId) && (game.player1 === chatIdOrPlayer || game.player2 === chatIdOrPlayer || games.has(chatIdOrPlayer)));
 }
 
 export function playerMark(game, jid) {
@@ -59,6 +75,7 @@ export function playerMark(game, jid) {
 }
 
 function playGame(game, jid, position) {
+  if (expireGame(game)) return { ok: false, reason: 'expired' };
   if (game.status !== 'active') return { ok: false, reason: 'not_started' };
   const mark = playerMark(game, jid);
   if (!mark) return { ok: false, reason: 'not_player' };
@@ -68,6 +85,7 @@ function playGame(game, jid, position) {
   const index = value - 1;
   if (game.board[index]) return { ok: false, reason: 'occupied' };
   game.board[index] = mark;
+  game.lastActionAt = Date.now();
   const result = checkWinner(game.board);
   if (result) {
     game.status = result;
