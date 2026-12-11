@@ -83,10 +83,15 @@ function getSoundStickerData(message) {
     ?? null;
 }
 
-async function streamToBuffer(stream) {
+async function streamToBuffer(stream, maxBytes) {
   const chunks = [];
-  for await (const chunk of stream) chunks.push(chunk);
-  return Buffer.concat(chunks);
+  let total = 0;
+  for await (const chunk of stream) {
+    total += chunk.length;
+    if (total > maxBytes) throw new Error('Media sound sticker terlalu besar untuk diproses.');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, total);
 }
 
 async function uploadQuotedSoundSticker(context, channelJid, stickerData) {
@@ -96,8 +101,8 @@ async function uploadQuotedSoundSticker(context, channelJid, stickerData) {
     downloadContentFromMessage(stickerData.audioMessage, 'audio'),
   ]);
   const [stickerBuffer, audioBuffer] = await Promise.all([
-    streamToBuffer(stickerStream),
-    streamToBuffer(audioStream),
+    streamToBuffer(stickerStream, 1024 * 1024),
+    streamToBuffer(audioStream, 10 * 1024 * 1024),
   ]);
   if (stickerBuffer.length < 16 || audioBuffer.length < 100) {
     throw new Error('Data sound sticker dari pesan asal tidak lengkap.');
@@ -266,8 +271,12 @@ export function createNewsletterService() {
     return metadata;
   }
   async function assertCanPost(context, metadata) {
-    const role = metadata?.role;
-    if (role && !['ADMIN', 'OWNER'].includes(role)) throw new Error(`Akun ini bukan admin channel. Role: ${role}`);
+    const role = String(metadata?.role ?? '').trim().toUpperCase();
+    if (!['ADMIN', 'OWNER'].includes(role)) {
+      throw new Error(role
+        ? `Akun ini bukan admin channel. Role: ${role}`
+        : 'Role Channel tidak dapat diverifikasi. Pastikan bot menggunakan akun admin Channel lalu coba lagi.');
+    }
   }
 
   async function upload(context, text = '') {
