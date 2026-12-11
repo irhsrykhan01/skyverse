@@ -15,6 +15,7 @@ export class EconomyManager {
     this.repositories = repositories;
     this.database = database;
     this.dailyLimit = Math.max(1, validInt(config.economyDailyLimit ?? DAILY_LIMIT));
+    this.limitReceipts = new WeakSet();
   }
   ensureUser(id, options = {}) {
     if (!id) throw new Error('Economy user ID wajib diisi.');
@@ -49,18 +50,36 @@ export class EconomyManager {
     this.ensureUser(id, options);
     let result = { ok: false };
     this.database.transaction(() => {
-      const wallet = this.database.get('SELECT daily_limit,bonus_limit FROM economy_wallets WHERE user_jid=?', [id]);
+      const wallet = this.database.get('SELECT daily_limit,bonus_limit,last_daily_reset FROM economy_wallets WHERE user_jid=?', [id]);
       const daily = Number(wallet.daily_limit) || 0, bonus = Number(wallet.bonus_limit) || 0;
-      if (daily > 0) { this.database.exec('UPDATE economy_wallets SET daily_limit=daily_limit-1,updated_at=? WHERE user_jid=?', [Date.now(),id]); result = { ok: true, source: 'daily' }; }
-      else if (bonus > 0) { this.database.exec('UPDATE economy_wallets SET bonus_limit=bonus_limit-1,updated_at=? WHERE user_jid=?', [Date.now(),id]); result = { ok: true, source: 'bonus' }; }
+      if (daily > 0) {
+        this.database.exec('UPDATE economy_wallets SET daily_limit=daily_limit-1,updated_at=? WHERE user_jid=?', [Date.now(),id]);
+        result = { ok: true, source: 'daily', resetDay: wallet.last_daily_reset };
+      } else if (bonus > 0) {
+        this.database.exec('UPDATE economy_wallets SET bonus_limit=bonus_limit-1,updated_at=? WHERE user_jid=?', [Date.now(),id]);
+        result = { ok: true, source: 'bonus' };
+      }
     });
+    if (result.ok) this.limitReceipts.add(result);
     return result;
   }
   refundLimit(id, receipt) {
-    if (!receipt?.ok) return false;
-    const column = receipt.source === 'bonus' ? 'bonus_limit' : 'daily_limit';
-    this.database.exec(`UPDATE economy_wallets SET ${column}=${column}+1,updated_at=? WHERE user_jid=?`, [Date.now(),id]);
-    return true;
+    if (!receipt || typeof receipt !== 'object' || !receipt.ok || !this.limitReceipts.has(receipt)) return false;
+    this.limitReceipts.delete(receipt);
+
+    const column = receipt.source === 'bonus' ? 'bonus_limit' : receipt.source === 'daily' ? 'daily_limit' : null;
+    if (!column) return false;
+
+    let refunded = false;
+    this.database.transaction(() => {
+      const wallet = this.database.get('SELECT last_daily_reset FROM economy_wallets WHERE user_jid=?', [id]);
+      if (!wallet) return;
+      // Do not add yesterday's daily allowance to a freshly reset wallet.
+      if (receipt.source === 'daily' && wallet.last_daily_reset !== receipt.resetDay) return;
+      this.database.exec(`UPDATE economy_wallets SET ${column}=${column}+1,updated_at=? WHERE user_jid=?`, [Date.now(),id]);
+      refunded = true;
+    });
+    return refunded;
   }
   gameReward() {
     const total = GAME_REWARDS.reduce((sum, item) => sum + item.weight, 0);
