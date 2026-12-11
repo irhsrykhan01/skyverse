@@ -178,7 +178,7 @@ export function createProviderHttpClient({
             method: options.method ?? 'GET',
             headers: options.headers,
             body: options.body,
-            redirect: options.redirect ?? 'follow',
+            redirect: options.redirect ?? 'error',
             signal: options.signal ?? AbortSignal.timeout(requestTimeout),
           });
 
