@@ -321,26 +321,19 @@ const SOUND_STICKER_MAX_BYTES = 500 * 1024;
 
 // Profiles are ordered from best visual quality to stronger compression.
 // Each candidate is validated by its REAL encoded size, not a sample estimate.
-function soundStickerProfiles(duration) {
-  const maxFps = Math.max(5, Math.min(15, Math.floor(SOUND_STICKER_MAX_FRAMES / duration)));
-  const profiles = [
-    [512, 15, 65], [512, 12, 60], [512, 10, 50],
-    [512, 8, 45], [512, 6, 35], [512, 5, 25],
-    [448, 10, 50], [448, 8, 45], [448, 6, 35], [448, 5, 25],
-    [384, 10, 45], [384, 8, 35], [384, 6, 25], [384, 5, 18],
-    [320, 8, 35], [320, 6, 25], [320, 5, 18],
-  ];
-  const seen = new Set();
-  return profiles.map(([size, fps, quality]) => ({
-    size,
-    fps: Math.min(fps, maxFps),
+export function soundStickerProfiles(duration) {
+  const safeDuration = Math.max(1, Number(duration) || 1);
+  const maxFps = Math.min(15, Math.floor(SOUND_STICKER_MAX_FRAMES / safeDuration));
+  const minFps = 10;
+  const fpsSteps = [...new Set([maxFps, Math.max(minFps, maxFps - 2)])];
+  const qualities = [65, 55, 45, 35, 25, 15];
+  // Preserve the 512px canvas and a usable frame rate. Reduce WebP quality
+  // first; never sacrifice resolution or FPS down to the old 320px / 5fps floor.
+  return fpsSteps.flatMap((fps) => qualities.map((quality) => ({
+    size: 512,
+    fps,
     quality,
-  })).filter((profile) => {
-    const key = profile.size + ":" + profile.fps + ":" + profile.quality;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  })));
 }
 
 function soundStickerFilter(fps, size = 512) {
