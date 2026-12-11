@@ -21,12 +21,16 @@ const MAX_LID_MAPPINGS = 10_000;
 const CACHE_PRUNE_INTERVAL = 15_000;
 const USER_INPUT_PREFIXES = ['USER_INPUT:', 'USER_INPUT_MEDIA:'];
 
+export function getIncomingChatKind(chatId) {
+  if (typeof chatId !== 'string') return 'unsupported';
+  if (chatId.endsWith('@g.us')) return 'group';
+  if (chatId.endsWith('@newsletter')) return 'channel';
+  if (/@(s\.whatsapp\.net|lid|hosted\.lid)$/.test(chatId)) return 'private';
+  return 'unsupported';
+}
+
 export function isSupportedIncomingChat(chatId) {
-  return typeof chatId === 'string' && (
-    chatId.endsWith('@g.us')
-    || chatId.endsWith('@newsletter')
-    || /@(s\.whatsapp\.net|lid|hosted\.lid)$/.test(chatId)
-  );
+  return getIncomingChatKind(chatId) !== 'unsupported';
 }
 
 function displaySender(jid, phoneJid, chatId) {
@@ -235,10 +239,11 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   async function handleMessage(socket, message) {
     if (!message?.message) return;
     const chatId = message.key?.remoteJid;
-    const isGroupChat = typeof chatId === 'string' && chatId.endsWith('@g.us');
-    const isPrivateChat = typeof chatId === 'string' && /@(s\.whatsapp\.net|lid|hosted\.lid)$/.test(chatId);
-    // Keep normal bot activity group-only, but allow the explicit private Channel workflow.
-    if (!isGroupChat && !isPrivateChat) return;
+    const chatKind = getIncomingChatKind(chatId);
+    const isGroupChat = chatKind === 'group';
+    const isPrivateChat = chatKind === 'private';
+    const isChannelChat = chatKind === 'channel';
+    if (chatKind === 'unsupported') return;
     prune();
     if (isChannelChat) rememberNewsletterMessage(message);
     if (isGroupChat) rememberGroupMessage(message);
@@ -342,7 +347,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (isPrivateChat && !['setchannel', 'schannel', 'sendstc'].includes(command.name)) return;
     if (isChannelChat && command.name !== 'delete') return;
 
-    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, resolveNewsletterMessage, resolveGroupMessage });
+    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null });
     const permission = await context.permissionLevel(command.permission);
     if ((PERMISSION_ORDER[permission] ?? 0) < (PERMISSION_ORDER[command.permission] ?? 0)) { await context.reply('Kamu tidak memiliki izin untuk menggunakan command ini.'); return; }
     if (command.cost > 0 && !context.isOwner) {
