@@ -66,7 +66,7 @@ export async function toChannelSoundSticker(buffer) {
     const seconds = Math.min(sourceDuration, 30);
     const profiles = soundStickerProfiles(seconds);
 
-    async function encodeSticker(fps, quality) {
+    async function encodeSticker({ size, fps, quality }) {
       await rm(stickerPath, { force: true }).catch(() => {});
       const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y'];
       if (hasVideo) {
@@ -74,20 +74,20 @@ export async function toChannelSoundSticker(buffer) {
       } else {
         args.push(
           '-f', 'lavfi',
-          '-i', `color=c=#121212:s=512x512:r=${fps}`,
+          '-i', `color=c=#121212:s=${size}x${size}:r=${fps}`,
           '-i', inputPath,
         );
       }
       args.push(
         '-t', String(seconds),
         '-map', hasVideo ? '0:v:0' : '0:v:0',
-        '-vf', `scale=512:512:force_original_aspect_ratio=increase:flags=bicubic,crop=512:512,fps=${fps},setsar=1,format=yuva420p`,
+        '-vf', `scale=${size}:${size}:force_original_aspect_ratio=increase:flags=bicubic,crop=${size}:${size},fps=${fps},setsar=1,format=yuva420p`,
         '-c:v', 'libwebp',
         '-lossless', '0',
         '-compression_level', '3',
         '-q:v', String(quality),
         '-loop', '0',
-        '-preset', 'default',
+        '-preset', 'picture',
         '-an',
         '-vsync', '0',
         '-f', 'webp',
@@ -137,7 +137,7 @@ export async function toChannelSoundSticker(buffer) {
     let stickerError = null;
     for (const profile of profiles) {
       try {
-        const candidate = await encodeSticker(profile.fps, profile.quality);
+        const candidate = await encodeSticker(profile);
         if (candidate && candidate.length <= MAX_STICKER_BYTES) {
           sticker = candidate;
           selected = profile;
@@ -156,7 +156,7 @@ export async function toChannelSoundSticker(buffer) {
     const audioResult = await audioResultPromise;
     if (stickerError) throw stickerError;
     if (!sticker) {
-      throw new Error('Video terlalu kompleks untuk batas sticker 500 KB pada 512px dan minimal 10 FPS setelah dua percobaan kompresi. Coba video lebih singkat atau gerakannya lebih sederhana.');
+      throw new Error('Video terlalu kompleks untuk batas sticker 500 KB setelah lima profil kompresi adaptif. Coba video dengan gerakan lebih sederhana.');
     }
     if (audioResult.error) throw audioResult.error;
     const audio = audioResult.result.audio;
