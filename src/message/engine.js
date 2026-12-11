@@ -25,7 +25,7 @@ export function isSupportedIncomingChat(chatId) {
   return typeof chatId === 'string' && (
     chatId.endsWith('@g.us')
     || chatId.endsWith('@newsletter')
-    || /@(s\\.whatsapp\\.net|lid|hosted\\.lid)$/.test(chatId)
+    || /@(s\.whatsapp\.net|lid|hosted\.lid)$/.test(chatId)
   );
 }
 
