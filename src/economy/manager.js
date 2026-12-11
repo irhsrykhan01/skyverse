@@ -77,7 +77,9 @@ export class EconomyManager {
       // Do not add yesterday's daily allowance to a freshly reset wallet.
       if (receipt.source === 'daily' && wallet.last_daily_reset !== receipt.resetDay) return;
       const currentLimit = Number(wallet[column]);
+      const totalLimit = Number(wallet.daily_limit) + Number(wallet.bonus_limit);
       if (!Number.isSafeInteger(currentLimit) || currentLimit < 0
+        || !Number.isSafeInteger(totalLimit) || !Number.isSafeInteger(totalLimit + 1)
         || !Number.isSafeInteger(currentLimit + 1)) return;
       this.database.exec(`UPDATE economy_wallets SET ${column}=${column}+1,updated_at=? WHERE user_jid=?`, [Date.now(),id]);
       refunded = true;
@@ -140,10 +142,13 @@ export class EconomyManager {
     this.database.transaction(() => {
       const user = this.database.get('SELECT coins FROM users WHERE jid=?', [id]);
       const balance = Number(user.coins) || 0;
-      const wallet = this.database.get('SELECT bonus_limit FROM economy_wallets WHERE user_jid=?', [id]);
+      const wallet = this.database.get('SELECT daily_limit,bonus_limit FROM economy_wallets WHERE user_jid=?', [id]);
+      const dailyLimit = Number(wallet.daily_limit);
       const currentBonus = Number(wallet.bonus_limit);
-      if (!Number.isSafeInteger(balance) || !Number.isSafeInteger(currentBonus)
-        || currentBonus < 0 || !Number.isSafeInteger(currentBonus + item.amount)) {
+      const totalLimit = dailyLimit + currentBonus;
+      if (!Number.isSafeInteger(balance) || !Number.isSafeInteger(dailyLimit)
+        || !Number.isSafeInteger(currentBonus) || dailyLimit < 0 || currentBonus < 0
+        || !Number.isSafeInteger(totalLimit) || !Number.isSafeInteger(totalLimit + item.amount)) {
         result = { ok: false, reason: 'balance_limit', balance };
         return;
       }
@@ -231,8 +236,12 @@ export class EconomyManager {
     this.ensureUser(id);
     const value = validInt(amount);
     if (value < 1 || value > 100000) return { ok: false };
-    const current = Number(this.database.get('SELECT bonus_limit FROM economy_wallets WHERE user_jid=?', [id])?.bonus_limit);
-    if (!Number.isSafeInteger(current) || current < 0 || !Number.isSafeInteger(current + value)) {
+    const wallet = this.database.get('SELECT daily_limit,bonus_limit FROM economy_wallets WHERE user_jid=?', [id]);
+    const daily = Number(wallet.daily_limit);
+    const current = Number(wallet.bonus_limit);
+    const total = daily + current;
+    if (!Number.isSafeInteger(daily) || !Number.isSafeInteger(current) || daily < 0 || current < 0
+      || !Number.isSafeInteger(total) || !Number.isSafeInteger(total + value)) {
       return { ok: false, reason: 'balance_limit' };
     }
     this.database.exec('UPDATE economy_wallets SET bonus_limit=bonus_limit+?,updated_at=? WHERE user_jid=?', [value,Date.now(),id]);
