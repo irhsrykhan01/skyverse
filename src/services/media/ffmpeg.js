@@ -420,7 +420,7 @@ export async function toSoundSticker(buffer) {
         "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
         "-vf", soundStickerFilter(fps, size),
         "-c:v", "libwebp", "-lossless", "0", "-quality", String(quality),
-        "-compression_level", "6", "-preset", "picture",
+        "-compression_level", "3", "-preset", "picture",
         "-loop", "0", "-f", "webp", outputPath,
       ];
       addOutputFileLimit(args, outputPath, maxStickerBytes);
