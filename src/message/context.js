@@ -78,13 +78,30 @@ export function createMessageContext({ socket, message, command, registry, ident
     return groupMetadataPromise;
   }
 
+function normalizeAccountJid(value) {
+  const raw = String(value ?? '').trim();
+  const separator = raw.indexOf('@');
+  if (separator < 0) return raw.split(':')[0];
+  return `${raw.slice(0, separator).split(':')[0]}@${raw.slice(separator + 1).toLowerCase()}`;
+}
+
+export function isGroupAdminParticipant(participants, senderJid, senderPhoneJid = null) {
+  const senderAccounts = new Set(
+    [senderJid, senderPhoneJid].filter(Boolean).map(normalizeAccountJid),
+  );
+  if (!senderAccounts.size) return false;
+  const participant = (Array.isArray(participants) ? participants : []).find((item) =>
+    [item?.id, item?.pn, item?.lid]
+      .filter(Boolean)
+      .some((jid) => senderAccounts.has(normalizeAccountJid(jid))),
+  );
+  return Boolean(participant?.admin);
+}
+
   async function isAdmin() {
     if (!isGroup || !senderJid) return false;
     const metadata = await getGroupMetadata();
-    const normalizeAccount = (value) => String(value ?? '').trim().split('@')[0].split(':')[0].replace(/\D/g, '');
-    const senderAccounts = new Set([senderJid, senderPhoneJid].map(normalizeAccount).filter(Boolean));
-    const participant = metadata.participants?.find((item) => [item.id, item.pn, item.lid].map(normalizeAccount).some((id) => id && senderAccounts.has(id)));
-    return Boolean(participant?.admin);
+    return isGroupAdminParticipant(metadata?.participants, senderJid, senderPhoneJid);
   }
 
   async function permissionLevel(required = 'user') {
