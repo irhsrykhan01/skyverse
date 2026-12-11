@@ -87,7 +87,7 @@ async function readBoundedResponse(response, maxBytes) {
   return Buffer.concat(chunks, total);
 }
 
-function likelyMediaBuffer(buffer, expectedType, contentType = '') {
+export function isLikelyProviderMediaBuffer(buffer, expectedType, contentType = '') {
   if (!Buffer.isBuffer(buffer) || buffer.length < 16) return false;
   const mime = String(contentType).toLowerCase();
   const isHtmlOrJson = mime.startsWith('text/html') || mime.startsWith('text/plain')
@@ -97,7 +97,17 @@ function likelyMediaBuffer(buffer, expectedType, contentType = '') {
   if (expectedType === 'image') {
     return buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
       || buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
-      || (buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP');
+      || (buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP')
+      || ['GIF87a', 'GIF89a'].includes(buffer.subarray(0, 6).toString('ascii'));
+  }
+
+  if (expectedType === 'audio') {
+    return buffer.subarray(0, 4).toString('ascii') === 'OggS'
+      || buffer.subarray(0, 3).toString('ascii') === 'ID3'
+      || (buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0)
+      || (buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WAVE')
+      || buffer.subarray(0, 4).toString('ascii') === 'fLaC'
+      || buffer.subarray(4, 8).toString('ascii') === 'ftyp';
   }
 
   if (expectedType === 'video') {
@@ -121,7 +131,7 @@ export async function downloadMediaSource(source, { maxBytes = 12 * 1024 * 1024,
     if (!buffer) throw new Error('Provider mengembalikan data media yang tidak valid.');
     if (buffer.length > maxBytes) throw new Error('Media dari provider terlalu besar untuk diproses.');
     const mime = String(source.value).match(/^data:([^;]+);/i)?.[1] ?? '';
-    if (!likelyMediaBuffer(buffer, expectedType, mime)) throw new Error('Provider mengembalikan media yang tidak valid.');
+    if (!isLikelyProviderMediaBuffer(buffer, expectedType, mime)) throw new Error('Provider mengembalikan media yang tidak valid.');
     return buffer;
   }
 
@@ -130,10 +140,13 @@ export async function downloadMediaSource(source, { maxBytes = 12 * 1024 * 1024,
 
   const contentType = response.headers.get('content-type') ?? '';
   const length = Number(response.headers.get('content-length') ?? 0);
-  if (length > maxBytes) throw new Error('Media dari provider terlalu besar untuk diproses.');
+  if (length > maxBytes) {
+    await response.body?.cancel?.().catch?.(() => {});
+    throw new Error('Media dari provider terlalu besar untuk diproses.');
+  }
 
   const buffer = await readBoundedResponse(response, maxBytes);
-  if (!likelyMediaBuffer(buffer, expectedType, contentType)) {
+  if (!isLikelyProviderMediaBuffer(buffer, expectedType, contentType)) {
     throw new Error('Provider tidak mengembalikan file media yang valid.');
   }
   return buffer;
