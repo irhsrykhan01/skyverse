@@ -18,7 +18,7 @@ export const command = {
       return;
     }
     const rawPage = ctx.parsed.args[1] ?? '1';
-    if (!/^\\d+$/.test(rawPage) || Number(rawPage) < 1) {
+    if (!/^\d+$/.test(rawPage) || Number(rawPage) < 1) {
       await ctx.reply('Nomor halaman harus berupa bilangan bulat positif.');
       return;
     }
