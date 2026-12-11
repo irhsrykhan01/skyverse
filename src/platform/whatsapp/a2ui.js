@@ -133,31 +133,48 @@ export async function sendA2UIMenu(socket, jid, { config, registry, body = null 
   });
 }
 
-export async function sendA2UICategoryMenu(socket, jid, { config, registry, category }) {
+export async function sendA2UICategoryMenu(socket, jid, { config, registry, category, page = 1 }) {
   const normalizedCategory = resolveMenuCategory(category);
   const groups = registry.byCategory({ includeHidden: false });
   const commands = normalizedCategory ? groups.get(normalizedCategory) ?? [] : [];
   if (!commands.length) throw new Error('Kategori tidak ditemukan: ' + category);
 
+  const pageSize = 8;
+  const totalPages = Math.max(1, Math.ceil(commands.length / pageSize));
+  const currentPage = Math.max(1, Math.min(totalPages, Number.parseInt(page, 10) || 1));
+  const start = (currentPage - 1) * pageSize;
   const label = getMenuCategoryLabel(normalizedCategory);
-  const rows = commands.slice(0, 10).map((item) => ({
+  const rows = commands.slice(start, start + pageSize).map((item) => ({
     header: item.aliases?.[0] ? config.prefix + item.aliases[0] : config.prefix + item.name,
     title: config.prefix + item.name,
     description: item.description,
     id: config.prefix + item.name,
   }));
+  rows.push({
+    header: 'Menu utama',
+    title: 'Kembali ke Menu',
+    description: 'Buka menu utama SkyVerse.',
+    id: config.prefix + 'menu',
+  });
+  const buttons = [
+    button('single_select', { title: label + ' Commands', sections: [{ title: label + ' Menu • ' + currentPage + '/' + totalPages, rows }] }),
+  ];
+  if (currentPage > 1) buttons.push(button('quick_reply', {
+    display_text: '‹ Sebelumnya',
+    id: config.prefix + 'categorymenu ' + normalizedCategory + ' ' + (currentPage - 1),
+  }));
+  if (currentPage < totalPages) buttons.push(button('quick_reply', {
+    display_text: 'Berikutnya ›',
+    id: config.prefix + 'categorymenu ' + normalizedCategory + ' ' + (currentPage + 1),
+  }));
 
   return sendInteractive(socket, jid, {
     title: label + ' Menu',
-    body: 'SkyVerse • ' + label + '\n' + commands.length + ' command tersedia.\n\nPilih command yang ingin dijalankan.',
+    body: 'SkyVerse • ' + label + '\n' + commands.length + ' command tersedia.\nHalaman ' + currentPage + ' dari ' + totalPages + '.\n\nPilih command yang ingin dijalankan.',
     footer: 'SkyLabs • SkyVerse',
-    buttons: [
-      button('single_select', { title: label + ' Commands', sections: [{ title: label + ' Menu', rows }] }),
-      button('quick_reply', { display_text: 'Kembali ke Menu', id: config.prefix + 'menu' }),
-    ],
+    buttons,
   });
 }
-
 export async function sendA2UITest(socket, jid) {
   return sendInteractive(socket, jid, {
     title: 'SkyVerse A2UI Test',
