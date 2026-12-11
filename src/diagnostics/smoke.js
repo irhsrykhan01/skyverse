@@ -4,7 +4,7 @@ import { relayChannelSoundSticker } from '../platform/whatsapp/channel-sound-sti
 import { isLikelyProviderMediaBuffer, downloadMediaSource, replyWithProviderMedia } from '../services/providers/media-response.js';
 import { extractInviteCode } from '../services/newsletter.js';
 import { findGroupParticipant, participantMatchesAny } from '../services/group-target.js';
-import { classifyDownloaderMedia, fetchPublicMedia } from '../services/providers/downloader-response.js';
+import { classifyDownloaderMedia, fetchPublicMedia, isPrivateAddress, createPinnedLookup } from '../services/providers/downloader-response.js';
 import { getIncomingChatKind, isSupportedIncomingChat, shouldQueueIncomingMessage } from '../message/engine.js';
 import { resolveSenderJid, resolveSenderPhoneJid, isGroupAdminParticipant } from '../message/context.js';
 import { loadConfig } from '../config/env.js';
@@ -55,6 +55,31 @@ let privateMediaRejected = false;
 try { await fetchPublicMedia('http://127.0.0.1/'); }
 catch (error) { privateMediaRejected = /privat|publik|lokal/i.test(error?.message ?? ''); }
 assert(privateMediaRejected, 'Provider media fetch accepted a loopback URL.');
+for (const address of [
+  '0.0.0.0', '10.0.0.1', '100.64.0.1', '127.0.0.1', '169.254.1.1',
+  '172.16.0.1', '192.0.2.1', '192.88.99.1', '192.168.1.1', '198.18.0.1',
+  '198.51.100.1', '203.0.113.1', '224.0.0.1', '240.0.0.1',
+  '::1', 'fc00::1', 'fe80::1', '::ffff:127.0.0.1', '64:ff9b::7f00:1',
+  '2001:db8::1', '2001:0::1', '2002:0808:0808::1',
+]) assert(isPrivateAddress(address), 'A non-public network address was not blocked: ' + address);
+assert(!isPrivateAddress('8.8.8.8'), 'A public IPv4 resolver was incorrectly blocked.');
+assert(!isPrivateAddress('2001:4860:4860::8888'), 'A public IPv6 resolver was incorrectly blocked.');
+const pinnedLookup = createPinnedLookup('cdn.example', [{ address: '93.184.216.34', family: 4 }]);
+let pinnedSingle = null;
+pinnedLookup('cdn.example', { family: 4 }, (error, address, family) => {
+  assert(!error, 'Pinned DNS lookup unexpectedly failed.');
+  pinnedSingle = { address, family };
+});
+assert(pinnedSingle?.address === '93.184.216.34' && pinnedSingle.family === 4, 'Pinned DNS lookup did not return the validated address.');
+let pinnedAll = null;
+pinnedLookup('cdn.example', { all: true }, (error, addresses) => {
+  assert(!error, 'Pinned all-address DNS lookup unexpectedly failed.');
+  pinnedAll = addresses;
+});
+assert(pinnedAll?.length === 1 && pinnedAll[0].address === '93.184.216.34', 'Pinned all-address lookup changed the validated addresses.');
+let hostnameMismatchRejected = false;
+pinnedLookup('metadata.google.internal', { family: 4 }, (error) => { hostnameMismatchRejected = Boolean(error); });
+assert(hostnameMismatchRejected, 'Pinned DNS lookup accepted a different hostname.');
 assert(classifyDownloaderMedia({}, 'https://cdn.example/photo.jpg?x=1') === 'image', 'Downloader image extension detection failed.');
 assert(classifyDownloaderMedia({}, 'https://cdn.example/audio.mp3?token=1') === 'audio', 'Downloader audio extension detection failed.');
 assert(classifyDownloaderMedia({ mimeType: 'audio/ogg' }, 'https://cdn.example/media') === 'audio', 'Downloader audio MIME classification failed.');
