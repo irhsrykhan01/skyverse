@@ -6,7 +6,7 @@ import { extractInviteCode } from '../services/newsletter.js';
 import { findGroupParticipant, participantMatchesAny } from '../services/group-target.js';
 import { classifyDownloaderMedia, fetchPublicMedia } from '../services/providers/downloader-response.js';
 import { getIncomingChatKind, isSupportedIncomingChat, shouldQueueIncomingMessage } from '../message/engine.js';
-import { resolveSenderJid, resolveSenderPhoneJid } from '../message/context.js';
+import { resolveSenderJid, resolveSenderPhoneJid, isGroupAdminParticipant } from '../message/context.js';
 import { loadConfig } from '../config/env.js';
 import { createProviderManager } from '../services/providers/manager.js';
 import { normalizeYouTubeUrl } from '../services/providers/public-downloader.js';
@@ -101,6 +101,11 @@ assert(ownerIdentity.isOwner('+628123456789'), 'Configured owner plain phone num
 assert(!ownerIdentity.isOwner('628123456789@lid'), 'A numeric LID must not impersonate the configured owner.');
 assert(!ownerIdentity.isOwner('628123456789@g.us'), 'A group JID must not impersonate the configured owner.');
 assert(!ownerIdentity.isOwner('628123456788@s.whatsapp.net'), 'An unrelated phone JID was incorrectly recognized as owner.');
+const adminByLid = [{ id: '12345@lid', pn: '628123456789@s.whatsapp.net', admin: 'admin' }];
+assert(isGroupAdminParticipant(adminByLid, '12345@lid'), 'A matching LID admin participant was not recognized.');
+assert(isGroupAdminParticipant(adminByLid, '628123456789@s.whatsapp.net'), 'A matching PN alias admin participant was not recognized.');
+assert(isGroupAdminParticipant([{ id: '628123456789:4@s.whatsapp.net', admin: 'admin' }], '628123456789@s.whatsapp.net'), 'A device-suffixed PN admin participant was not recognized.');
+assert(!isGroupAdminParticipant([{ id: '628123456789@lid', admin: 'admin' }], '628123456789@s.whatsapp.net'), 'A LID/PN numeric collision incorrectly granted group admin.');
 const channelRelayCapture = {};
 await relayChannelSoundSticker({
   generateMessageTag: () => 'CHANNEL-STICKER-SMOKE',
