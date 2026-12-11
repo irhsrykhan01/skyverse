@@ -1,4 +1,5 @@
-import { prepareWAMessageMedia, generateWAMessageFromContent } from '@whiskeysockets/baileys';
+import { prepareWAMessageMedia } from '@whiskeysockets/baileys';
+import { relayChannelSoundSticker } from '../../platform/whatsapp/channel-sound-sticker.js';
 
 export const command = {
   name: 'schannel',
@@ -53,27 +54,22 @@ export const command = {
       throw new Error('Gagal menyiapkan media sound sticker untuk Channel.');
     }
 
-    const generated = generateWAMessageFromContent(
-      channel.id,
-      {
-        stickerMessage: {
-          ...stickerContent.stickerMessage,
-          mimetype: 'image/webp',
-          isAnimated: true,
-          stickerSentTs: Date.now(),
-          audioMessage: {
-            ...audioContent.audioMessage,
-            mimetype: 'audio/ogg; codecs=opus',
-          },
-          stickerEmoji: '🎵',
-        },
+    const stickerPayload = {
+      ...stickerContent.stickerMessage,
+      mimetype: 'image/webp',
+      isAnimated: true,
+      width: 512,
+      height: 512,
+      stickerSentTs: Date.now(),
+      audioMessage: {
+        ...audioContent.audioMessage,
+        mimetype: 'audio/ogg; codecs=opus',
+        seconds: output.seconds,
       },
-      { userJid: ctx.socket.user?.id },
-    );
+      stickerEmoji: '🎵',
+    };
 
-    await ctx.socket.relayMessage(channel.id, generated.message, {
-      messageId: generated.key.id,
-    });
+    await relayChannelSoundSticker(ctx.socket, channel.id, stickerPayload);
 
     const durationNote = output.trimmed
       ? `\nAudio diambil dari ${output.seconds.toFixed(1)} detik pertama video.`
