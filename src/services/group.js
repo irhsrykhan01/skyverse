@@ -27,34 +27,36 @@ function getMentionedJids(message) {
   return Array.isArray(contextInfo?.mentionedJid) ? contextInfo.mentionedJid : [];
 }
 
+export function resolveGroupTargetJids(participants, rawTargets) {
+  const resolved = [];
+
+  for (const raw of Array.isArray(rawTargets) ? rawTargets : []) {
+    const value = String(raw ?? '').trim();
+    if (!value) continue;
+
+    const direct = normalizeMention(value);
+    if (!direct) continue;
+    const participant = findGroupParticipant(participants, direct);
+    const canonicalJid = participant?.id ?? participant?.lid ?? participant?.pn;
+    if (canonicalJid) {
+      resolved.push(canonicalJid);
+      continue;
+    }
+
+    // Adding a new member by phone number is supported, but never infer a
+    // participant from matching only the numeric local part of a LID.
+    if (direct.endsWith('@s.whatsapp.net')) resolved.push(direct);
+  }
+
+  return [...new Set(resolved)];
+}
+
 async function resolveTargetJids(context) {
   const metadata = await context.getGroupMetadata();
   const participants = Array.isArray(metadata?.participants) ? metadata.participants : [];
   const mentioned = getMentionedJids(context.message);
   const rawTargets = mentioned.length ? mentioned : context.parsed.args;
-  const resolved = [];
-
-  for (const raw of rawTargets) {
-    const value = String(raw ?? '').trim();
-    if (!value) continue;
-
-    const direct = normalizeMention(value);
-    const numeric = digitsOnly(value);
-    const participant = participants.find((item) => {
-      const ids = [item?.id, item?.pn, item?.lid].filter(Boolean).map(String);
-      if (direct && ids.includes(direct)) return true;
-      return numeric && ids.some((id) => digitsOnly(id) === numeric);
-    });
-
-    if (participant?.id) {
-      resolved.push(participant.id);
-      continue;
-    }
-
-    if (direct && direct.endsWith('@s.whatsapp.net')) resolved.push(direct);
-  }
-
-  return [...new Set(resolved)];
+  return resolveGroupTargetJids(participants, rawTargets);
 }
 
 function describeGroupOperationError(error, action) {
