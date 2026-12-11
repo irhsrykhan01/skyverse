@@ -156,7 +156,7 @@ export async function toChannelSoundSticker(buffer) {
     const audioResult = await audioResultPromise;
     if (stickerError) throw stickerError;
     if (!sticker) {
-      throw new Error('Video terlalu kompleks untuk batas sticker 500 KB setelah lima profil kompresi adaptif. Coba video dengan gerakan lebih sederhana.');
+      throw new Error('Video terlalu kompleks untuk batas sticker 500 KB setelah dua belas profil kompresi adaptif. Coba video dengan gerakan lebih sederhana.');
     }
     if (audioResult.error) throw audioResult.error;
     const audio = audioResult.result.audio;
