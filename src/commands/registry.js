@@ -114,9 +114,19 @@ export async function createCommandRegistry() {
     return groups;
   }
 
+  // Menu data is derived from the live registry and the chat type. Group-only
+  // commands are not advertised in private chats; channel messages only expose
+  // the delete action currently supported by the message engine.
+  function availableForChat(chatType = 'group') {
+    const commands = all({ includeHidden: false });
+    if (chatType === 'private') return commands.filter((command) => command.category !== 'group');
+    if (chatType === 'channel') return commands.filter((command) => command.name === 'delete');
+    return commands;
+  }
+
   function suggest(name) {
     return suggestNames(name, all({ includeHidden: false }).flatMap((command) => [command.name, ...command.aliases]));
   }
 
-  return Object.freeze({ resolve, all, byCategory, byAccess, suggest });
+  return Object.freeze({ resolve, all, byCategory, byAccess, availableForChat, suggest });
 }
