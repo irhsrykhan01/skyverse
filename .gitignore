@@ -50,6 +50,8 @@ build/
 
 # SkyVerse runtime secrets and state
 sessions/
-data/*.db
-data/*.sqlite
-data/*.sqlite3
+data/*.db*
+data/*.sqlite*
+data/*.db-journal
+data/*.sqlite-journal
+data/*.tmp
