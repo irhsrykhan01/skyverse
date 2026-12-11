@@ -27,11 +27,14 @@ export function isPrivateAddress(address) {
       const mapped = value.slice(7);
       return isIP(mapped) === 4 ? isPrivateAddress(mapped) : true;
     }
-    // Accept only global-unicast 2000::/3 addresses, excluding documentation,
-    // 6to4 and Teredo ranges that can encode non-public IPv4 destinations.
+    // Accept only global-unicast 2000::/3 addresses. Block special-purpose
+    // ranges, documentation prefixes and IPv4 transition mechanisms.
     if (!/^[23]/.test(value)) return true;
+    const [first, second = ''] = value.split(':');
+    const secondHextet = second ? Number.parseInt(second, 16) : 0;
+    if (first === '2001' && Number.isInteger(secondHextet) && secondHextet <= 0x01ff) return true;
     if (value.startsWith('2001:db8:') || value === '2001:db8'
-      || value.startsWith('2001:0:') || value.startsWith('2002:')) return true;
+      || value.startsWith('2002:') || first === '3fff') return true;
     return false;
   }
   return true;
@@ -100,7 +103,7 @@ async function requestPinnedPublicMedia(parsed, addresses) {
   return new Promise((resolve, reject) => {
     const request = transport.request(parsed, {
       method: 'GET',
-      headers: { accept: 'image/*, video/*, audio/*, */*' },
+      headers: { accept: 'image/*, video/*, audio/*, */*', 'accept-encoding': 'identity' },
       lookup: createPinnedLookup(hostname, addresses),
       signal: requestSignal,
       maxHeaderSize: 16 * 1024,
