@@ -1,4 +1,5 @@
 import { rm } from 'node:fs/promises';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import makeWASocket, {
   Browsers,
   DisconnectReason,
@@ -128,7 +129,12 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
     if (shouldResetSession) {
       logger.warn('Sesi WhatsApp tidak valid/logout. Menghapus sesi lama agar QR baru dapat dibuat...');
       try {
-        await rm(config.authPath, { recursive: true, force: true });
+        const authPath = resolve(config.authPath);
+        const authPathFromCwd = relative(resolve(process.cwd()), authPath);
+        if (!authPathFromCwd || authPathFromCwd === '..' || authPathFromCwd.startsWith(`..${sep}`) || isAbsolute(authPathFromCwd)) {
+          throw new Error('AUTH_PATH harus berada di dalam direktori kerja bot; penghapusan sesi dibatalkan demi keamanan.');
+        }
+        await rm(authPath, { recursive: true, force: true });
         if (stopping) return;
         forceQrNextConnection = true;
         reconnectAttempt = 0;
