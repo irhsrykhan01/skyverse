@@ -139,10 +139,14 @@ export function createMessageContext({ socket, message, command, registry, ident
     ]);
     if (!stickerContent?.stickerMessage || !audioContent?.audioMessage) throw new Error('Gagal menyiapkan media sound sticker.');
     const content = {
-      stickerMessage: {
-        ...stickerContent.stickerMessage,
-        audioMessage: audioContent.audioMessage,
-        stickerEmoji: options.emoji ?? '🎵',
+      audioStickerMessage: {
+        message: {
+          stickerMessage: {
+            ...stickerContent.stickerMessage,
+            audioMessage: audioContent.audioMessage,
+            stickerEmoji: options.emoji ?? '🎵',
+          },
+        },
       },
     };
     const generated = generateWAMessageFromContent(chatId, content, {
