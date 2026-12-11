@@ -6,7 +6,7 @@ import { extractInviteCode } from '../services/newsletter.js';
 import { findGroupParticipant, participantMatchesAny } from '../services/group-target.js';
 import { classifyDownloaderMedia, fetchPublicMedia } from '../services/providers/downloader-response.js';
 import { getIncomingChatKind, isSupportedIncomingChat, shouldQueueIncomingMessage } from '../message/engine.js';
-import { resolveSenderPhoneJid } from '../message/context.js';
+import { resolveSenderJid, resolveSenderPhoneJid } from '../message/context.js';
 import { loadConfig } from '../config/env.js';
 import { createProviderManager } from '../services/providers/manager.js';
 import { normalizeYouTubeUrl } from '../services/providers/public-downloader.js';
@@ -87,6 +87,13 @@ assert(getIncomingChatKind('123456789@newsletter') === 'channel', 'Channel handl
 assert(getIncomingChatKind('123456789@broadcast') === 'unsupported', 'Broadcast handler routing must remain disabled.');
 const mappedPhone = resolveSenderPhoneJid({ key: { participant: '12345@lid' } }, '12345@lid', (jid) => jid === '12345@lid' ? '628123456789@s.whatsapp.net' : null);
 assert(mappedPhone === '628123456789@s.whatsapp.net', 'LID-to-phone mapping was not applied in message context.');
+const privatePrimaryLid = { key: { remoteJid: '12345@lid', remoteJidAlt: '628123456789@s.whatsapp.net', fromMe: false } };
+const groupPrimaryLid = { key: { remoteJid: '120363000000000@g.us', participant: '12345@lid', participantAlt: '628123456789@s.whatsapp.net', fromMe: false } };
+assert(resolveSenderJid(privatePrimaryLid, {}) === '12345@lid', 'Private context must keep the primary LID as account identity.');
+assert(resolveSenderJid(groupPrimaryLid, {}) === '12345@lid', 'Group context must keep the primary LID as account identity.');
+assert(resolveSenderPhoneJid(groupPrimaryLid, '12345@lid') === '628123456789@s.whatsapp.net', 'Group alternate PN must remain available as phone metadata.');
+assert(resolveSenderPhoneJid({ key: { participant: '12345@lid', participantAlt: '67890@lid' } }, '12345@lid') === null, 'A LID must never be treated as a phone JID.');
+assert(resolveSenderPhoneJid({ key: { participant: '628123456789@s.whatsapp.net', participantAlt: '12345@lid' } }, '628123456789@s.whatsapp.net') === '628123456789@s.whatsapp.net', 'Primary PN must be preserved when the alternate address is a LID.');
 const channelRelayCapture = {};
 await relayChannelSoundSticker({
   generateMessageTag: () => 'CHANNEL-STICKER-SMOKE',
