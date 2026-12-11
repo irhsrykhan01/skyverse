@@ -1,5 +1,10 @@
 import { proto } from '@whiskeysockets/baileys';
 
+const MESSAGE_AUDIO_STICKER_FIELD = 134;
+const STICKER_AUDIO_FIELD = 26;
+const STICKER_EMOJI_FIELD = 25;
+const STICKER_FLAGS_FIELD = 24;
+
 function readVarint(buffer, offset) {
   let value = 0;
   let shift = 0;
@@ -15,6 +20,7 @@ function readVarint(buffer, offset) {
 
 function writeVarint(value) {
   let number = Number(value);
+  if (!Number.isSafeInteger(number) || number < 0) throw new Error('WAProto sound sticker: nilai varint tidak valid.');
   const bytes = [];
   while (number > 127) {
     bytes.push((number & 0x7f) | 0x80);
@@ -64,15 +70,15 @@ function readStickerExtras(stickerBytes) {
     if (wire === 0) {
       const value = readVarint(stickerBytes, offset);
       offset = value.offset;
-      if (field === 24) extras.stickerFlags = value.value;
+      if (field === STICKER_FLAGS_FIELD) extras.stickerFlags = value.value;
     } else if (wire === 2) {
       const length = readVarint(stickerBytes, offset);
       offset = length.offset;
       const end = offset + length.value;
       if (end > stickerBytes.length) throw new Error('WAProto sound sticker: data sticker terpotong.');
       const value = stickerBytes.subarray(offset, end);
-      if (field === 25) extras.stickerEmoji = value.toString('utf8');
-      if (field === 26) extras.audioBytes = value;
+      if (field === STICKER_EMOJI_FIELD) extras.stickerEmoji = value.toString('utf8');
+      if (field === STICKER_AUDIO_FIELD) extras.audioBytes = value;
       offset = end;
     } else if (wire === 1) offset += 8;
     else if (wire === 5) offset += 4;
@@ -81,10 +87,21 @@ function readStickerExtras(stickerBytes) {
   return extras;
 }
 
+function getStickerAndWrapper(value) {
+  const wrapper = value?.audioStickerMessage ?? null;
+  const nestedMessage = wrapper?.message ?? null;
+  return {
+    wrapper,
+    nestedMessage,
+    sticker: nestedMessage?.stickerMessage ?? value?.stickerMessage ?? null,
+  };
+}
+
 export function installWAPProtoSoundStickerPatch() {
   const Message = proto?.Message;
-  if (!Message?.encode || !Message?.decode || !Message?.fromObject || !Message?.toObject) {
-    throw new Error('Baileys WAProto Message API tidak tersedia; sound sticker patch tidak dapat dipasang.');
+  if (!Message?.encode || !Message?.decode || !Message?.fromObject || !Message?.toObject
+    || !Message?.FutureProofMessage || !Message?.AudioMessage) {
+    throw new Error('Baileys WAProto API tidak lengkap; sound sticker patch tidak dapat dipasang.');
   }
   if (Message.__skyverseSoundStickerPatched) return true;
 
@@ -94,52 +111,63 @@ export function installWAPProtoSoundStickerPatch() {
   const originalToObject = Message.toObject;
 
   Message.fromObject = function fromObjectWithSoundSticker(value) {
-    const audio = value?.stickerMessage?.audioMessage;
-    const emoji = value?.stickerMessage?.stickerEmoji;
     const result = originalFromObject.call(this, value);
-    if (audio && result.stickerMessage) {
-      result.stickerMessage.audioMessage = Message.AudioMessage.fromObject(audio);
-      if (emoji) result.stickerMessage.stickerEmoji = String(emoji);
+    const { wrapper, sticker } = getStickerAndWrapper(value);
+    if (wrapper) {
+      result.audioStickerMessage = Message.FutureProofMessage.fromObject(wrapper);
+    }
+    if (sticker?.audioMessage && result.stickerMessage) {
+      result.stickerMessage.audioMessage = Message.AudioMessage.fromObject(sticker.audioMessage);
+      if (sticker.stickerEmoji) result.stickerMessage.stickerEmoji = String(sticker.stickerEmoji);
     }
     return result;
   };
 
   Message.toObject = function toObjectWithSoundSticker(value, options) {
     const result = originalToObject.call(this, value, options);
-    const audio = value?.stickerMessage?.audioMessage;
-    const emoji = value?.stickerMessage?.stickerEmoji;
-    if (audio && result.stickerMessage) {
-      result.stickerMessage.audioMessage = Message.AudioMessage.toObject(audio, options);
-      if (emoji) result.stickerMessage.stickerEmoji = emoji;
+    const { wrapper, sticker } = getStickerAndWrapper(value);
+    if (wrapper) {
+      result.audioStickerMessage = Message.FutureProofMessage.toObject(wrapper, options);
+    }
+    if (sticker?.audioMessage && result.stickerMessage) {
+      result.stickerMessage.audioMessage = Message.AudioMessage.toObject(sticker.audioMessage, options);
+      if (sticker.stickerEmoji) result.stickerMessage.stickerEmoji = sticker.stickerEmoji;
     }
     return result;
   };
 
   Message.encode = function encodeWithSoundSticker(value, writer) {
-    const sticker = value?.stickerMessage;
+    const { wrapper, nestedMessage, sticker } = getStickerAndWrapper(value);
     const audio = sticker?.audioMessage;
     if (!sticker || !audio) return originalEncode.call(this, value, writer);
 
+    // The public wire format is Message.audioStickerMessage (field 134), whose
+    // FutureProofMessage.message contains a StickerMessage with AudioMessage (field 26).
+    // Accept both the canonical wrapper and SkyVerse's former flat convenience shape.
     const { audioMessage, stickerEmoji, ...plainSticker } = sticker;
-    const { stickerMessage, ...plainMessage } = value;
-    const baseWriter = originalEncode.call(this, plainMessage, writer);
+    const innerSource = nestedMessage ?? {};
+    const { stickerMessage: ignoredNestedSticker, ...plainInnerMessage } = innerSource;
+    const { stickerMessage: ignoredFlatSticker, audioStickerMessage: ignoredWrapper, ...plainOuterMessage } = value ?? {};
+
+    const outerWriter = originalEncode.call(this, plainOuterMessage, writer);
+    const innerWriter = originalEncode.call(this, plainInnerMessage);
     const stickerWriter = originalEncode.call(this, { stickerMessage: plainSticker });
     const baseStickerBytes = findBytesField(stickerWriter.finish(), 26);
     if (!baseStickerBytes) throw new Error('WAProto sound sticker: stickerMessage gagal dienkode.');
 
     const audioBytes = Message.AudioMessage.encode(audio).finish();
     const extras = [
-      writeVarint((24 << 3) | 0),
+      writeVarint((STICKER_FLAGS_FIELD << 3) | 0),
       writeVarint(0),
-      stickerEmoji ? writeBytesField(25, Buffer.from(String(stickerEmoji), 'utf8')) : null,
-      writeBytesField(26, audioBytes),
+      stickerEmoji ? writeBytesField(STICKER_EMOJI_FIELD, Buffer.from(String(stickerEmoji), 'utf8')) : null,
+      writeBytesField(STICKER_AUDIO_FIELD, audioBytes),
     ].filter(Boolean);
     const extendedSticker = Buffer.concat([baseStickerBytes, ...extras]);
-    const innerMessage = writeBytesField(26, extendedSticker);
-    const futureProofWrapper = writeBytesField(1, innerMessage);
+    const innerMessageBytes = Buffer.concat([innerWriter.finish(), writeBytesField(26, extendedSticker)]);
+    const futureProofWrapper = writeBytesField(1, innerMessageBytes);
 
-    baseWriter.uint32((134 << 3) | 2).bytes(futureProofWrapper);
-    return baseWriter;
+    outerWriter.uint32((MESSAGE_AUDIO_STICKER_FIELD << 3) | 2).bytes(futureProofWrapper);
+    return outerWriter;
   };
 
   Message.decode = function decodeWithSoundSticker(reader, length) {
@@ -150,7 +178,7 @@ export function installWAPProtoSoundStickerPatch() {
     const raw = rawInput ?? (isReader ? Buffer.from(reader.buf.subarray(start, reader.pos)) : null);
     if (!raw) return decoded;
 
-    const wrapperBytes = findBytesField(raw, 134);
+    const wrapperBytes = findBytesField(raw, MESSAGE_AUDIO_STICKER_FIELD);
     if (!wrapperBytes) return decoded;
     const innerMessageBytes = findBytesField(wrapperBytes, 1);
     if (!innerMessageBytes) return decoded;
@@ -158,15 +186,19 @@ export function installWAPProtoSoundStickerPatch() {
     if (!stickerBytes) return decoded;
 
     const extras = readStickerExtras(stickerBytes);
-    if (extras.audioBytes) {
-      const inner = originalDecode.call(this, innerMessageBytes);
-      const sticker = inner.stickerMessage;
-      if (sticker) {
-        sticker.audioMessage = Message.AudioMessage.decode(extras.audioBytes);
-        if (extras.stickerEmoji) sticker.stickerEmoji = extras.stickerEmoji;
-        decoded.stickerMessage = sticker;
-      }
-    }
+    if (!extras.audioBytes) return decoded;
+
+    const inner = originalDecode.call(this, innerMessageBytes);
+    const sticker = inner.stickerMessage;
+    if (!sticker) return decoded;
+    sticker.audioMessage = Message.AudioMessage.decode(extras.audioBytes);
+    if (extras.stickerEmoji) sticker.stickerEmoji = extras.stickerEmoji;
+
+    const wrapper = Message.FutureProofMessage.fromObject({ message: inner });
+    decoded.audioStickerMessage = wrapper;
+    // Keep the flattened alias so Baileys' existing message normalizers and
+    // downstream commands can read stickerMessage.audioMessage as well.
+    decoded.stickerMessage = sticker;
     return decoded;
   };
 
