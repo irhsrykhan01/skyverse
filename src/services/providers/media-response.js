@@ -122,7 +122,7 @@ export function isLikelyProviderMediaBuffer(buffer, expectedType, contentType = 
 export async function downloadMediaSource(source, { maxBytes = 12 * 1024 * 1024, expectedType = null } = {}) {
   if (source.kind === 'buffer') {
     if (source.value.length > maxBytes) throw new Error('Media dari provider terlalu besar untuk diproses.');
-    if (!likelyMediaBuffer(source.value, expectedType)) throw new Error('Provider mengembalikan media yang tidak valid.');
+    if (!isLikelyProviderMediaBuffer(source.value, expectedType)) throw new Error('Provider mengembalikan media yang tidak valid.');
     return source.value;
   }
 
@@ -171,7 +171,9 @@ export async function replyWithProviderMedia(ctx, response, type = 'image', capt
   const media = await downloadMediaSource(source, { expectedType: type });
   const content = type === 'video'
     ? { video: media, ...(caption ? { caption } : {}) }
-    : { image: media, ...(caption ? { caption } : {}) };
+    : type === 'audio'
+      ? { audio: media, mimetype: options.mimetype ?? 'audio/mpeg', ptt: false, ...(caption ? { caption } : {}) }
+      : { image: media, ...(caption ? { caption } : {}) };
 
   return ctx.socket.sendMessage(ctx.chatId, content, { quoted: ctx.message });
 }
