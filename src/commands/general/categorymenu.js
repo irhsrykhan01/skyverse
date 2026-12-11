@@ -1,4 +1,5 @@
-import { getMenuCategoryLabel, resolveMenuCategory } from '../../core/menu-categories.js';
+import { sendA2UICategoryMenu } from '../../platform/whatsapp/a2ui.js';
+import { resolveMenuCategory } from '../../core/menu-categories.js';
 
 export const command = {
   name: 'categorymenu',
@@ -7,26 +8,25 @@ export const command = {
   permission: 'user',
   hidden: true,
   minArgs: 1,
-  maxArgs: 1,
-  usage: 'categorymenu <category>',
+  maxArgs: 2,
+  usage: 'categorymenu <category> [page]',
   async execute(ctx) {
     const requested = String(ctx.parsed.args[0] ?? '').trim();
     const category = resolveMenuCategory(requested);
-    const groups = ctx.registry.byCategory({ includeHidden: false });
-    const commands = category ? groups.get(category) ?? [] : [];
-
-    if (!commands.length) {
+    if (!category) {
       await ctx.reply(`Kategori tidak tersedia: ${requested}`);
       return;
     }
-
-    const label = getMenuCategoryLabel(category);
-    const lines = [
-      `*${label} Menu!*`,
-      '',
-      ...commands.map((item) => `- ${ctx.config.prefix}${item.name}`),
-    ];
-
-    await ctx.reply(lines.join('\n'));
+    const rawPage = ctx.parsed.args[1] ?? '1';
+    if (!/^\\d+$/.test(rawPage) || Number(rawPage) < 1) {
+      await ctx.reply('Nomor halaman harus berupa bilangan bulat positif.');
+      return;
+    }
+    await sendA2UICategoryMenu(ctx.socket, ctx.chatId, {
+      config: ctx.config,
+      registry: ctx.registry,
+      category,
+      page: Number(rawPage),
+    });
   },
 };
