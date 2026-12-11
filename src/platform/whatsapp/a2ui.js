@@ -99,8 +99,12 @@ async function prepareMenuBanner(socket) {
   return prepared.imageMessage;
 }
 
-export async function sendA2UIMenu(socket, jid, { config, registry, body = null }) {
-  const groups = registry.byCategory({ includeHidden: false });
+export async function sendA2UIMenu(socket, jid, { config, registry, chatType = 'group', body = null }) {
+  const groups = new Map();
+  for (const command of registry.availableForChat(chatType)) {
+    if (!groups.has(command.category)) groups.set(command.category, []);
+    groups.get(command.category).push(command);
+  }
   const ordered = orderMenuCategories(groups);
 
   const rows = ordered.map(([category, commands]) => ({
@@ -126,16 +130,20 @@ export async function sendA2UIMenu(socket, jid, { config, registry, body = null 
 
   return sendInteractive(socket, jid, {
     title: config.botName || 'SKYVERSE BOT',
-    body: body ?? ('SkyVerse Online\nPrefix: ' + config.prefix + '\nCommands: ' + registry.all({ includeHidden: false }).length + '\n\nPilih kategori untuk melihat command yang tersedia.'),
+    body: body ?? ('SkyVerse Online\nPrefix: ' + config.prefix + '\nCommands: ' + registry.availableForChat(chatType).length + '\n\nPilih kategori untuk melihat command yang tersedia.'),
     footer: 'SkyLabs • SkyVerse',
     buttons,
     imageMessage,
   });
 }
 
-export async function sendA2UICategoryMenu(socket, jid, { config, registry, category, page = 1 }) {
+export async function sendA2UICategoryMenu(socket, jid, { config, registry, chatType = 'group', category, page = 1 }) {
   const normalizedCategory = resolveMenuCategory(category);
-  const groups = registry.byCategory({ includeHidden: false });
+  const groups = new Map();
+  for (const command of registry.availableForChat(chatType)) {
+    if (!groups.has(command.category)) groups.set(command.category, []);
+    groups.get(command.category).push(command);
+  }
   const commands = normalizedCategory ? groups.get(normalizedCategory) ?? [] : [];
   if (!commands.length) throw new Error('Kategori tidak ditemukan: ' + category);
 
