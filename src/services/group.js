@@ -1,4 +1,5 @@
 import { createCapabilityEngine } from './capabilities.js';
+import { findGroupParticipant, participantMatchesAny } from './group-target.js';
 
 function getGroupContext(context) {
   if (!context.isGroup) throw new Error('Command ini hanya dapat digunakan di group.');
@@ -104,13 +105,22 @@ export function createGroupService() {
     const jids = await resolveTargetJids(ctx);
     if (!jids.length) throw new Error(`Tag member atau isi nomor setelah ${ctx.config.prefix}kick.`);
 
-    const botJids = [ctx.socket.user?.id, ctx.socket.user?.lid, ctx.socket.user?.pn].filter(Boolean).map(String);
-    if (jids.some((jid) => [...botJids, ctx.senderJid].includes(jid))) {
+    const participants = group?.participants ?? [];
+    const protectedJids = [
+      ctx.socket.user?.id,
+      ctx.socket.user?.lid,
+      ctx.socket.user?.pn,
+      ctx.senderJid,
+      ctx.senderPhoneJid,
+    ].filter(Boolean);
+    if (jids.some((jid) => participantMatchesAny(
+      findGroupParticipant(participants, jid) ?? { id: jid },
+      protectedJids,
+    ))) {
       throw new Error('Target kick tidak boleh merupakan bot atau pengirim command.');
     }
 
-    const members = new Set((group?.participants ?? []).map((item) => String(item?.id ?? '')));
-    const validMembers = jids.filter((jid) => members.has(String(jid)));
+    const validMembers = jids.filter((jid) => findGroupParticipant(participants, jid));
     if (!validMembers.length) throw new Error('Target tidak ditemukan sebagai anggota group.');
 
     try {
