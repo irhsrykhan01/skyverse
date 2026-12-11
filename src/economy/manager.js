@@ -1,6 +1,7 @@
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const DAILY_LIMIT = 10;
+const MAX_REDEEM_REWARD = 1_000_000;
 const HOURLY_REWARD = 25;
 const DAILY_REWARDS = [150, 175, 200, 225, 250, 300, 500];
 const SHOP = Object.freeze([{ amount: 5, price: 100 }, { amount: 10, price: 180 }, { amount: 25, price: 400 }, { amount: 50, price: 750 }]);
@@ -140,9 +141,12 @@ export class EconomyManager {
   createCode({ code, amount, maxUses, expiresAt = null, createdBy }) {
     const normalized = String(code || '').trim().toUpperCase();
     const reward = validInt(amount), uses = validInt(maxUses);
-    if (!/^[A-Z0-9_-]{4,32}$/.test(normalized) || reward < 1 || uses < 1 || uses > 10000) return { ok: false };
+    if (!/^[A-Z0-9_-]{4,32}$/.test(normalized) || reward < 1 || reward > MAX_REDEEM_REWARD || uses < 1 || uses > 10000) return { ok: false };
     try { this.database.exec('INSERT INTO economy_redeem_codes(code,amount,max_uses,expires_at,created_by,created_at) VALUES(?,?,?,?,?,?)', [normalized,reward,uses,expiresAt,createdBy,Date.now()]); return { ok: true, code: normalized }; }
-    catch { return { ok: false, duplicate: true }; }
+    catch (error) {
+      if (/UNIQUE constraint failed: economy_redeem_codes\.code/i.test(String(error?.message ?? error))) return { ok: false, duplicate: true };
+      throw error;
+    }
   }
   redeem(id, code, options = {}) {
     this.ensureUser(id, options);
