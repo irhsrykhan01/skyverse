@@ -65,8 +65,6 @@ export class EconomyManager {
   }
   refundLimit(id, receipt) {
     if (!receipt || typeof receipt !== 'object' || !receipt.ok || !this.limitReceipts.has(receipt)) return false;
-    this.limitReceipts.delete(receipt);
-
     const column = receipt.source === 'bonus' ? 'bonus_limit' : receipt.source === 'daily' ? 'daily_limit' : null;
     if (!column) return false;
 
@@ -79,6 +77,7 @@ export class EconomyManager {
       this.database.exec(`UPDATE economy_wallets SET ${column}=${column}+1,updated_at=? WHERE user_jid=?`, [Date.now(),id]);
       refunded = true;
     });
+    this.limitReceipts.delete(receipt);
     return refunded;
   }
   gameReward() {
