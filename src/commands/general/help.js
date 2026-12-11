@@ -36,7 +36,7 @@ export const command = {
       return;
     }
 
-    const visible = ctx.registry.all({ includeHidden: false });
+    const visible = ctx.registry.availableForChat(ctx.chatType);
     await ctx.reply([
       `*SKYVERSE HELP*`,
       '',
