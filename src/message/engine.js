@@ -219,11 +219,12 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     return cached.message;
   }
   async function safeReact(context, emoji) { try { await context.react(emoji); } catch (error) { logger.debug('Progress reaction failed', { emoji, error: error?.message ?? String(error) }); } }
-  async function handleAfkState(socket, message, chatId, senderJid) {
+  async function handleAfkState(socket, message, chatId, senderJid, senderPhoneJid = null) {
     if (!senderJid || !chatId) return;
-    const ownAfk = afk.get({ senderJid });
+    const ownContext = { senderJid, senderPhoneJid };
+    const ownAfk = afk.get(ownContext);
     if (ownAfk) {
-      afk.clear({ senderJid });
+      afk.clear(ownContext);
       const elapsed = Math.max(0, Math.floor((Date.now() - ownAfk.startedAt) / 60000));
       if (elapsed > 0) await socket.sendMessage(chatId, { text: `Selamat datang kembali! AFK selama sekitar ${elapsed} menit.` });
     }
@@ -231,12 +232,13 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (!mentioned.length) return;
     const notices = [];
     for (const jid of [...new Set(mentioned)]) {
-      const state = afk.get({ senderJid: jid });
+      const phoneAlias = String(jid).endsWith('@s.whatsapp.net') ? jid : lidToPn.get(jid) ?? null;
+      const state = afk.get({ senderJid: jid, senderPhoneJid: phoneAlias });
       if (!state) continue;
       const elapsed = Math.max(0, Math.floor((Date.now() - state.startedAt) / 60000));
       notices.push(`@${String(jid).split('@')[0]} sedang AFK — ${state.reason}${elapsed ? ` (${elapsed} menit)` : ''}`);
     }
-    if (notices.length) await socket.sendMessage(chatId, { text: notices.join('\n'), mentions: [...new Set(mentioned)] });
+    if (notices.length) await socket.sendMessage(chatId, { text: notices.join('\\n'), mentions: [...new Set(mentioned)] });
   }
 
   async function handleMessage(socket, message) {
@@ -263,7 +265,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     repositories.users.upsert({ jid: senderJid, phoneJid: senderPhoneJid, pushName: message.pushName ?? null, isBot: false });
     if (chatId.endsWith('@g.us')) { repositories.groups.upsert({ jid: chatId }); economy.touchGroupMember(chatId, senderJid); }
     if (isGroupChat) {
-      try { await handleAfkState(socket, message, chatId, senderJid); } catch (error) { logger.debug('AFK handler failed', { error: error?.message ?? String(error) }); }
+      try { await handleAfkState(socket, message, chatId, senderJid, senderPhoneJid); } catch (error) { logger.debug('AFK handler failed', { error: error?.message ?? String(error) }); }
     }
     if (config.autoRead) try { await socket.readMessages([message.key]); } catch (error) { logger.debug('Read receipt failed', { error: error?.message ?? String(error) }); }
 
