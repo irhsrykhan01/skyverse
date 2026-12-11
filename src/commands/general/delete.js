@@ -22,7 +22,7 @@ export const command = {
   category: 'general',
   aliases: ['del'],
   usage: 'delete (reply pesan)',
-  permission: 'user',
+  permission: 'admin',
   minArgs: 0,
   maxArgs: 0,
   cooldown: 1500,
