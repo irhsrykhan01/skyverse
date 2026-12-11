@@ -1,5 +1,5 @@
 import { createGroupWarningService } from '../../services/group-warnings.js';
-import { getGroupTarget } from '../../services/group-target.js';
+import { findGroupParticipant, getGroupTarget } from '../../services/group-target.js';
 
 export const command = {
   name: 'unwarn',
@@ -16,12 +16,13 @@ export const command = {
     const target = getGroupTarget(ctx.message, ctx.parsed.args);
     if (!target) throw new Error('Mention member yang ingin dikurangi warning-nya.');
     const metadata = await ctx.getGroupMetadata();
-    const participant = metadata.participants?.find((item) => [item.id, item.pn, item.lid].filter(Boolean).includes(target));
+    const participant = findGroupParticipant(metadata.participants, target);
     if (!participant) throw new Error('Target bukan anggota group.');
+    const canonicalTarget = participant.id ?? target;
     const service = createGroupWarningService(ctx.repositories);
-    const count = service.remove(ctx.chatId, target);
-    await ctx.reply(`✅ Warning dikurangi.\nTarget: @${target.split('@')[0]}\nJumlah tersisa: ${count}`, {
-      sendOptions: { mentions: [target] },
+    const count = service.remove(ctx.chatId, canonicalTarget);
+    await ctx.reply(`✅ Warning dikurangi.\nTarget: @${canonicalTarget.split('@')[0]}\nJumlah tersisa: ${count}`, {
+      sendOptions: { mentions: [canonicalTarget] },
     });
   },
 };
