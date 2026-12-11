@@ -5,16 +5,22 @@ import { toMp3, toImage, toVideo, toSticker, toAnimatedSticker, toSoundSticker, 
 import { prepareWAMessageMedia, generateWAMessageFromContent } from '@whiskeysockets/baileys';
 import { downloadResolvedMedia } from '../services/media/resolver.js';
 
-function getSenderJid(message, socket) {
-  return message.key?.participant || message.key?.participantAlt || message.key?.remoteJidAlt
-    || (message.key?.fromMe ? socket.user?.id : null) || message.key?.remoteJid || null;
+export function resolveSenderJid(message, socket) {
+  const key = message?.key ?? {};
+  // Keep the primary address as the account key; *_Alt fields are aliases.
+  return key.participant || key.participantAlt
+    || (key.fromMe ? socket?.user?.id : null)
+    || key.remoteJid || key.remoteJidAlt || null;
 }
 
 export function resolveSenderPhoneJid(message, senderJid, resolveLidPhoneJid) {
-  return message.key?.participantAlt
-    ?? message.key?.remoteJidAlt
-    ?? resolveLidPhoneJid?.(senderJid)
-    ?? null;
+  const key = message?.key ?? {};
+  const isPhoneJid = (value) => typeof value === 'string' && value.endsWith('@s.whatsapp.net');
+  const directPhoneJid = [key.participantAlt, key.remoteJidAlt, senderJid].find(isPhoneJid);
+  if (directPhoneJid) return directPhoneJid;
+
+  const mappedPhoneJid = resolveLidPhoneJid?.(senderJid);
+  return isPhoneJid(mappedPhoneJid) ? mappedPhoneJid : null;
 }
 
 function getChatType(jid) {
@@ -38,7 +44,7 @@ function getQuotedStanzaId(message) {
 
 export function createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, resolveNewsletterMessage, resolveLidPhoneJid }) {
   const chatId = message.key?.remoteJid ?? '';
-  const senderJid = getSenderJid(message, socket);
+  const senderJid = resolveSenderJid(message, socket);
   const directPhoneJid = resolveSenderPhoneJid(message, senderJid, resolveLidPhoneJid);
   const chatType = getChatType(chatId);
   const isGroup = isGroupJid(chatId);
