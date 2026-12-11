@@ -25,6 +25,7 @@ export const command = {
     await sendA2UICategoryMenu(ctx.socket, ctx.chatId, {
       config: ctx.config,
       registry: ctx.registry,
+      chatType: ctx.chatType,
       category,
       page: Number(rawPage),
     });
