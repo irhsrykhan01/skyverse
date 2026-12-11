@@ -26,3 +26,30 @@ export function getGroupTarget(message, args = []) {
   const number = String(token).replace(/\D/g, '');
   return number ? `${number}@s.whatsapp.net` : null;
 }
+
+function normalizeParticipantJid(value) {
+  const raw = String(value ?? '').trim();
+  const separator = raw.indexOf('@');
+  if (separator < 0) return raw;
+  const local = raw.slice(0, separator).split(':')[0];
+  return local + raw.slice(separator);
+}
+
+export function findGroupParticipant(participants, jid) {
+  if (!jid) return null;
+  const target = normalizeParticipantJid(jid);
+  return (Array.isArray(participants) ? participants : []).find((participant) =>
+    [participant?.id, participant?.pn, participant?.lid]
+      .filter(Boolean)
+      .some((value) => normalizeParticipantJid(value) === target),
+  ) ?? null;
+}
+
+export function participantMatchesAny(participant, jids = []) {
+  const aliases = new Set(
+    [participant?.id, participant?.pn, participant?.lid]
+      .filter(Boolean)
+      .map(normalizeParticipantJid),
+  );
+  return jids.filter(Boolean).some((jid) => aliases.has(normalizeParticipantJid(jid)));
+}
