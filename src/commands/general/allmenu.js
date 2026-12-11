@@ -6,7 +6,7 @@ const SUPPORT_URL = 'https://saweria.co/irhsrykhan';
 const SUPPORT_THUMBNAIL = new URL('../../../assets/link-preview/skylabs-banner.jpg.b64', import.meta.url);
 
 function buildAllMenu(ctx) {
-  const commands = ctx.registry.all({ includeHidden: false });
+  const commands = ctx.registry.availableForChat(ctx.chatType);
   const groups = new Map();
 
   for (const command of commands) {
