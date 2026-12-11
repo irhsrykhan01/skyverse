@@ -1,7 +1,7 @@
 import { sendA2UIMenu } from '../../platform/whatsapp/a2ui.js';
 
 function buildMenuBody(ctx) {
-  const commands = ctx.registry.all({ includeHidden: false });
+  const commands = ctx.registry.availableForChat(ctx.chatType);
   const userNumber = ctx.senderNumber
     ? '+' + String(ctx.senderNumber).replace(/^\+/, '')
     : '+' + (ctx.senderJid?.split('@')[0] ?? 'Tidak tersedia');
@@ -38,6 +38,7 @@ export const command = {
     await sendA2UIMenu(ctx.socket, ctx.chatId, {
       config: ctx.config,
       registry: ctx.registry,
+      chatType: ctx.chatType,
       body: buildMenuBody(ctx),
     });
   },
