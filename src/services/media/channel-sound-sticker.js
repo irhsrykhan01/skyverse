@@ -136,7 +136,7 @@ export async function toChannelSoundSticker(buffer) {
     let stickerError = null;
     for (const profile of profiles) {
       try {
-        const candidate = await encodeSticker(profile);
+        const candidate = await encodeSticker(profile.fps, profile.quality);
         if (candidate && candidate.length <= MAX_STICKER_BYTES) {
           sticker = candidate;
           selected = profile;
@@ -163,6 +163,7 @@ export async function toChannelSoundSticker(buffer) {
       trimmed: sourceDuration > seconds + 0.25,
       fps: selected.fps,
       quality: selected.quality,
+      resolution: selected.size,
       stickerBytes: sticker.length,
     };
   } finally {
