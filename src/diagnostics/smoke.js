@@ -59,7 +59,6 @@ const invalidAudioFixture = Buffer.alloc(32); invalidAudioFixture.write('HTML');
 assert(isLikelyProviderMediaBuffer(oggFixture, 'audio'), 'Ogg media signature was rejected.');
 assert(isLikelyProviderMediaBuffer(mp3Fixture, 'audio'), 'MP3 media signature was rejected.');
 assert(!isLikelyProviderMediaBuffer(invalidAudioFixture, 'audio'), 'Invalid audio payload was accepted.');
-assert(!economy.createCode({ code: 'OVERSIZE', amount: Number.MAX_SAFE_INTEGER, maxUses: 1, createdBy: p1 }).ok, 'Redeem code reward limit was not enforced.');
 assert(extractInviteCode('https://www.whatsapp.com/channel/AbCdEf123') === 'AbCdEf123', 'WhatsApp Channel www invite URL parsing failed.');
 const lidParticipant = { id: '12345@lid', pn: '628123456789@s.whatsapp.net' };
 assert(findGroupParticipant([lidParticipant], '628123456789@s.whatsapp.net') === lidParticipant, 'Group participant alias lookup failed.');
@@ -324,6 +323,7 @@ try {
   assert(economy.buyLimit(p1, 5).ok, 'Limit shop purchase failed.');
   assert(economy.transfer(p1, p2, 100).ok, 'Coin transfer failed.');
   assert(economy.createCode({ code: 'SMOKETEST', amount: 50, maxUses: 2, createdBy: 'owner' }).ok, 'Redeem code creation failed.');
+  assert(!economy.createCode({ code: 'OVERSIZE', amount: Number.MAX_SAFE_INTEGER, maxUses: 1, createdBy: p1 }).ok, 'Redeem code reward limit was not enforced.');
   assert(economy.redeem(p2, 'SMOKETEST').ok, 'Redeem code claim failed.');
   economy.touchGroupMember('smoke-group@g.us', p1);
   economy.touchGroupMember('smoke-group@g.us', p2);
