@@ -42,6 +42,26 @@ function getQuotedStanzaId(message) {
   return content?.contextInfo?.stanzaId ?? null;
 }
 
+function normalizeAccountJid(value) {
+  const raw = String(value ?? '').trim();
+  const separator = raw.indexOf('@');
+  if (separator < 0) return raw.split(':')[0];
+  return `${raw.slice(0, separator).split(':')[0]}@${raw.slice(separator + 1).toLowerCase()}`;
+}
+
+export function isGroupAdminParticipant(participants, senderJid, senderPhoneJid = null) {
+  const senderAccounts = new Set(
+    [senderJid, senderPhoneJid].filter(Boolean).map(normalizeAccountJid),
+  );
+  if (!senderAccounts.size) return false;
+  const participant = (Array.isArray(participants) ? participants : []).find((item) =>
+    [item?.id, item?.pn, item?.lid]
+      .filter(Boolean)
+      .some((jid) => senderAccounts.has(normalizeAccountJid(jid))),
+  );
+  return Boolean(participant?.admin);
+}
+
 export function createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, resolveNewsletterMessage, resolveLidPhoneJid }) {
   const chatId = message.key?.remoteJid ?? '';
   const senderJid = resolveSenderJid(message, socket);
@@ -77,26 +97,6 @@ export function createMessageContext({ socket, message, command, registry, ident
     groupMetadataPromise ??= socket.groupMetadata(chatId);
     return groupMetadataPromise;
   }
-
-function normalizeAccountJid(value) {
-  const raw = String(value ?? '').trim();
-  const separator = raw.indexOf('@');
-  if (separator < 0) return raw.split(':')[0];
-  return `${raw.slice(0, separator).split(':')[0]}@${raw.slice(separator + 1).toLowerCase()}`;
-}
-
-export function isGroupAdminParticipant(participants, senderJid, senderPhoneJid = null) {
-  const senderAccounts = new Set(
-    [senderJid, senderPhoneJid].filter(Boolean).map(normalizeAccountJid),
-  );
-  if (!senderAccounts.size) return false;
-  const participant = (Array.isArray(participants) ? participants : []).find((item) =>
-    [item?.id, item?.pn, item?.lid]
-      .filter(Boolean)
-      .some((jid) => senderAccounts.has(normalizeAccountJid(jid))),
-  );
-  return Boolean(participant?.admin);
-}
 
   async function isAdmin() {
     if (!isGroup || !senderJid) return false;
