@@ -23,8 +23,10 @@ export function getGroupTarget(message, args = []) {
   if (mentioned) return mentioned;
   const token = args.find((value) => /@|\d{7,}/.test(String(value)));
   if (!token) return null;
-  const number = String(token).replace(/\D/g, '');
-  return number ? `${number}@s.whatsapp.net` : null;
+  const raw = String(token).trim();
+  if (raw.includes('@')) return normalizeParticipantJid(raw);
+  const number = raw.replace(/\D/g, '');
+  return /^\d{7,15}$/.test(number) ? `${number}@s.whatsapp.net` : null;
 }
 
 function normalizeParticipantJid(value) {
