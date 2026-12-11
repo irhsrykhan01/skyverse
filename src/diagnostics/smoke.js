@@ -434,10 +434,13 @@ try {
   assert(!cappedHourly.ok && cappedHourly.reason === 'balance_limit', 'Hourly reward beyond MAX_SAFE_INTEGER was not rejected.');
   const cappedDaily = economy.claimDaily(cappedUser, Date.now());
   assert(!cappedDaily.ok && cappedDaily.reason === 'balance_limit', 'Daily reward beyond MAX_SAFE_INTEGER was not rejected.');
-  const senderBeforeRejectedTransfer = economy.getWallet(p1).coins;
-  const rejectedTransfer = economy.transfer(p1, cappedUser, 100);
+  const transferSender = 'smoke-transfer@s.whatsapp.net';
+  economy.getWallet(transferSender);
+  assert(economy.addCoins(transferSender, 1000, 'smoke:transfer').ok, 'Transfer sender fixture could not be funded.');
+  const senderBeforeRejectedTransfer = economy.getWallet(transferSender).coins;
+  const rejectedTransfer = economy.transfer(transferSender, cappedUser, 100);
   assert(!rejectedTransfer.ok && rejectedTransfer.reason === 'recipient_balance_limit', 'Transfer beyond recipient MAX_SAFE_INTEGER was not rejected.');
-  assert(economy.getWallet(p1).coins === senderBeforeRejectedTransfer, 'Rejected transfer debited the sender.');
+  assert(economy.getWallet(transferSender).coins === senderBeforeRejectedTransfer, 'Rejected transfer debited the sender.');
   assert(economy.createCode({ code: 'CAPREDEEM', amount: 50, maxUses: 1, createdBy: 'owner' }).ok, 'Capped redeem fixture could not be created.');
   const cappedRedeem = economy.redeem(cappedUser, 'CAPREDEEM');
   assert(!cappedRedeem.ok && cappedRedeem.reason === 'balance_limit', 'Redeem beyond MAX_SAFE_INTEGER was not rejected.');
