@@ -140,7 +140,12 @@ export function createRepositories(database) {
   }
 
   function transferEconomy({ userJid, type, amount, balanceAfter, reason = null, at = Date.now() }) {
-    const nextBalance = Math.max(0, Math.floor(Number(balanceAfter) || 0));
+    const nextBalance = Number(balanceAfter);
+    const value = Number(amount);
+    if (!Number.isSafeInteger(nextBalance) || nextBalance < 0
+      || !Number.isSafeInteger(value) || value < 0) {
+      throw new RangeError('Economy transaction exceeds the safe integer range.');
+    }
     database.transaction(() => {
       const result = database.get('SELECT jid FROM users WHERE jid = ?', [userJid]);
       if (!result) throw new Error(`Economy user not found: ${userJid}`);
@@ -148,7 +153,7 @@ export function createRepositories(database) {
       database.exec(
         `INSERT INTO economy_transactions (user_jid, type, amount, balance_after, reason, created_at)
          VALUES (?, ?, ?, ?, ?, ?)`,
-        [userJid, type, Math.floor(Number(amount) || 0), nextBalance, reason, at],
+        [userJid, type, value, nextBalance, reason, at],
       );
     });
     return getUser(userJid);
@@ -178,14 +183,14 @@ export function createRepositories(database) {
   }
 
   function debitEconomy({ userJid, amount, reason = 'debit', at = Date.now() }) {
-    const value = Math.max(0, Math.floor(Number(amount) || 0));
+    const value = Math.floor(Number(amount));
     let balance = 0;
     let ok = false;
     database.transaction(() => {
       const user = getUser(userJid);
       if (!user) throw new Error(`Economy user not found: ${userJid}`);
       balance = Math.max(0, Number(user.coins) || 0);
-      if (balance < value) return;
+      if (!Number.isSafeInteger(value) || value < 1 || !Number.isSafeInteger(balance) || balance < value) return;
       balance -= value;
       database.exec('UPDATE users SET coins = ?, updated_at = ? WHERE jid = ?', [balance, at, userJid]);
       database.exec(
@@ -195,7 +200,7 @@ export function createRepositories(database) {
       );
       ok = true;
     });
-    return { ok, balance, spent: ok ? value : 0, required: value };
+    return { ok, balance, spent: ok ? value : 0, required: Number.isSafeInteger(value) ? value : 0 };
   }
 
   function claimEconomy({ userJid, amount, now, cooldownMs, reason = 'claim' }) {
@@ -210,7 +215,13 @@ export function createRepositories(database) {
         result = { ok: false, remaining, balance: Math.max(0, Number(user.coins) || 0) };
         return;
       }
-      const balance = Math.max(0, Number(user.coins) || 0) + value;
+      const currentBalance = Math.max(0, Number(user.coins) || 0);
+      const balance = currentBalance + value;
+      if (!Number.isSafeInteger(value) || value < 1 || !Number.isSafeInteger(currentBalance)
+        || !Number.isSafeInteger(balance) || balance > Number.MAX_SAFE_INTEGER) {
+        result = { ok: false, reason: 'balance_limit', balance: currentBalance };
+        return;
+      }
       database.exec('UPDATE users SET coins = ?, last_claim_at = ?, updated_at = ? WHERE jid = ?', [balance, now, now, userJid]);
       database.exec(
         `INSERT INTO economy_transactions (user_jid, type, amount, balance_after, reason, created_at)
