@@ -9,10 +9,10 @@ function isNewsletterJid(value) {
   return typeof value === 'string' && value.endsWith('@newsletter');
 }
 
-function extractInviteCode(value) {
+export function extractInviteCode(value) {
   if (!value) return null;
   const text = String(value).trim();
-  const match = text.match(/https?:\/\/whatsapp\.com\/channel\/([^/?#]+)/i);
+  const match = text.match(/https?:\/\/(?:www\.)?whatsapp\.com\/channel\/([^/?#]+)/i);
   return match?.[1] ?? null;
 }
 
