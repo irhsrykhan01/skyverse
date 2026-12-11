@@ -1,8 +1,7 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { runProcess, soundStickerProfiles } from './ffmpeg.js';
+import { runProcess, encodeSoundStickerWebp } from './ffmpeg.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { encodeSoundStickerWebp } from './ffmpeg.js';
 import { injectStickerExif } from './sticker-exif.js';
 
 const MAX_STICKER_BYTES = 500 * 1024;
@@ -10,29 +9,6 @@ const MAX_AUDIO_BYTES = 950 * 1024;
 
 async function run(command, args) {
   return (await runProcess(command, args)).stdout;
-}
-
-function isWebp(buffer) {
-  return Buffer.isBuffer(buffer)
-    && buffer.length >= 20
-    && buffer.subarray(0, 4).toString('ascii') === 'RIFF'
-    && buffer.subarray(8, 12).toString('ascii') === 'WEBP'
-    && buffer.readUInt32LE(4) + 8 === buffer.length;
-}
-
-function isAnimatedWebp(buffer) {
-  if (!isWebp(buffer)) return false;
-  let offset = 12;
-  while (offset + 8 <= buffer.length) {
-    const type = buffer.subarray(offset, offset + 4).toString('ascii');
-    const size = buffer.readUInt32LE(offset + 4);
-    const end = offset + 8 + size;
-    if (end > buffer.length) return false;
-    if (type === 'ANIM' || type === 'ANMF') return true;
-    if (type === 'VP8X' && size > 0 && (buffer[offset + 8] & 0x02)) return true;
-    offset = end + (size & 1);
-  }
-  return false;
 }
 
 export async function toChannelSoundSticker(buffer) {
