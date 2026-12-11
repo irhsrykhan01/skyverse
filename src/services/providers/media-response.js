@@ -1,3 +1,5 @@
+import { fetchPublicMedia } from './downloader-response.js';
+
 function isHttpUrl(value) {
   return typeof value === 'string' && /^https?:\/\//i.test(value);
 }
@@ -123,11 +125,7 @@ export async function downloadMediaSource(source, { maxBytes = 12 * 1024 * 1024,
     return buffer;
   }
 
-  const response = await fetch(source.value, {
-    headers: { accept: 'image/*, video/*, audio/*, */*' },
-    signal: AbortSignal.timeout(30_000),
-    redirect: 'follow',
-  });
+  const response = await fetchPublicMedia(source.value);
   if (!response.ok) throw new Error(`Gagal mengambil media provider (${response.status}).`);
 
   const contentType = response.headers.get('content-type') ?? '';

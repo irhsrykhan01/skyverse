@@ -240,6 +240,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     // Keep normal bot activity group-only, but allow the explicit private Channel workflow.
     if (!isGroupChat && !isPrivateChat) return;
     prune();
+    if (isChannelChat) rememberNewsletterMessage(message);
     if (isGroupChat) rememberGroupMessage(message);
     const messageId = message.key?.id;
     const senderJid = message.key?.participant || message.key?.participantAlt || (message.key?.fromMe ? socket.user?.id : null) || chatId;

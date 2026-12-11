@@ -56,7 +56,7 @@ async function validatePublicMediaUrl(value) {
   return parsed;
 }
 
-async function fetchPublicMedia(value) {
+export async function fetchPublicMedia(value) {
   let currentUrl = value;
   for (let redirect = 0; redirect <= 3; redirect += 1) {
     const parsed = await validatePublicMediaUrl(currentUrl);
@@ -184,7 +184,9 @@ function isLikelyMediaBuffer(buffer, kind) {
     return buffer.subarray(0, 4).toString('ascii') === 'OggS'
       || buffer.subarray(0, 3).toString('ascii') === 'ID3'
       || (buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0)
-      || buffer.subarray(0, 4).toString('ascii') === 'RIFF';
+      || (buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WAVE')
+      || buffer.subarray(0, 4).toString('ascii') === 'fLaC'
+      || buffer.subarray(4, 8).toString('ascii') === 'ftyp';
   }
 
   return buffer.subarray(4, 8).toString('ascii') === 'ftyp'
@@ -233,10 +235,20 @@ export async function replyWithDownloaderMedia(ctx, response, { kind = 'video', 
       const url = findDownloaderUrl(item, { kind: 'auto' });
       if (!url) continue;
       const mime = String(item?.mimeType ?? item?.mimetype ?? item?.type ?? '').toLowerCase();
-      const image = mime.includes('image') || /\\.(?:jpe?g|png|webp)(?:$|\\?)/i.test(url);
-      const mediaKind = image ? 'image' : 'video';
-      const media = await downloadUrl(url, { kind: mediaKind, maxBytes: image ? 15 * 1024 * 1024 : 30 * 1024 * 1024 });
-      await ctx.media.send(media, mediaKind, { caption });
+      const image = mime.includes('image') || /\\.(?:jpe?g|png|webp|gif)(?:$|\\?)/i.test(url);
+      const audio = mime.includes('audio') || /\\.(?:mp3|m4a|aac|ogg|opus|wav|flac)(?:$|\\?)/i.test(url);
+      const mediaKind = image ? 'image' : audio ? 'audio' : 'video';
+      if (kind === 'video' && mediaKind === 'audio') continue;
+      if (kind === 'audio' && mediaKind !== 'audio') continue;
+      if (kind === 'image' && mediaKind !== 'image') continue;
+      const maxBytes = mediaKind === 'image' ? 15 * 1024 * 1024 : mediaKind === 'audio' ? 50 * 1024 * 1024 : 30 * 1024 * 1024;
+      const media = await downloadUrl(url, { kind: mediaKind, maxBytes });
+      const sendOptions = mediaKind === 'audio'
+        ? { mimetype: item?.mimeType ?? item?.mimetype ?? 'audio/mpeg', ptt: false, caption }
+        : mediaKind === 'image'
+          ? { mimetype: item?.mimeType ?? item?.mimetype ?? 'image/jpeg', caption }
+          : { mimetype: item?.mimeType ?? item?.mimetype ?? 'video/mp4', caption };
+      await ctx.media.send(media, mediaKind, sendOptions);
     }
     return;
   }

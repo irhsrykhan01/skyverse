@@ -1,4 +1,6 @@
 import { createCommandRegistry } from '../commands/registry.js';
+import { resolveSafeAuthPath } from '../platform/whatsapp/auth.js';
+import { fetchPublicMedia } from '../services/providers/downloader-response.js';
 import { isSupportedIncomingChat } from '../message/engine.js';
 import { loadConfig } from '../config/env.js';
 import { createProviderManager } from '../services/providers/manager.js';
@@ -20,7 +22,7 @@ import { createRepositories } from '../database/repositories.js';
 import { migrateEconomySchema } from '../economy/schema.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { getReconnectDelay } from '../platform/whatsapp/retry.js';
 import { createProviderHttpClient } from '../services/providers/http.js';
 
@@ -31,6 +33,17 @@ assert(isSupportedIncomingChat('123456789@hosted.lid'), 'Hosted LID private mess
 assert(isSupportedIncomingChat('123456789@newsletter'), 'WhatsApp Channel message routing must be enabled.');
 assert(!isSupportedIncomingChat('status@broadcast'), 'Status/broadcast messages must remain excluded.');
 assert(!isSupportedIncomingChat('123456789@broadcast'), 'Broadcast messages must remain excluded.');
+const safeAuth = resolveSafeAuthPath('./sessions/whatsapp', process.cwd());
+assert(safeAuth === resolve(process.cwd(), './sessions/whatsapp'), 'Safe auth path resolver changed a valid session directory.');
+for (const unsafePath of ['.', '..', '../outside', resolve(process.cwd(), '..', 'outside')]) {
+  let rejected = false;
+  try { resolveSafeAuthPath(unsafePath, process.cwd()); } catch { rejected = true; }
+  assert(rejected, `Unsafe AUTH_PATH was accepted: ${unsafePath}`);
+}
+let privateMediaRejected = false;
+try { await fetchPublicMedia('http://127.0.0.1/'); }
+catch (error) { privateMediaRejected = /privat|publik|lokal/i.test(error?.message ?? ''); }
+assert(privateMediaRejected, 'Provider media fetch accepted a loopback URL.');
 assertReconnectPolicy();
 assertBoundedCachePolicy();
 await assertProviderHttpClient();

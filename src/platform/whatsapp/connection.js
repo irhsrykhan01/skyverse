@@ -1,5 +1,4 @@
 import { rm } from 'node:fs/promises';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
 import makeWASocket, {
   Browsers,
   DisconnectReason,
@@ -9,7 +8,7 @@ import makeWASocket, {
 } from '@whiskeysockets/baileys';
 import { Boom } from '@hapi/boom';
 import qrcode from 'qrcode-terminal';
-import { loadAuthState } from './auth.js';
+import { loadAuthState, resolveSafeAuthPath } from './auth.js';
 import { createWhatsAppLogger } from './logger.js';
 import { getReconnectDelay } from './retry.js';
 
@@ -129,11 +128,7 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
     if (shouldResetSession) {
       logger.warn('Sesi WhatsApp tidak valid/logout. Menghapus sesi lama agar QR baru dapat dibuat...');
       try {
-        const authPath = resolve(config.authPath);
-        const authPathFromCwd = relative(resolve(process.cwd()), authPath);
-        if (!authPathFromCwd || authPathFromCwd === '..' || authPathFromCwd.startsWith(`..${sep}`) || isAbsolute(authPathFromCwd)) {
-          throw new Error('AUTH_PATH harus berada di dalam direktori kerja bot; penghapusan sesi dibatalkan demi keamanan.');
-        }
+        const authPath = resolveSafeAuthPath(config.authPath);
         await rm(authPath, { recursive: true, force: true });
         if (stopping) return;
         forceQrNextConnection = true;

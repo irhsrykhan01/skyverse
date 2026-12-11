@@ -1,26 +1,13 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { spawn } from 'node:child_process';
+import { runProcess } from './ffmpeg.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const MAX_STICKER_BYTES = 500 * 1024;
 const MAX_AUDIO_BYTES = 950 * 1024;
 
-function run(command, args) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    const stdout = [];
-    const stderr = [];
-    child.stdout.on('data', (chunk) => stdout.push(chunk));
-    child.stderr.on('data', (chunk) => stderr.push(chunk));
-    child.once('error', (error) => reject(new Error(`${command} tidak tersedia: ${error.message}`)));
-    child.once('close', (code) => {
-      const out = Buffer.concat(stdout).toString();
-      const err = Buffer.concat(stderr).toString().trim();
-      if (code === 0) return resolve(out);
-      reject(new Error(`${command} gagal (${code}): ${err || out || 'unknown error'}`));
-    });
-  });
+async function run(command, args) {
+  return (await runProcess(command, args)).stdout;
 }
 
 function isWebp(buffer) {

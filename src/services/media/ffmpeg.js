@@ -40,7 +40,7 @@ function appendBounded(current, chunk) {
   return next.length > MAX_PROCESS_LOG_BYTES ? next.slice(-MAX_PROCESS_LOG_BYTES) : next;
 }
 
-async function runProcess(command, args, { timeoutMs = PROCESS_TIMEOUT_MS } = {}) {
+export async function runProcess(command, args, { timeoutMs = PROCESS_TIMEOUT_MS } = {}) {
   await acquireProcessSlot();
   return new Promise((resolve, reject) => {
     let child;
