@@ -242,7 +242,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     prune();
     if (isGroupChat) rememberGroupMessage(message);
     const messageId = message.key?.id;
-    const senderJid = message.key?.participant || message.key?.participantAlt || chatId;
+    const senderJid = message.key?.participant || message.key?.participantAlt || (message.key?.fromMe ? socket.user?.id : null) || chatId;
     if (!chatId || !messageId || STATUS_JIDS.has(chatId) || (message.key?.fromMe && !isChannelChat)) return;
     const dedupKey = `${chatId}:${messageId}`;
     const seenAt = seen.get(dedupKey);
