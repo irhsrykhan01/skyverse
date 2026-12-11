@@ -1,7 +1,7 @@
 import { createCommandRegistry } from '../commands/registry.js';
 import { resolveSafeAuthPath } from '../platform/whatsapp/auth.js';
 import { relayChannelSoundSticker } from '../platform/whatsapp/channel-sound-sticker.js';
-import { isLikelyProviderMediaBuffer } from '../services/providers/media-response.js';
+import { isLikelyProviderMediaBuffer, downloadMediaSource, replyWithProviderMedia } from '../services/providers/media-response.js';
 import { extractInviteCode } from '../services/newsletter.js';
 import { findGroupParticipant, participantMatchesAny } from '../services/group-target.js';
 import { classifyDownloaderMedia, fetchPublicMedia } from '../services/providers/downloader-response.js';
@@ -65,6 +65,16 @@ const invalidAudioFixture = Buffer.alloc(32); invalidAudioFixture.write('HTML');
 assert(isLikelyProviderMediaBuffer(oggFixture, 'audio'), 'Ogg media signature was rejected.');
 assert(isLikelyProviderMediaBuffer(mp3Fixture, 'audio'), 'MP3 media signature was rejected.');
 assert(!isLikelyProviderMediaBuffer(invalidAudioFixture, 'audio'), 'Invalid audio payload was accepted.');
+const bufferAudio = await downloadMediaSource({ kind: 'buffer', value: oggFixture }, { expectedType: 'audio' });
+assert(bufferAudio.equals(oggFixture), 'Provider Buffer media path failed to validate and return audio.');
+let providerAudioPayload = null;
+await replyWithProviderMedia({
+  chatId: 'smoke@s.whatsapp.net',
+  message: { key: { id: 'PROVIDER-AUDIO-SMOKE' } },
+  socket: { sendMessage: async (_jid, payload) => { providerAudioPayload = payload; } },
+}, { result: oggFixture }, 'audio', null, { mimetype: 'audio/ogg' });
+assert(providerAudioPayload?.audio?.equals(oggFixture) && providerAudioPayload?.mimetype === 'audio/ogg', 'Provider audio media was not sent as an audio payload.');
+
 assert(extractInviteCode('https://www.whatsapp.com/channel/AbCdEf123') === 'AbCdEf123', 'WhatsApp Channel www invite URL parsing failed.');
 const lidParticipant = { id: '12345@lid', pn: '628123456789@s.whatsapp.net' };
 assert(findGroupParticipant([lidParticipant], '628123456789@s.whatsapp.net') === lidParticipant, 'Group participant alias lookup failed.');
