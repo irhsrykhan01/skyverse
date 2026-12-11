@@ -1,4 +1,5 @@
-import { normalizeMessageContent, prepareWAMessageMedia, generateWAMessageFromContent, downloadContentFromMessage } from '@whiskeysockets/baileys';
+import { normalizeMessageContent, prepareWAMessageMedia, downloadContentFromMessage } from '@whiskeysockets/baileys';
+import { relayChannelSoundSticker } from '../platform/whatsapp/channel-sound-sticker.js';
 import { extractMotionPhoto } from './media/motion-photo.js';
 import { downloadResolvedMedia, resolveMediaTarget } from './media/resolver.js';
 
@@ -139,12 +140,7 @@ async function uploadQuotedSoundSticker(context, channelJid, stickerData) {
   };
   if (stickerData.stickerEmoji) stickerMessage.stickerEmoji = stickerData.stickerEmoji;
 
-  const generated = generateWAMessageFromContent(
-    channelJid,
-    { stickerMessage },
-    { userJid: context.socket.user?.id },
-  );
-  await context.socket.relayMessage(channelJid, generated.message, { messageId: generated.key.id });
+  await relayChannelSoundSticker(context.socket, channelJid, stickerMessage);
   return true;
 }
 
