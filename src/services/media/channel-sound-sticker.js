@@ -84,7 +84,7 @@ export async function toChannelSoundSticker(buffer) {
         '-vf', `scale=${size}:${size}:force_original_aspect_ratio=increase:flags=bicubic,crop=${size}:${size},fps=${fps},setsar=1,format=yuva420p`,
         '-c:v', 'libwebp',
         '-lossless', '0',
-        '-compression_level', '3',
+        '-compression_level', '6',
         '-q:v', String(quality),
         '-loop', '0',
         '-preset', 'picture',
