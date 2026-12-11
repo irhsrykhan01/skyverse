@@ -8,7 +8,7 @@ export const command = {
   usage: 'tictactoe @pemain',
   permission: 'user',
   minArgs: 0,
-  maxArgs: 0,
+  maxArgs: 1,
   cooldown: 5000,
   cost: 0,
   async execute(ctx) {
