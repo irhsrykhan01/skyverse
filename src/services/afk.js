@@ -1,8 +1,21 @@
+import { normalizePhoneNumber } from '../security/identity.js';
+
 const KEY = 'user.afk';
 
 export function createAfkService(repositories) {
-  function get(context) {
-    const raw = repositories.settings.get('user', context.senderJid, KEY, null);
+  function getAccountJids(context) {
+    const ids = new Set([context?.senderJid].filter(Boolean));
+    const current = context?.senderJid ? repositories.users.get(context.senderJid) : null;
+    const phoneSource = context?.senderPhoneJid ?? current?.number
+      ?? (String(context?.senderJid ?? '').endsWith('@s.whatsapp.net') ? context.senderJid : null);
+    const phoneNumber = normalizePhoneNumber(phoneSource);
+    const alias = phoneNumber ? repositories.users.findByNumber?.(phoneNumber) : null;
+    if (alias?.jid) ids.add(alias.jid);
+    return [...ids];
+  }
+
+  function readJid(jid) {
+    const raw = repositories.settings.get('user', jid, KEY, null);
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw);
@@ -10,6 +23,14 @@ export function createAfkService(repositories) {
     } catch {
       return null;
     }
+  }
+
+  function get(context) {
+    for (const jid of getAccountJids(context)) {
+      const state = readJid(jid);
+      if (state) return state;
+    }
+    return null;
   }
 
   function set(context, reason = '') {
@@ -23,7 +44,9 @@ export function createAfkService(repositories) {
   }
 
   function clear(context) {
-    repositories.settings.set('user', context.senderJid, KEY, JSON.stringify({ enabled: false }));
+    for (const jid of getAccountJids(context)) {
+      repositories.settings.set('user', jid, KEY, JSON.stringify({ enabled: false }));
+    }
   }
 
   return Object.freeze({ get, set, clear });
