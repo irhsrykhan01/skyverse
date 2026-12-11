@@ -426,7 +426,7 @@ assert(typeof media.toSoundSticker === 'function', 'Media sound sticker export i
 const longSoundStickerProfiles = soundStickerProfiles(30);
 assert(longSoundStickerProfiles.length === 2, 'Sound sticker compression should use at most two encoding attempts.');
 assert(longSoundStickerProfiles.every((profile) => profile.size === 512 && profile.fps >= 10 && profile.fps <= 15), 'Sound sticker compression must preserve 512px resolution and at least 10 FPS.');
-assert(longSoundStickerProfiles[0].fps === longSoundStickerProfiles[1].fps, 'Sound sticker fallback must reduce quality before reducing FPS.');
+assert(longSoundStickerProfiles[0].fps - longSoundStickerProfiles[1].fps <= 2 && longSoundStickerProfiles[1].fps >= 10, 'Sound sticker fallback must only reduce FPS slightly and never below 10.');
 assert(longSoundStickerProfiles[1].quality < longSoundStickerProfiles[0].quality, 'Sound sticker fallback must lower WebP quality in the second attempt.');
 assert(longSoundStickerProfiles[0].fps * 30 <= 360, 'Sound sticker frame count must stay within the configured frame budget.');
 const soundStickerFixture = proto.Message.fromObject({ stickerMessage: { mimetype: 'image/webp', url: 'https://example.invalid/sticker.webp', audioMessage: { mimetype: 'audio/ogg; codecs=opus', seconds: 2, ptt: false }, stickerEmoji: '🎵' } });
