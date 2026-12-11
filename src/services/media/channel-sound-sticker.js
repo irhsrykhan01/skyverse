@@ -64,8 +64,10 @@ export async function toChannelSoundSticker(buffer) {
     if (!hasVideo && !hasAudio) throw new Error('Media tidak memiliki video atau audio.');
 
     const seconds = Math.min(sourceDuration, 30);
-    const initialFps = seconds > 15 ? 8 : seconds > 8 ? 12 : 15;
-    const initialQuality = seconds > 15 ? 45 : 65;
+    const maxFps = Math.min(15, Math.floor(360 / seconds));
+    const fpsSteps = [...new Set([maxFps, Math.max(10, maxFps - 2)])];
+    const qualitySteps = [65, 55, 45, 35, 25, 15];
+    const profiles = fpsSteps.flatMap((fps) => qualitySteps.map((quality) => ({ fps, quality })));
 
     async function encodeSticker(fps, quality) {
       const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y'];
@@ -99,16 +101,21 @@ export async function toChannelSoundSticker(buffer) {
       return output;
     }
 
-    let sticker = await encodeSticker(initialFps, initialQuality);
-    let selected = { fps: initialFps, quality: initialQuality };
+    let sticker = null;
+    let selected = null;
 
-    // Exactly one fallback encode: no multi-profile retry loop.
-    if (sticker.length > MAX_STICKER_BYTES) {
-      sticker = await encodeSticker(6, 30);
-      selected = { fps: 6, quality: 30 };
+    // Quality-first compression: keep 512px resolution and at least 10 FPS.
+    // Only lower the WebP quality before trying the slightly lower FPS profile.
+    for (const profile of profiles) {
+      const candidate = await encodeSticker(profile.fps, profile.quality);
+      if (candidate.length <= MAX_STICKER_BYTES) {
+        sticker = candidate;
+        selected = profile;
+        break;
+      }
     }
-    if (sticker.length > MAX_STICKER_BYTES) {
-      throw new Error('Video masih melebihi batas 500 KB setelah satu kali kompresi tambahan. Coba video yang lebih singkat atau gerakannya lebih sederhana.');
+    if (!sticker) {
+      throw new Error('Video terlalu kompleks untuk batas sticker 500 KB tanpa menurunkan resolusi di bawah 512px atau FPS di bawah 10. Coba video lebih singkat atau gerakannya lebih sederhana.');
     }
 
     await run('ffmpeg', [
