@@ -157,9 +157,11 @@ await assertDatabaseSnapshotFlush();
 
 async function assertProviderHttpClient() {
   let calls = 0;
+  let redirectMode = null;
   const retryClient = createProviderHttpClient({
-    fetchImpl: async () => {
+    fetchImpl: async (_url, options = {}) => {
       calls += 1;
+      redirectMode = options.redirect;
       if (calls === 1) return new Response('temporary failure', { status: 503 });
       return new Response(JSON.stringify({ success: true, value: 7 }), {
         status: 200,
@@ -173,6 +175,7 @@ async function assertProviderHttpClient() {
     validate: (value) => value?.success === true,
   });
   assert(calls === 2 && retried.value === 7, 'Provider client did not retry a transient HTTP failure.');
+  assert(redirectMode === 'error', 'Provider HTTP client must reject untrusted external redirects by default.');
 
   let circuitNow = 1_000;
   let circuitHealthy = false;
@@ -216,6 +219,45 @@ async function assertProviderHttpClient() {
     oversizedRejected = error?.code === 'RESPONSE_TOO_LARGE';
   }
   assert(oversizedRejected, 'Provider client accepted a response above its configured size limit.');
+
+  const { createQrProvider } = await import('../services/providers/qrkit.js');
+  const qrProvider = createQrProvider({
+    baseUrl: 'https://qr.example/api',
+    fetchImpl: async () => new Response(Buffer.from([0x89, 0x50, 0x4e, 0x47]), {
+      status: 200,
+      headers: { 'content-type': 'image/png' },
+    }),
+  });
+  const qrImage = await qrProvider.generate('https://example.com');
+  assert(Buffer.isBuffer(qrImage) && qrImage.length === 4, 'QR provider did not return bounded image bytes.');
+
+  let oversizedQrCalls = 0;
+  const oversizedQrProvider = createQrProvider({
+    baseUrl: 'https://qr.example/api',
+    fetchImpl: async () => {
+      oversizedQrCalls += 1;
+      return new Response('x', {
+        status: 200,
+        headers: { 'content-type': 'image/png', 'content-length': String(3 * 1024 * 1024 + 1) },
+      });
+    },
+  });
+  let oversizedQrRejected = false;
+  try { await oversizedQrProvider.generate('too large'); }
+  catch (error) { oversizedQrRejected = error?.code === 'RESPONSE_TOO_LARGE'; }
+  assert(oversizedQrRejected && oversizedQrCalls === 1, 'QR provider accepted an oversized response or retried a non-retryable size error.');
+
+  const invalidQrProvider = createQrProvider({
+    baseUrl: 'https://qr.example/api',
+    fetchImpl: async () => new Response('not image', {
+      status: 200,
+      headers: { 'content-type': 'text/plain' },
+    }),
+  });
+  let invalidQrRejected = false;
+  try { await invalidQrProvider.generate('invalid type'); }
+  catch (error) { invalidQrRejected = error?.code === 'INVALID_CONTENT_TYPE'; }
+  assert(invalidQrRejected, 'QR provider accepted a non-image response content type.');
 
   const { createPublicDownloaderProvider } = await import('../services/providers/public-downloader.js');
   const jsonResponse = (data) => new Response(JSON.stringify(data), {
