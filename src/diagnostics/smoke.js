@@ -372,6 +372,15 @@ assert(registry.resolve('kick')?.permission === 'admin', 'Kick command must requ
 assert(registry.resolve('reseteco')?.permission === 'admin', 'Economy reset command must require admin permission.');
 assert(registry.resolve('createcode')?.permission === 'admin', 'Redeem code creation must require admin permission.');
 const visibleNames = new Set(visibleCommands.map((command) => command.name));
+const privateCommands = registry.availableForChat('private');
+const groupCommands = registry.availableForChat('group');
+const channelCommands = registry.availableForChat('channel');
+assert(privateCommands.some((command) => command.name === 'menu'), 'Private menu must be available.');
+assert(privateCommands.some((command) => command.name === 'allmenu'), 'Private allmenu must be available.');
+assert(privateCommands.every((command) => command.category !== 'group'), 'Private menu must not advertise group-only commands.');
+assert(groupCommands.some((command) => command.category === 'group'), 'Group menu must include group commands.');
+assert(channelCommands.length === 1 && channelCommands[0].name === 'delete', 'Channel menu must only advertise the supported delete command.');
+assert(registry.resolve('h')?.name === 'help', 'Command aliases must resolve to their canonical command.');
 
 for (const required of ['menu', 'help', 'ping', 'info', 'owner', 'balance', 'claim', 'sticker', 'brat', 'bratvid', 'iqc', 'smeme', 'stickerwatermark', 'tomp3', 'tomp4', 'toimg', 'tovideo', 'tovn', 'texttoqr', 'hd', 'removebg', 'warn', 'unwarn', 'delete', 'instagram', 'youtube', 'ytmp3', 'pinterest', 'capcut', 'twitter', 'tictactoe', 'mathquiz']) assert(visibleNames.has(required), `Missing visible command: ${required}`);
 for (const removed of ['a2uitest', 'add', 'warnings', 'ytmp4', 'mediafire']) {
