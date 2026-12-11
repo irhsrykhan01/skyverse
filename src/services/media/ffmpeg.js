@@ -372,7 +372,7 @@ export function toSmeme(buffer, { top = '', bottom = '' } = {}) { const filters 
 export async function toStickerWatermark(buffer, { pack = 'SkyVerse', author = 'SkyVerse Bot' } = {}) { return withTempMedia(buffer, '.webp', (input, output) => ['-i', input, '-vf', `${scaleFilter()},format=rgba`, '-frames:v', '1', '-c:v', 'libwebp', '-lossless', '0', '-q:v', '75', '-preset', 'picture', '-metadata', `comment=${pack} | ${author}`, '-f', 'webp', output]); }
 export function toSticker(buffer) { return withTempMedia(buffer, '.webp', (input, output) => ['-i', input, '-frames:v', '1', '-vf', stickerSquareFilter(), '-c:v', 'libwebp', '-lossless', '0', '-q:v', '55', '-compression_level', '3', '-preset', 'picture', '-an', '-f', 'webp', output], MAX_STATIC_STICKER_BYTES).then((output) => throwOversize(output, MAX_STATIC_STICKER_BYTES, 'Sticker')); }
 export function toAnimatedSticker(buffer) { return withTempMedia(buffer, '.webp', (input, output) => ['-t', '6', '-i', input, '-vf', `fps=8,${stickerSquareFilter()}`, '-c:v', 'libwebp', '-lossless', '0', '-q:v', '55', '-compression_level', '6', '-loop', '0', '-an', '-f', 'webp', output], MAX_ANIMATED_STICKER_BYTES).then((output) => throwOversize(output, MAX_ANIMATED_STICKER_BYTES, 'Sticker animasi')); }
-const SOUND_STICKER_MAX_FRAMES = 360;
+const SOUND_STICKER_MAX_FRAMES = 450;
 const SOUND_STICKER_MAX_BYTES = 500 * 1024;
 
 // Keep full resolution and frame rate while reducing WebP quality first.
