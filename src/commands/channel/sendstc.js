@@ -1,5 +1,5 @@
 import { prepareWAMessageMedia } from '@whiskeysockets/baileys';
-import crypto from 'node:crypto';
+import { relayChannelSoundSticker } from '../../platform/whatsapp/channel-sound-sticker.js';
 
 export const command = {
   name: 'sendstc',
@@ -69,30 +69,7 @@ export const command = {
       stickerEmoji: '🎵',
     };
 
-    // Channel membutuhkan envelope audioStickerMessage, bukan stickerMessage biasa.
-    // Jangan sertakan quoted/context dari PM karena berasal dari chat berbeda.
-    const relayPayload = {
-      messageContextInfo: {
-        messageSecret: crypto.randomBytes(32),
-        limitSharingV2: {
-          sharingLimited: false,
-          trigger: 1,
-          limitSharingSettingTimestamp: Date.now(),
-          initiatedByMe: true,
-        },
-      },
-      audioStickerMessage: {
-        message: {
-          stickerMessage: stickerPayload,
-        },
-      },
-    };
-
-    await ctx.socket.relayMessage(channel.id, relayPayload, {
-      messageId: typeof ctx.socket.generateMessageTag === 'function'
-        ? ctx.socket.generateMessageTag()
-        : `skyverse-${Date.now()}`,
-    });
+    await relayChannelSoundSticker(ctx.socket, channel.id, stickerPayload);
 
     const durationNote = output.trimmed
       ? ` Durasi dibatasi menjadi ${output.seconds} detik.`
