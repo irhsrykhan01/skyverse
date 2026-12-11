@@ -433,12 +433,12 @@ assert(typeof media.toStickerWatermark === 'function', 'Media toStickerWatermark
 assert(typeof media.toAnimatedStickerFromFrames === 'function', 'Media frame animation export is missing.');
 assert(typeof media.toSoundSticker === 'function', 'Media sound sticker export is missing.');
 const longSoundStickerProfiles = soundStickerProfiles(30);
-assert(longSoundStickerProfiles.length === 5, 'Sound sticker compression should provide five adaptive encoding profiles.');
+assert(longSoundStickerProfiles.length === 9, 'Sound sticker compression should provide nine adaptive encoding profiles.');
 assert(longSoundStickerProfiles[0].size === 512 && longSoundStickerProfiles[0].fps >= 5, 'Sound sticker first profile must start at full resolution.');
-assert(longSoundStickerProfiles.some((profile) => profile.size <= 384), 'Sound sticker fallback must reduce resolution for complex video.');
-assert(longSoundStickerProfiles.some((profile) => profile.fps < 10), 'Sound sticker fallback must allow lower frame rates when required by the 500 KB budget.');
-assert(longSoundStickerProfiles.every((profile) => profile.fps >= 5 && profile.fps * 30 <= 360), 'Sound sticker frame count must stay within the configured frame budget.');
-assert(longSoundStickerProfiles.at(-1).quality < longSoundStickerProfiles[0].quality, 'Sound sticker final fallback must lower WebP quality.');
+assert(longSoundStickerProfiles.some((profile) => profile.size <= 192), 'Sound sticker fallback must include a very low resolution for complex video.');
+assert(longSoundStickerProfiles.some((profile) => profile.fps < 5), 'Sound sticker fallback must allow very low frame rates when required by the 500 KB budget.');
+assert(longSoundStickerProfiles.every((profile) => profile.fps >= 1 && profile.fps * 30 <= 360), 'Sound sticker frame count must stay within the configured frame budget.');
+assert(longSoundStickerProfiles.at(-1).size === 96 && longSoundStickerProfiles.at(-1).fps === 2 && longSoundStickerProfiles.at(-1).quality < longSoundStickerProfiles[0].quality, 'Sound sticker final fallback must reduce resolution, frame rate, and WebP quality.');
 const soundStickerFixture = proto.Message.fromObject({ stickerMessage: { mimetype: 'image/webp', url: 'https://example.invalid/sticker.webp', audioMessage: { mimetype: 'audio/ogg; codecs=opus', seconds: 2, ptt: false }, stickerEmoji: '🎵' } });
 const soundStickerRoundTrip = proto.Message.decode(proto.Message.encode(soundStickerFixture).finish());
 assert(soundStickerRoundTrip.stickerMessage?.audioMessage?.mimetype === 'audio/ogg; codecs=opus', 'Sound sticker WAProto encode/decode regression.');
