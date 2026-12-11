@@ -60,7 +60,7 @@ for (const address of [
   '172.16.0.1', '192.0.2.1', '192.88.99.1', '192.168.1.1', '198.18.0.1',
   '198.51.100.1', '203.0.113.1', '224.0.0.1', '240.0.0.1',
   '::1', 'fc00::1', 'fe80::1', '::ffff:127.0.0.1', '64:ff9b::7f00:1',
-  '2001:db8::1', '2001:0::1', '2002:0808:0808::1',
+  '2001:db8::1', '2001::1', '2001:20::1', '2001:0::1', '2002:0808:0808::1', '3fff::1',
 ]) assert(isPrivateAddress(address), 'A non-public network address was not blocked: ' + address);
 assert(!isPrivateAddress('8.8.8.8'), 'A public IPv4 resolver was incorrectly blocked.');
 assert(!isPrivateAddress('2001:4860:4860::8888'), 'A public IPv6 resolver was incorrectly blocked.');
