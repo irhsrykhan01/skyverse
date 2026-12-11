@@ -35,7 +35,11 @@ export const command = {
     if (!result.ok) {
       await ctx.reply(result.reason === 'funds'
         ? 'Coin kamu tidak cukup. Saldo: ' + result.balance
-        : 'Transfer minimal 100 dan maksimal 5.000 Coin.');
+        : result.reason === 'recipient_balance_limit'
+          ? 'Saldo penerima sudah mencapai batas aman Coin. Transfer dibatalkan.'
+          : result.reason === 'balance_limit'
+            ? 'Saldo pengirim atau penerima tidak valid. Transfer dibatalkan.'
+            : 'Transfer minimal 100 dan maksimal 5.000 Coin.');
       return;
     }
 
