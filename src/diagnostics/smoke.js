@@ -1,6 +1,9 @@
 import { createCommandRegistry } from '../commands/registry.js';
 import { resolveSafeAuthPath } from '../platform/whatsapp/auth.js';
-import { fetchPublicMedia } from '../services/providers/downloader-response.js';
+import { isLikelyProviderMediaBuffer } from '../services/providers/media-response.js';
+import { extractInviteCode } from '../services/newsletter.js';
+import { findGroupParticipant, participantMatchesAny } from '../services/group-target.js';
+import { classifyDownloaderMedia, fetchPublicMedia } from '../services/providers/downloader-response.js';
 import { isSupportedIncomingChat } from '../message/engine.js';
 import { loadConfig } from '../config/env.js';
 import { createProviderManager } from '../services/providers/manager.js';
@@ -44,6 +47,21 @@ let privateMediaRejected = false;
 try { await fetchPublicMedia('http://127.0.0.1/'); }
 catch (error) { privateMediaRejected = /privat|publik|lokal/i.test(error?.message ?? ''); }
 assert(privateMediaRejected, 'Provider media fetch accepted a loopback URL.');
+assert(classifyDownloaderMedia({}, 'https://cdn.example/photo.jpg?x=1') === 'image', 'Downloader image extension detection failed.');
+assert(classifyDownloaderMedia({}, 'https://cdn.example/audio.mp3?token=1') === 'audio', 'Downloader audio extension detection failed.');
+assert(classifyDownloaderMedia({ mimeType: 'audio/ogg' }, 'https://cdn.example/media') === 'audio', 'Downloader audio MIME classification failed.');
+assert(classifyDownloaderMedia({}, 'https://cdn.example/video.mp4') === 'video', 'Downloader video extension classification failed.');
+const oggFixture = Buffer.alloc(32); oggFixture.write('OggS');
+const mp3Fixture = Buffer.alloc(32); mp3Fixture.write('ID3');
+const invalidAudioFixture = Buffer.alloc(32); invalidAudioFixture.write('HTML');
+assert(isLikelyProviderMediaBuffer(oggFixture, 'audio'), 'Ogg media signature was rejected.');
+assert(isLikelyProviderMediaBuffer(mp3Fixture, 'audio'), 'MP3 media signature was rejected.');
+assert(!isLikelyProviderMediaBuffer(invalidAudioFixture, 'audio'), 'Invalid audio payload was accepted.');
+assert(extractInviteCode('https://www.whatsapp.com/channel/AbCdEf123') === 'AbCdEf123', 'WhatsApp Channel www invite URL parsing failed.');
+const lidParticipant = { id: '12345@lid', pn: '628123456789@s.whatsapp.net' };
+assert(findGroupParticipant([lidParticipant], '628123456789@s.whatsapp.net') === lidParticipant, 'Group participant alias lookup failed.');
+assert(participantMatchesAny(lidParticipant, ['628123456789:4@s.whatsapp.net']), 'Group participant device-suffixed identity matching failed.');
+assert(!participantMatchesAny(lidParticipant, ['628987654321@s.whatsapp.net']), 'Unrelated group participant identity matched.');
 assertReconnectPolicy();
 assertBoundedCachePolicy();
 await assertProviderHttpClient();
