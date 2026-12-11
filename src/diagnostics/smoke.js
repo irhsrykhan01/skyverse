@@ -25,6 +25,7 @@ import { installWAPProtoSoundStickerPatch } from '../platform/whatsapp/sound-sti
 import { setBoundedCacheEntry } from '../utils/bounded-cache.js';
 import { createDatabase } from '../database/database.js';
 import { createRepositories } from '../database/repositories.js';
+import { createAfkService } from '../services/afk.js';
 import { migrateEconomySchema } from '../economy/schema.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -389,6 +390,16 @@ try {
   migrateEconomySchema(economyDatabase);
   const economyRepositories = createRepositories(economyDatabase);
   const economy = new EconomyManager({ repositories: economyRepositories, database: economyDatabase });
+  const afkLid = '12345@lid';
+  const afkPhone = '628123456789@s.whatsapp.net';
+  economyRepositories.users.upsert({ jid: afkLid, phoneJid: afkPhone, pushName: 'AFK Alias' });
+  const afkService = createAfkService(economyRepositories);
+  afkService.set({ senderJid: afkLid }, 'sedang belajar');
+  assert(afkService.get({ senderJid: afkPhone })?.reason === 'sedang belajar', 'AFK state was not resolved through a verified PN alias.');
+  afkService.clear({ senderJid: afkPhone });
+  assert(!afkService.get({ senderJid: afkLid }), 'AFK clear through a verified PN alias did not clear the canonical LID record.');
+  assert(!afkService.get({ senderJid: '628123456788@s.whatsapp.net' }), 'AFK alias lookup matched a different phone number.');
+
   const p1 = 'smoke1@s.whatsapp.net';
   const p2 = 'smoke2@s.whatsapp.net';
   assert(economy.getWallet(p1).coins === 100, 'Economy default wallet is not 100 coins.');
