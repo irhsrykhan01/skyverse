@@ -94,6 +94,15 @@ export function createRepositories(database) {
     );
   }
 
+  function userCommandUsage(userJid) {
+    if (!userJid) return 0;
+    const row = database.get(
+      'SELECT COALESCE(SUM(usage_count), 0) AS usage_count FROM user_command_stats WHERE user_jid = ?',
+      [userJid],
+    );
+    return Number(row?.usage_count) || 0;
+  }
+
   function getUser(jid) {
     return jid ? database.get(
       `SELECT jid, number, push_name, is_bot, created_at, updated_at,
@@ -218,7 +227,7 @@ export function createRepositories(database) {
   return Object.freeze({
     users: Object.freeze({ upsert: upsertUser, get: getUser, updateWallet }),
     groups: Object.freeze({ upsert: upsertGroup }),
-    commands: Object.freeze({ increment: incrementCommand, stats, userStats }),
+    commands: Object.freeze({ increment: incrementCommand, stats, userStats, userCommandUsage }),
     economy: Object.freeze({
       transactions: logEconomyTransaction,
       transfer: transferEconomy,
