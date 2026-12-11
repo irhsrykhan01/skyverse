@@ -19,13 +19,14 @@ export const command = {
     const participant = findGroupParticipant(metadata.participants, target);
     if (!participant) throw new Error('Target bukan anggota group.');
     if (participantMatchesAny(participant, [ctx.senderJid, ctx.senderPhoneJid])) throw new Error('Kamu tidak bisa memberi warning ke diri sendiri.');
-    const canonicalTarget = participant.id ?? target;
+    const warningAliases = [participant.id, participant.lid, participant.pn, target].filter(Boolean);
+    const mentionTarget = participant.id ?? participant.lid ?? participant.pn ?? target;
 
     const reason = ctx.parsed.args.filter((item) => !String(item).includes('@')).join(' ').trim() || 'Tidak ada alasan';
     const service = createGroupWarningService(ctx.repositories);
-    const count = service.add(ctx.chatId, canonicalTarget);
-    await ctx.reply(`⚠️ Warning diberikan.\nTarget: @${canonicalTarget.split('@')[0]}\nJumlah: ${count}\nAlasan: ${reason}`, {
-      sendOptions: { mentions: [canonicalTarget] },
+    const count = service.add(ctx.chatId, warningAliases);
+    await ctx.reply(`⚠️ Warning diberikan.\nTarget: @${mentionTarget.split('@')[0]}\nJumlah: ${count}\nAlasan: ${reason}`, {
+      sendOptions: { mentions: [mentionTarget] },
     });
   },
 };
