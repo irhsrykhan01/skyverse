@@ -1,4 +1,5 @@
 import { startTicTacToe, renderBoard, stopTicTacToe, updateTicTacToeMessage } from '../../games/tictactoe.js';
+import { findGroupParticipant, participantMatchesAny } from '../../services/group-target.js';
 
 export const command = {
   name: 'tictactoe',
@@ -17,12 +18,28 @@ export const command = {
       return;
     }
     const mentioned = ctx.message?.message?.extendedTextMessage?.contextInfo?.mentionedJid ?? [];
-    const player2 = mentioned.find((jid) => jid && jid !== ctx.senderJid);
-    if (!player2) {
+    const target = mentioned.find(Boolean);
+    if (!target) {
       await ctx.reply(`Tag satu pemain untuk memulai. Contoh: ${ctx.config.prefix}tictactoe @pemain`);
       return;
     }
-    const game = startTicTacToe(ctx.chatId, { player1: ctx.senderJid, player2 });
+
+    const metadata = await ctx.getGroupMetadata();
+    const participants = metadata?.participants ?? [];
+    const player1Participant = findGroupParticipant(participants, ctx.senderJid);
+    const player2Participant = findGroupParticipant(participants, target);
+    if (!player2Participant) {
+      await ctx.reply('Pemain kedua harus merupakan anggota grup ini.');
+      return;
+    }
+    if (participantMatchesAny(player2Participant, [ctx.senderJid, ctx.senderPhoneJid])) {
+      await ctx.reply('Pilih anggota grup lain, bukan akun kamu sendiri.');
+      return;
+    }
+
+    const player1 = player1Participant?.id ?? ctx.senderJid;
+    const player2 = player2Participant.id ?? target;
+    const game = startTicTacToe(ctx.chatId, { player1, player2 });
     if (!game) {
       await ctx.reply('Salah satu pemain atau grup masih memiliki game Tic-Tac-Toe aktif. Selesaikan dulu sebelum memulai game baru.');
       return;
@@ -33,15 +50,15 @@ export const command = {
         text: [
           '🎮 *TIC-TAC-TOE*',
           '',
-          `❌ @${ctx.senderJid.split('@')[0]}`,
+          `❌ @${player1.split('@')[0]}`,
           `⭕ @${player2.split('@')[0]}`,
           '',
           renderBoard(game.board),
           '',
-          `Giliran: @${ctx.senderJid.split('@')[0]}`,
+          `Giliran: @${player1.split('@')[0]}`,
           'Pilih kotak dengan membalas pesan ini memakai angka 1–9.',
         ].join('\n'),
-        mentions: [ctx.senderJid, player2],
+        mentions: [player1, player2],
       }, { quoted: ctx.message });
     } catch (error) {
       stopTicTacToe(ctx.chatId);
