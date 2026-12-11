@@ -350,9 +350,23 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (!parsed) return;
     logger.info(`Dari ${displaySender(senderJid, senderPhoneJid, chatId)} = ${parsed.raw}`);
     const command = registry.resolve(parsed.name);
-    if (!command) return;
-    if (isPrivateChat && !['setchannel', 'schannel', 'sendstc'].includes(command.name)) return;
-    if (isChannelChat && command.name !== 'delete') return;
+    if (!command) {
+      const suggestions = registry.suggest(parsed.name);
+      await socket.sendMessage(chatId, {
+        text: suggestions.length
+          ? `Command ${config.prefix}${parsed.name} tidak ditemukan. Mungkin maksud kamu:\\n${suggestions.slice(0, 3).map((name) => config.prefix + name).join('\\n')}\\n\\nKetik ${config.prefix}menu untuk melihat command yang tersedia.`
+          : `Command ${config.prefix}${parsed.name} tidak tersedia. Ketik ${config.prefix}menu untuk melihat daftar command.`,
+      }, { ...(isGroupChat ? { quoted: message } : {}) });
+      return;
+    }
+    if (isPrivateChat && command.category === 'group') {
+      await socket.sendMessage(chatId, { text: 'Command ini hanya dapat digunakan di dalam grup WhatsApp.' });
+      return;
+    }
+    if (isChannelChat && command.name !== 'delete') {
+      await socket.sendMessage(chatId, { text: 'Di WhatsApp Channel, command yang didukung saat ini hanya .delete.' });
+      return;
+    }
 
     const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null });
     const permission = await context.permissionLevel(command.permission);
