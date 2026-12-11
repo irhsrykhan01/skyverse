@@ -19,7 +19,7 @@ export const command = {
   async execute(ctx) {
     const target = getTarget(ctx);
     const user = ctx.repositories.users.get(target);
-    const stats = ctx.repositories.commands.userStats(100).find((item) => item.user_jid === target);
+    const commandUsage = ctx.repositories.commands.userCommandUsage(target);
     const afkRaw = ctx.repositories.settings.get('user', target, 'user.afk', null);
     let afkText = 'Tidak';
     try {
@@ -32,7 +32,7 @@ export const command = {
       '╭─〔 *PROFILE* 〕',
       `│ Nama     : ${name}`,
       `│ Nomor    : +${user?.number || target?.split('@')[0] || '-'}`,
-      `│ Commands : ${Number(stats?.usage_count || 0)}`,
+      `│ Commands : ${commandUsage}`,
       `│ AFK      : ${afkText}`,
       user?.created_at ? `│ Sejak    : ${new Date(user.created_at).toLocaleDateString('id-ID')}` : '│ Sejak    : -',
       '╰────────────────',
