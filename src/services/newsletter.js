@@ -259,7 +259,11 @@ export function createNewsletterService() {
   }
   async function resolve(context, reference) { return resolveReference(context.socket, reference); }
   function getSaved(context) {
-    const raw = context.repositories.settings.get(CHANNEL_SCOPE, context.senderJid, CHANNEL_KEY, null);
+    const userKey = context.senderPhoneJid || context.senderJid;
+    const raw = context.repositories.settings.get(CHANNEL_SCOPE, userKey, CHANNEL_KEY, null)
+      ?? (userKey !== context.senderJid
+        ? context.repositories.settings.get(CHANNEL_SCOPE, context.senderJid, CHANNEL_KEY, null)
+        : null);
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw);
@@ -267,7 +271,7 @@ export function createNewsletterService() {
     } catch { return null; }
   }
   async function setSaved(context, metadata) {
-    context.repositories.settings.set(CHANNEL_SCOPE, context.senderJid, CHANNEL_KEY, JSON.stringify(metadata));
+    context.repositories.settings.set(CHANNEL_SCOPE, context.senderPhoneJid || context.senderJid, CHANNEL_KEY, JSON.stringify(metadata));
     return metadata;
   }
   async function assertCanPost(context, metadata) {
