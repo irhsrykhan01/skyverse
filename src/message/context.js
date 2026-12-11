@@ -10,8 +10,11 @@ function getSenderJid(message, socket) {
     || (message.key?.fromMe ? socket.user?.id : null) || message.key?.remoteJid || null;
 }
 
-function getSenderPhoneJid(message) {
-  return message.key?.participantAlt ?? message.key?.remoteJidAlt ?? null;
+export function resolveSenderPhoneJid(message, senderJid, resolveLidPhoneJid) {
+  return message.key?.participantAlt
+    ?? message.key?.remoteJidAlt
+    ?? resolveLidPhoneJid?.(senderJid)
+    ?? null;
 }
 
 function getChatType(jid) {
@@ -33,10 +36,10 @@ function getQuotedStanzaId(message) {
   return content?.contextInfo?.stanzaId ?? null;
 }
 
-export function createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, resolveNewsletterMessage }) {
+export function createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, resolveNewsletterMessage, resolveLidPhoneJid }) {
   const chatId = message.key?.remoteJid ?? '';
   const senderJid = getSenderJid(message, socket);
-  const directPhoneJid = getSenderPhoneJid(message);
+  const directPhoneJid = resolveSenderPhoneJid(message, senderJid, resolveLidPhoneJid);
   const chatType = getChatType(chatId);
   const isGroup = isGroupJid(chatId);
   const isChannel = chatType === 'channel';
