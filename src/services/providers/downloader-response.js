@@ -1,21 +1,23 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import http from 'node:http';
+import https from 'node:https';
+import { Readable } from 'node:stream';
 
 function isMediaUrl(value) {
   return typeof value === 'string' && /^https?:\/\//i.test(value);
 }
 
 
-function isPrivateAddress(address) {
+export function isPrivateAddress(address) {
   const version = isIP(address);
   if (version === 4) {
-    const octets = address.split('.').map(Number);
-    const [a, b] = octets;
+    const [a, b, c] = address.split('.').map(Number);
     return a === 0 || a === 10 || a === 127 || a >= 224
       || (a === 100 && b >= 64 && b <= 127)
       || (a === 169 && b === 254)
       || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && (b === 0 || b === 168))
+      || (a === 192 && (b === 0 || b === 168 || (b === 88 && c === 99)))
       || (a === 198 && (b === 18 || b === 19 || b === 51))
       || (a === 203 && b === 0);
   }
@@ -25,9 +27,43 @@ function isPrivateAddress(address) {
       const mapped = value.slice(7);
       return isIP(mapped) === 4 ? isPrivateAddress(mapped) : true;
     }
-    return !/^[23]/.test(value);
+    // Accept only global-unicast 2000::/3 addresses, excluding documentation,
+    // 6to4 and Teredo ranges that can encode non-public IPv4 destinations.
+    if (!/^[23]/.test(value)) return true;
+    if (value.startsWith('2001:db8:') || value === '2001:db8'
+      || value.startsWith('2001:0:') || value.startsWith('2002:')) return true;
+    return false;
   }
   return true;
+}
+
+export function createPinnedLookup(expectedHostname, addresses) {
+  const expected = String(expectedHostname ?? '').toLowerCase().replace(/^\[|\]$/g, '');
+  const pinned = (Array.isArray(addresses) ? addresses : []).map((item) => ({
+    address: String(item?.address ?? ''),
+    family: Number(item?.family) || isIP(String(item?.address ?? '')),
+  })).filter((item) => item.address && item.family);
+
+  return (hostname, options, callback) => {
+    const requestedHost = String(hostname ?? '').toLowerCase().replace(/^\[|\]$/g, '');
+    if (requestedHost !== expected || !pinned.length) {
+      callback(Object.assign(new Error('DNS lookup tidak cocok dengan host yang divalidasi.'), { code: 'ENOTFOUND' }));
+      return;
+    }
+
+    const family = typeof options === 'number' ? options : Number(options?.family) || 0;
+    const matches = family ? pinned.filter((item) => item.family === family) : pinned;
+    if (!matches.length) {
+      callback(Object.assign(new Error('Tidak ada alamat IP tervalidasi untuk family yang diminta.'), { code: 'ENOTFOUND' }));
+      return;
+    }
+
+    if (options && typeof options === 'object' && options.all) {
+      callback(null, matches);
+      return;
+    }
+    callback(null, matches[0].address, matches[0].family);
+  };
 }
 
 async function validatePublicMediaUrl(value) {
@@ -48,23 +84,54 @@ async function validatePublicMediaUrl(value) {
 
   const directIp = isIP(hostname);
   const addresses = directIp
-    ? [{ address: hostname }]
+    ? [{ address: hostname, family: directIp }]
     : await lookup(hostname, { all: true, verbatim: true }).catch(() => []);
   if (!addresses.length || addresses.some((item) => isPrivateAddress(item.address))) {
     throw Object.assign(new Error('Tujuan URL media tidak dapat diverifikasi sebagai alamat publik.'), { retryable: false });
   }
-  return parsed;
+  return { parsed, addresses };
+}
+
+async function requestPinnedPublicMedia(parsed, addresses) {
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const transport = parsed.protocol === 'https:' ? https : http;
+  const requestSignal = AbortSignal.timeout(45_000);
+
+  return new Promise((resolve, reject) => {
+    const request = transport.request(parsed, {
+      method: 'GET',
+      headers: { accept: 'image/*, video/*, audio/*, */*' },
+      lookup: createPinnedLookup(hostname, addresses),
+      signal: requestSignal,
+      maxHeaderSize: 16 * 1024,
+    }, (incoming) => {
+      const status = Number(incoming.statusCode) || 502;
+      if (status < 200 || status > 599) {
+        incoming.destroy();
+        reject(Object.assign(new Error('Provider mengirim status HTTP yang tidak valid.'), { retryable: false }));
+        return;
+      }
+
+      const headers = new Headers();
+      for (const [name, value] of Object.entries(incoming.headers)) {
+        if (value === undefined || name === 'set-cookie') continue;
+        headers.set(name, Array.isArray(value) ? value.join(', ') : String(value));
+      }
+
+      const body = [204, 205, 304].includes(status) ? null : Readable.toWeb(incoming);
+      if (body === null) incoming.resume();
+      resolve(new Response(body, { status, statusText: incoming.statusMessage, headers }));
+    });
+    request.once('error', reject);
+    request.end();
+  });
 }
 
 export async function fetchPublicMedia(value) {
   let currentUrl = value;
   for (let redirect = 0; redirect <= 3; redirect += 1) {
-    const parsed = await validatePublicMediaUrl(currentUrl);
-    const response = await fetch(parsed, {
-      headers: { accept: 'image/*, video/*, audio/*, */*' },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(45_000),
-    });
+    const { parsed, addresses } = await validatePublicMediaUrl(currentUrl);
+    const response = await requestPinnedPublicMedia(parsed, addresses);
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');
       await response.body?.cancel?.().catch?.(() => {});
