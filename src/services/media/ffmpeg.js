@@ -130,14 +130,29 @@ function addOutputFileLimit(args, outputPath, maxBytes) {
 async function readFileBounded(path, maxBytes, label) {
   const limit = describeByteLimit(maxBytes);
   const metadata = await stat(path);
-  if (metadata.size > maxBytes) {
-    throw new Error(`${label} melewati batas ukuran ${limit}.`);
-  }
+  if (metadata.size > maxBytes) throw new Error(`${label} melewati batas ukuran ${limit}.`);
   const buffer = await readFile(path);
-  if (buffer.length > maxBytes) {
-    throw new Error(`${label} melewati batas ukuran ${limit}.`);
-  }
+  if (buffer.length > maxBytes) throw new Error(`${label} melewati batas ukuran ${limit}.`);
   return buffer;
+}
+
+async function validateMediaOutput(path, label) {
+  const result = await runProcess('ffprobe', [
+    '-v', 'error',
+    '-show_entries', 'format=format_name:stream=codec_type,codec_name',
+    '-of', 'json',
+    path,
+  ], { timeoutMs: 20_000 });
+  let metadata;
+  try {
+    metadata = JSON.parse(result.stdout);
+  } catch {
+    throw new Error(`${label} tidak memiliki metadata media yang valid.`);
+  }
+  if (!Array.isArray(metadata.streams) || metadata.streams.length === 0) {
+    throw new Error(`${label} tidak memiliki stream media yang valid.`);
+  }
+  return metadata;
 }
 
 function countAnimatedFrames(buffer) {
@@ -167,7 +182,7 @@ async function withTempMedia(input, outputExtension, buildArgs, maxOutputBytes =
     await runProcess('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args]);
     const output = await readFileBounded(outputPath, maxOutputBytes, 'Hasil konversi media');
     if (output.length < 16) throw new Error('FFmpeg tidak menghasilkan output yang valid.');
-    await runProcess('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', outputPath, '-f', 'null', '-']);
+    await validateMediaOutput(outputPath, 'Hasil konversi media');
     return output;
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
@@ -193,16 +208,57 @@ async function extractAnimatedFrames(buffer, dir) {
 
 async function animatedWebpToVideo(buffer) {
   const dir = await mkdtemp(join(tmpdir(), 'skyverse-animated-webp-'));
+  const inputPath = join(dir, 'animated.webp');
+  const outputPath = join(dir, 'output.mp4');
   try {
-    const frames = await extractAnimatedFrames(buffer, dir);
-    const outputPath = join(dir, 'output.mp4');
-    const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-framerate', '30', '-i', join(dir, 'frame-%04d.webp'), '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-movflags', '+faststart', '-frames:v', String(frames.length), outputPath];
-    addOutputFileLimit(args, outputPath, MAX_MEDIA_OUTPUT_BYTES);
-    await runProcess('ffmpeg', args);
-    const output = await readFileBounded(outputPath, MAX_MEDIA_OUTPUT_BYTES, 'Video hasil ekstraksi WebP');
-    if (output.length < 1024) throw new Error('Video hasil ekstraksi WebP kosong atau terlalu kecil.');
-    await runProcess('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', outputPath, '-f', 'null', '-']);
-    return output;
+    if (!isAnimatedWebp(buffer)) throw new Error('Input bukan sticker WebP bergerak yang valid.');
+    const frameCount = countAnimatedFrames(buffer);
+    if (frameCount < 2) throw new Error('Sticker tidak memiliki frame animasi yang cukup untuk dijadikan video.');
+    await writeFile(inputPath, buffer);
+
+    // Fast path: FFmpeg decodes animated WebP directly instead of starting
+    // webpmux once for every frame.
+    try {
+      const args = [
+        '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+        '-i', inputPath,
+        '-map', '0:v:0', '-an',
+        '-frames:v', String(frameCount),
+        '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=fast_bilinear,format=yuv420p',
+        '-vsync', '0',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
+        '-movflags', '+faststart', '-pix_fmt', 'yuv420p',
+        '-f', 'mp4', outputPath,
+      ];
+      addOutputFileLimit(args, outputPath, MAX_MEDIA_OUTPUT_BYTES);
+      await runProcess('ffmpeg', args);
+      const output = await readFileBounded(outputPath, MAX_MEDIA_OUTPUT_BYTES, 'Video hasil ekstraksi WebP');
+      if (output.length < 1024) throw new Error('Video hasil ekstraksi WebP kosong atau terlalu kecil.');
+      await validateMediaOutput(outputPath, 'Video hasil ekstraksi WebP');
+      return output;
+    } catch (fastPathError) {
+      // Compatibility fallback for FFmpeg builds without animated-WebP decode.
+      await rm(outputPath, { force: true }).catch(() => {});
+      try {
+        const frames = await extractAnimatedFrames(buffer, dir);
+        const args = [
+          '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+          '-framerate', '30', '-i', join(dir, 'frame-%04d.webp'),
+          '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=fast_bilinear,format=yuv420p',
+          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
+          '-movflags', '+faststart', '-frames:v', String(frames.length),
+          '-pix_fmt', 'yuv420p', '-f', 'mp4', outputPath,
+        ];
+        addOutputFileLimit(args, outputPath, MAX_MEDIA_OUTPUT_BYTES);
+        await runProcess('ffmpeg', args);
+        const output = await readFileBounded(outputPath, MAX_MEDIA_OUTPUT_BYTES, 'Video hasil ekstraksi WebP');
+        if (output.length < 1024) throw new Error('Video hasil ekstraksi WebP kosong atau terlalu kecil.');
+        await validateMediaOutput(outputPath, 'Video hasil ekstraksi WebP');
+        return output;
+      } catch (fallbackError) {
+        throw new Error(`Konversi WebP animasi gagal. Jalur cepat: ${fastPathError.message}. Jalur kompatibilitas: ${fallbackError.message}.`);
+      }
+    }
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
@@ -249,7 +305,7 @@ async function framesToAnimatedWebp(frames) {
 
     const output = await readFileBounded(outputPath, MAX_ANIMATED_STICKER_BYTES, 'BratVid');
     if (output.length < 16) throw new Error('FFmpeg tidak menghasilkan BratVid yang valid.');
-    await runProcess('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', outputPath, '-f', 'null', '-']);
+    await validateMediaOutput(outputPath, 'Sticker animasi');
     return throwOversize(output, MAX_ANIMATED_STICKER_BYTES, 'Sticker animasi');
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
@@ -314,7 +370,7 @@ function wrapMemeText(value, maxChars = 20) { const words = String(value).trim()
 function memeTextFilter(text, position) { const wrapped = escapeDrawtext(wrapMemeText(text)); const y = position === 'top' ? '24' : 'h-text_h-24'; return `drawtext=font='DejaVu Sans\\:style=Bold':text='${wrapped}':fontcolor=white:fontsize=56:borderw=7:bordercolor=black:x=(w-text_w)/2:y=${y}:line_spacing=4`; }
 export function toSmeme(buffer, { top = '', bottom = '' } = {}) { const filters = []; if (top) filters.push(memeTextFilter(top, 'top')); if (bottom) filters.push(memeTextFilter(bottom, 'bottom')); if (!filters.length) throw new Error('Teks meme tidak boleh kosong.'); return withTempMedia(buffer, '.jpg', (input, output) => ['-i', input, '-vf', `${scaleFilter()},${filters.join(',')}`, '-frames:v', '1', '-map_metadata', '-1', '-c:v', 'mjpeg', '-q:v', '3', '-f', 'image2', output]); }
 export async function toStickerWatermark(buffer, { pack = 'SkyVerse', author = 'SkyVerse Bot' } = {}) { return withTempMedia(buffer, '.webp', (input, output) => ['-i', input, '-vf', `${scaleFilter()},format=rgba`, '-frames:v', '1', '-c:v', 'libwebp', '-lossless', '0', '-q:v', '75', '-preset', 'picture', '-metadata', `comment=${pack} | ${author}`, '-f', 'webp', output]); }
-export function toSticker(buffer) { return withTempMedia(buffer, '.webp', (input, output) => ['-i', input, '-frames:v', '1', '-vf', stickerSquareFilter(), '-c:v', 'libwebp', '-lossless', '0', '-q:v', '55', '-compression_level', '6', '-preset', 'picture', '-an', '-f', 'webp', output], MAX_STATIC_STICKER_BYTES).then((output) => throwOversize(output, MAX_STATIC_STICKER_BYTES, 'Sticker')); }
+export function toSticker(buffer) { return withTempMedia(buffer, '.webp', (input, output) => ['-i', input, '-frames:v', '1', '-vf', stickerSquareFilter(), '-c:v', 'libwebp', '-lossless', '0', '-q:v', '55', '-compression_level', '3', '-preset', 'picture', '-an', '-f', 'webp', output], MAX_STATIC_STICKER_BYTES).then((output) => throwOversize(output, MAX_STATIC_STICKER_BYTES, 'Sticker')); }
 export function toAnimatedSticker(buffer) { return withTempMedia(buffer, '.webp', (input, output) => ['-t', '6', '-i', input, '-vf', `fps=8,${stickerSquareFilter()}`, '-c:v', 'libwebp', '-lossless', '0', '-q:v', '55', '-compression_level', '6', '-loop', '0', '-an', '-f', 'webp', output], MAX_ANIMATED_STICKER_BYTES).then((output) => throwOversize(output, MAX_ANIMATED_STICKER_BYTES, 'Sticker animasi')); }
 const SOUND_STICKER_MAX_FRAMES = 360;
 const SOUND_STICKER_MAX_BYTES = 500 * 1024;
@@ -323,17 +379,13 @@ const SOUND_STICKER_MAX_BYTES = 500 * 1024;
 // Each candidate is validated by its REAL encoded size, not a sample estimate.
 export function soundStickerProfiles(duration) {
   const safeDuration = Math.max(1, Number(duration) || 1);
-  const maxFps = Math.min(15, Math.floor(SOUND_STICKER_MAX_FRAMES / safeDuration));
-  const minFps = 10;
-  const fpsSteps = [...new Set([maxFps, Math.max(minFps, maxFps - 2)])];
-  const qualities = [65, 55, 45, 35, 25, 15];
-  // Preserve the 512px canvas and a usable frame rate. Reduce WebP quality
-  // first; never sacrifice resolution or FPS down to the old 320px / 5fps floor.
-  return fpsSteps.flatMap((fps) => qualities.map((quality) => ({
-    size: 512,
-    fps,
-    quality,
-  })));
+  const fps = Math.max(10, Math.min(15, Math.floor(SOUND_STICKER_MAX_FRAMES / safeDuration)));
+  // Select a duration-aware starting quality and allow only one fallback.
+  const firstQuality = Math.max(18, Math.min(65, Math.round(65 - safeDuration * 1.35)));
+  return [
+    { size: 512, fps, quality: firstQuality },
+    { size: 512, fps, quality: Math.max(10, firstQuality - 15) },
+  ];
 }
 
 function soundStickerFilter(fps, size = 512) {
@@ -379,24 +431,6 @@ export async function toSoundSticker(buffer) {
       return candidate;
     };
 
-    let sticker = null;
-    let selected = null;
-
-    // Try a quality-first ladder. Every result is checked against the actual
-    // 500 KiB limit; a failed profile never prevents trying the next profile.
-    for (const profile of soundStickerProfiles(seconds)) {
-      const candidate = await encodeSticker(profile);
-      if (candidate && candidate.length <= maxStickerBytes) {
-        sticker = candidate;
-        selected = profile;
-        break;
-      }
-    }
-
-    if (!sticker) {
-      throw new Error("Video terlalu kompleks untuk batas 500 KB. Kompresor sudah mencoba beberapa kombinasi resolusi, FPS, dan kualitas tanpa memotong durasi. Coba video yang lebih singkat atau gerakannya lebih sederhana.");
-    }
-
     const audioArgs = [
       "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
       "-i", inputPath, "-t", String(seconds),
@@ -406,9 +440,39 @@ export async function toSoundSticker(buffer) {
       "-ar", "48000", "-ac", "1", "-f", "ogg", audioPath,
     ];
     addOutputFileLimit(audioArgs, audioPath, 950 * 1024);
-    await runProcess("ffmpeg", audioArgs);
-    const audio = await readFileBounded(audioPath, 950 * 1024, 'Audio sound sticker');
-    if (audio.length < 100 || audio.subarray(0, 4).toString("ascii") !== "OggS") throw new Error("Audio Opus hasil konversi tidak valid.");
+
+    // Audio and sticker encode together; the process limiter caps concurrency.
+    const audioResultPromise = runProcess("ffmpeg", audioArgs)
+      .then(async () => ({ audio: await readFileBounded(audioPath, 950 * 1024, 'Audio sound sticker') }))
+      .then((result) => ({ result }), (error) => ({ error }));
+
+    let sticker = null;
+    let selected = null;
+    let stickerError = null;
+    for (const profile of soundStickerProfiles(seconds)) {
+      try {
+        const candidate = await encodeSticker(profile);
+        if (candidate && candidate.length <= maxStickerBytes) {
+          sticker = candidate;
+          selected = profile;
+          break;
+        }
+      } catch (error) {
+        stickerError = error;
+        break;
+      }
+    }
+
+    const audioResult = await audioResultPromise;
+    if (stickerError) throw stickerError;
+    if (!sticker) {
+      throw new Error("Video terlalu kompleks untuk batas 500 KB pada 512px dan minimal 10 FPS setelah dua percobaan kompresi. Coba video lebih singkat atau gerakannya lebih sederhana.");
+    }
+    if (audioResult.error) throw audioResult.error;
+    const audio = audioResult.result.audio;
+    if (audio.length < 100 || audio.subarray(0, 4).toString("ascii") !== "OggS") {
+      throw new Error("Audio Opus hasil konversi tidak valid.");
+    }
     return {
       sticker,
       audio,
