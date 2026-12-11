@@ -413,6 +413,7 @@ export async function toSoundSticker(buffer) {
     const maxStickerBytes = SOUND_STICKER_MAX_BYTES;
 
     const encodeSticker = async ({ size, fps, quality }) => {
+      await rm(outputPath, { force: true }).catch(() => {});
       const args = [
         "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
         "-i", inputPath, "-t", String(seconds),
@@ -458,6 +459,10 @@ export async function toSoundSticker(buffer) {
           break;
         }
       } catch (error) {
+        const oversizedOutput = await stat(outputPath)
+          .then((metadata) => metadata.size > maxStickerBytes)
+          .catch(() => false);
+        if (oversizedOutput) continue;
         stickerError = error;
         break;
       }
