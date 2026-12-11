@@ -338,7 +338,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     logger.info(`Dari ${displaySender(senderJid, senderPhoneJid, chatId)} = ${parsed.raw}`);
     const command = registry.resolve(parsed.name);
     if (!command) return;
-    if (isPrivateChat && !['setchannel', 'schannel', 'sendstc'].includes(command.name)) return;\n    if (isChannelChat && command.name !== 'delete') return;
+    if (isPrivateChat && !['setchannel', 'schannel', 'sendstc'].includes(command.name)) return;
+    if (isChannelChat && command.name !== 'delete') return;
 
     const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, resolveNewsletterMessage, resolveGroupMessage });
     const permission = await context.permissionLevel(command.permission);
