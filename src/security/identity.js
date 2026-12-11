@@ -13,7 +13,12 @@ export function createIdentity({ config }) {
 
   function isOwner(jidOrNumber) {
     if (!ownerNumber || !jidOrNumber) return false;
-    return normalizePhoneNumber(jidOrNumber) === ownerNumber;
+    const value = String(jidOrNumber).trim();
+    // Only phone-number JIDs or plain phone numbers can establish owner identity.
+    // LID/group/channel identifiers are not phone numbers, even if their local
+    // numeric portion happens to equal the configured owner number.
+    if (value.includes('@') && !value.endsWith('@s.whatsapp.net')) return false;
+    return normalizePhoneNumber(value) === ownerNumber;
   }
 
   return Object.freeze({
