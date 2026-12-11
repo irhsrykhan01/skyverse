@@ -5,8 +5,8 @@ import { normalizeYouTubeUrl } from '../services/providers/public-downloader.js'
 import * as media from '../services/media/index.js';
 import { downloadResolvedMedia, resolveMediaTarget } from '../services/media/resolver.js';
 import { startBombGame, getBombGame, guessBomb, stopBombGame } from '../games/bomb.js';
-import { startMathQuiz, getMathQuiz, answerMathQuiz, stopMathQuiz, formatMathQuestion } from '../games/mathquiz.js';
-import { startTicTacToe, getTicTacToe, playTicTacToe, surrenderTicTacToe } from '../games/tictactoe.js';
+import { startMathQuiz, getMathQuiz, answerMathQuiz, stopMathQuiz, formatMathQuestion, updateMathQuizMessage, isMathQuizReply } from '../games/mathquiz.js';
+import { startTicTacToe, getTicTacToe, playTicTacToe, surrenderTicTacToe, renderBoard } from '../games/tictactoe.js';
 import { renderTicTacToe } from '../platform/whatsapp/tictactoe-canvas.js';
 import { economyDefaults, EconomyManager } from '../economy/manager.js';
 import { normalizePhoneNumber } from '../security/identity.js';
@@ -197,8 +197,8 @@ const providers = createProviderManager(config);
 const visibleCommands = registry.all({ includeHidden: false });
 const visibleNames = new Set(visibleCommands.map((command) => command.name));
 
-for (const required of ['menu', 'help', 'ping', 'info', 'owner', 'balance', 'claim', 'sticker', 'brat', 'bratvid', 'iqc', 'smeme', 'stickerwatermark', 'tomp3', 'tomp4', 'toimg', 'tovideo', 'tovn', 'texttoqr', 'hd', 'removebg', 'warn', 'unwarn', 'delete', 'instagram', 'youtube', 'ytmp3', 'pinterest', 'capcut', 'twitter']) assert(visibleNames.has(required), `Missing visible command: ${required}`);
-for (const removed of ['tictactoe', 'a2uitest', 'add', 'warnings', 'ytmp4', 'mediafire']) {
+for (const required of ['menu', 'help', 'ping', 'info', 'owner', 'balance', 'claim', 'sticker', 'brat', 'bratvid', 'iqc', 'smeme', 'stickerwatermark', 'tomp3', 'tomp4', 'toimg', 'tovideo', 'tovn', 'texttoqr', 'hd', 'removebg', 'warn', 'unwarn', 'delete', 'instagram', 'youtube', 'ytmp3', 'pinterest', 'capcut', 'twitter', 'tictactoe', 'mathquiz']) assert(visibleNames.has(required), `Missing visible command: ${required}`);
+for (const removed of ['a2uitest', 'add', 'warnings', 'ytmp4', 'mediafire']) {
   assert(!visibleNames.has(removed), `Removed command is still visible: ${removed}`);
   assert(registry.resolve(removed) === undefined, `Removed command is still resolvable: ${removed}`);
 }
@@ -296,16 +296,19 @@ const bombGuess = guessBomb('smoke', 1);
 assert(bombGuess.ok && ['safe', 'lose'].includes(bombGuess.result), 'Bomb game valid-guess contract failed.');
 stopBombGame('smoke');
 
-const mathSession = startMathQuiz('smoke');
+const mathSession = startMathQuiz('smoke', { chatId: 'smoke-group@g.us' });
 assert(getMathQuiz('smoke')?.answer === mathSession.answer, 'Math quiz session contract failed.');
 assert(formatMathQuestion(mathSession).includes('='), 'Math quiz formatter contract failed.');
-assert(answerMathQuiz('smoke', mathSession.answer).result === 'win', 'Math quiz answer contract failed.');
+updateMathQuizMessage('smoke', 'MATH-MSG');
+assert(isMathQuizReply('smoke', { chatId: 'smoke-group@g.us', stanzaId: 'MATH-MSG' }), 'Math quiz reply routing failed.');
+assert(answerMathQuiz('smoke', mathSession.answer, { chatId: 'smoke-group@g.us' }).result === 'win', 'Math quiz answer contract failed.');
 stopMathQuiz('smoke');
 
 const p1 = '111111111111111@s.whatsapp.net';
 const p2 = '222222222222222@s.whatsapp.net';
 const ttt = startTicTacToe('smoke-ttt', { player1: p1, player2: p2, gameMessageId: 'TTT-MSG' });
 assert(ttt?.turn === p1 && ttt.board.length === 9, 'Tic-Tac-Toe session contract failed.');
+assert(renderBoard(ttt.board).split('\\n').length === 3, 'Tic-Tac-Toe board rendering contract failed.');
 assert(playTicTacToe('smoke-ttt', p1, 1).ok, 'Tic-Tac-Toe first move contract failed.');
 assert(playTicTacToe('smoke-ttt', p1, 2).reason === 'not_your_turn', 'Tic-Tac-Toe turn contract failed.');
 assert(playTicTacToe('smoke-ttt', p2, 5).ok, 'Tic-Tac-Toe second move contract failed.');
