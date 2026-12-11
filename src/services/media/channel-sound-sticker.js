@@ -1,5 +1,5 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { runProcess } from './ffmpeg.js';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { runProcess, soundStickerProfiles } from './ffmpeg.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -64,10 +64,7 @@ export async function toChannelSoundSticker(buffer) {
     if (!hasVideo && !hasAudio) throw new Error('Media tidak memiliki video atau audio.');
 
     const seconds = Math.min(sourceDuration, 30);
-    const maxFps = Math.min(15, Math.floor(360 / seconds));
-    const fpsSteps = [...new Set([maxFps, Math.max(10, maxFps - 2)])];
-    const qualitySteps = [65, 55, 45, 35, 25, 15];
-    const profiles = fpsSteps.flatMap((fps) => qualitySteps.map((quality) => ({ fps, quality })));
+    const profiles = soundStickerProfiles(seconds);
 
     async function encodeSticker(fps, quality) {
       const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y'];
@@ -86,39 +83,24 @@ export async function toChannelSoundSticker(buffer) {
         '-vf', `scale=512:512:force_original_aspect_ratio=increase:flags=lanczos,crop=512:512,fps=${fps},setsar=1,format=yuva420p`,
         '-c:v', 'libwebp',
         '-lossless', '0',
-        '-compression_level', '6',
+        '-compression_level', '3',
         '-q:v', String(quality),
         '-loop', '0',
         '-preset', 'default',
         '-an',
         '-vsync', '0',
         '-f', 'webp',
+        '-fs', String(MAX_STICKER_BYTES + 1),
         stickerPath,
       );
       await run('ffmpeg', args);
+      if ((await stat(stickerPath)).size > MAX_STICKER_BYTES) return null;
       const output = await readFile(stickerPath);
       if (!isAnimatedWebp(output)) throw new Error('FFmpeg tidak menghasilkan animasi WebP yang valid.');
       return output;
     }
 
-    let sticker = null;
-    let selected = null;
-
-    // Quality-first compression: keep 512px resolution and at least 10 FPS.
-    // Only lower the WebP quality before trying the slightly lower FPS profile.
-    for (const profile of profiles) {
-      const candidate = await encodeSticker(profile.fps, profile.quality);
-      if (candidate.length <= MAX_STICKER_BYTES) {
-        sticker = candidate;
-        selected = profile;
-        break;
-      }
-    }
-    if (!sticker) {
-      throw new Error('Video terlalu kompleks untuk batas sticker 500 KB tanpa menurunkan resolusi di bawah 512px atau FPS di bawah 10. Coba video lebih singkat atau gerakannya lebih sederhana.');
-    }
-
-    await run('ffmpeg', [
+    const audioArgs = [
       '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
       '-i', inputPath,
       '-map', '0:a:0',
@@ -133,15 +115,46 @@ export async function toChannelSoundSticker(buffer) {
       '-application', 'audio',
       '-frame_duration', '20',
       '-f', 'ogg',
+      '-fs', String(MAX_AUDIO_BYTES + 1),
       audioPath,
-    ]);
-    const audio = await readFile(audioPath);
-    if (audio.length < 100 || audio.subarray(0, 4).toString('ascii') !== 'OggS') {
-      throw new Error('Audio Opus hasil konversi tidak valid.');
+    ];
+
+    // Start audio conversion alongside the sticker encode.
+    const audioResultPromise = run('ffmpeg', audioArgs)
+      .then(async () => {
+        if ((await stat(audioPath)).size > MAX_AUDIO_BYTES) throw new Error('Audio hasil kompresi melewati batas 950 KB.');
+        const audio = await readFile(audioPath);
+        if (audio.length < 100 || audio.subarray(0, 4).toString('ascii') !== 'OggS') {
+          throw new Error('Audio Opus hasil konversi tidak valid.');
+        }
+        return { audio };
+      })
+      .then((result) => ({ result }), (error) => ({ error }));
+
+    let sticker = null;
+    let selected = null;
+    let stickerError = null;
+    for (const profile of profiles) {
+      try {
+        const candidate = await encodeSticker(profile);
+        if (candidate && candidate.length <= MAX_STICKER_BYTES) {
+          sticker = candidate;
+          selected = profile;
+          break;
+        }
+      } catch (error) {
+        stickerError = error;
+        break;
+      }
     }
-    if (audio.length > MAX_AUDIO_BYTES) {
-      throw new Error('Audio hasil kompresi melewati batas 950 KB.');
+
+    const audioResult = await audioResultPromise;
+    if (stickerError) throw stickerError;
+    if (!sticker) {
+      throw new Error('Video terlalu kompleks untuk batas sticker 500 KB pada 512px dan minimal 10 FPS setelah dua percobaan kompresi. Coba video lebih singkat atau gerakannya lebih sederhana.');
     }
+    if (audioResult.error) throw audioResult.error;
+    const audio = audioResult.result.audio;
 
     return {
       sticker,
