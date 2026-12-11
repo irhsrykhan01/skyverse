@@ -375,22 +375,24 @@ export function toAnimatedSticker(buffer) { return withTempMedia(buffer, '.webp'
 const SOUND_STICKER_MAX_FRAMES = 360;
 const SOUND_STICKER_MAX_BYTES = 500 * 1024;
 
-// Profiles are ordered from best visual quality to a compact emergency fallback.
-// Lower profiles reduce both pixel count and frame count for long/high-motion clips.
+// Keep full resolution and frame rate while reducing WebP quality first.
+// Lower frame rates and smaller dimensions are reserved for later fallbacks.
 export function soundStickerProfiles(duration) {
   const safeDuration = Math.max(1, Math.min(30, Number(duration) || 1));
   const frameRate = Math.max(5, Math.min(15, Math.floor(SOUND_STICKER_MAX_FRAMES / safeDuration)));
-  const firstQuality = Math.max(24, Math.min(65, Math.round(65 - safeDuration * 1.1)));
   return [
-    { size: 512, fps: frameRate, quality: firstQuality },
-    { size: 512, fps: Math.max(8, frameRate - 2), quality: Math.max(16, firstQuality - 12) },
-    { size: 384, fps: Math.max(7, Math.min(frameRate - 2, Math.floor(300 / safeDuration))), quality: Math.max(13, firstQuality - 20) },
-    { size: 320, fps: Math.max(6, Math.min(frameRate - 3, Math.floor(240 / safeDuration))), quality: Math.max(10, firstQuality - 27) },
-    { size: 256, fps: Math.max(5, Math.min(frameRate - 4, Math.floor(180 / safeDuration))), quality: Math.max(8, firstQuality - 34) },
-    { size: 192, fps: Math.max(4, Math.min(5, Math.floor(150 / safeDuration))), quality: 7 },
-    { size: 160, fps: Math.max(3, Math.min(4, Math.floor(120 / safeDuration))), quality: 5 },
-    { size: 128, fps: Math.max(2, Math.min(3, Math.floor(90 / safeDuration))), quality: 4 },
-    { size: 96, fps: Math.max(1, Math.min(2, Math.floor(60 / safeDuration))), quality: 3 },
+    { size: 512, fps: frameRate, quality: 75 },
+    { size: 512, fps: frameRate, quality: 65 },
+    { size: 512, fps: frameRate, quality: 55 },
+    { size: 512, fps: frameRate, quality: 45 },
+    { size: 512, fps: frameRate, quality: 35 },
+    { size: 512, fps: Math.max(8, frameRate - 2), quality: 30 },
+    { size: 512, fps: Math.max(6, frameRate - 4), quality: 25 },
+    { size: 384, fps: Math.max(6, Math.min(frameRate - 4, Math.floor(240 / safeDuration))), quality: 30 },
+    { size: 320, fps: Math.max(5, Math.min(frameRate - 5, Math.floor(180 / safeDuration))), quality: 25 },
+    { size: 256, fps: Math.max(4, Math.min(frameRate - 6, Math.floor(120 / safeDuration))), quality: 20 },
+    { size: 192, fps: Math.max(3, Math.min(4, Math.floor(90 / safeDuration))), quality: 15 },
+    { size: 128, fps: Math.max(2, Math.min(3, Math.floor(60 / safeDuration))), quality: 12 },
   ];
 }
 
@@ -477,7 +479,7 @@ export async function toSoundSticker(buffer) {
     const audioResult = await audioResultPromise;
     if (stickerError) throw stickerError;
     if (!sticker) {
-      throw new Error("Video terlalu kompleks untuk batas 500 KB setelah lima profil kompresi adaptif. Coba video dengan gerakan lebih sederhana.");
+      throw new Error("Video terlalu kompleks untuk batas 500 KB setelah dua belas profil kompresi adaptif. Coba video dengan gerakan lebih sederhana.");
     }
     if (audioResult.error) throw audioResult.error;
     const audio = audioResult.result.audio;
