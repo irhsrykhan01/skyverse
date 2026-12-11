@@ -378,13 +378,17 @@ const SOUND_STICKER_MAX_BYTES = 500 * 1024;
 // Profiles are ordered from best visual quality to stronger compression.
 // Each candidate is validated by its REAL encoded size, not a sample estimate.
 export function soundStickerProfiles(duration) {
-  const safeDuration = Math.max(1, Number(duration) || 1);
-  const fps = Math.max(10, Math.min(15, Math.floor(SOUND_STICKER_MAX_FRAMES / safeDuration)));
-  // Select a duration-aware starting quality and allow only one fallback.
-  const firstQuality = Math.max(18, Math.min(65, Math.round(65 - safeDuration * 1.35)));
+  const safeDuration = Math.max(1, Math.min(30, Number(duration) || 1));
+  const frameRate = Math.max(5, Math.min(15, Math.floor(SOUND_STICKER_MAX_FRAMES / safeDuration)));
+  const firstQuality = Math.max(24, Math.min(65, Math.round(65 - safeDuration * 1.1)));
+  // Escalate compression progressively: preserve duration/audio while reducing
+  // resolution and frame rate only when the 500 KB WebP budget requires it.
   return [
-    { size: 512, fps, quality: firstQuality },
-    { size: 512, fps: Math.max(10, fps - 2), quality: Math.max(10, firstQuality - 15) },
+    { size: 512, fps: frameRate, quality: firstQuality },
+    { size: 512, fps: Math.max(8, frameRate - 2), quality: Math.max(16, firstQuality - 12) },
+    { size: 384, fps: Math.max(7, Math.min(frameRate - 2, Math.floor(360 / safeDuration))), quality: Math.max(13, firstQuality - 20) },
+    { size: 320, fps: Math.max(6, Math.min(frameRate - 3, Math.floor(300 / safeDuration))), quality: Math.max(10, firstQuality - 27) },
+    { size: 256, fps: Math.max(5, Math.min(frameRate - 4, Math.floor(240 / safeDuration))), quality: Math.max(8, firstQuality - 34) },
   ];
 }
 
@@ -471,7 +475,7 @@ export async function toSoundSticker(buffer) {
     const audioResult = await audioResultPromise;
     if (stickerError) throw stickerError;
     if (!sticker) {
-      throw new Error("Video terlalu kompleks untuk batas 500 KB pada 512px dan minimal 10 FPS setelah dua percobaan kompresi. Coba video lebih singkat atau gerakannya lebih sederhana.");
+      throw new Error("Video terlalu kompleks untuk batas 500 KB setelah lima profil kompresi adaptif. Coba video dengan gerakan lebih sederhana.");
     }
     if (audioResult.error) throw audioResult.error;
     const audio = audioResult.result.audio;
