@@ -1,4 +1,4 @@
-import { createMessageContext } from './context.js';
+import { createMessageContext, resolveSenderJid, resolveSenderPhoneJid } from './context.js';
 import { parseIncomingMessage } from './parser.js';
 import { setBoundedCacheEntry } from '../utils/bounded-cache.js';
 import { createAfkService } from '../services/afk.js';
@@ -251,7 +251,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (isChannelChat) rememberNewsletterMessage(message);
     if (isGroupChat) rememberGroupMessage(message);
     const messageId = message.key?.id;
-    const senderJid = message.key?.participant || message.key?.participantAlt || (message.key?.fromMe ? socket.user?.id : null) || chatId;
+    const senderJid = resolveSenderJid(message, socket);
     if (!chatId || !messageId || STATUS_JIDS.has(chatId) || (message.key?.fromMe && !isChannelChat)) return;
     const dedupKey = `${chatId}:${messageId}`;
     const seenAt = seen.get(dedupKey);
@@ -259,7 +259,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (seenAt) seen.delete(dedupKey);
     setBoundedCacheEntry(seen, dedupKey, Date.now(), MAX_SEEN_MESSAGES);
 
-    const senderPhoneJid = message.key?.participantAlt ?? message.key?.remoteJidAlt ?? lidToPn.get(senderJid) ?? null;
+    const senderPhoneJid = resolveSenderPhoneJid(message, senderJid, (jid) => lidToPn.get(jid) ?? null);
     repositories.users.upsert({ jid: senderJid, phoneJid: senderPhoneJid, pushName: message.pushName ?? null, isBot: false });
     if (chatId.endsWith('@g.us')) { repositories.groups.upsert({ jid: chatId }); economy.touchGroupMember(chatId, senderJid); }
     if (isGroupChat) {
