@@ -484,6 +484,18 @@ try {
   const cappedCredit = economy.addCoins(cappedUser, 10, 'smoke:cap');
   assert(!cappedCredit.ok && cappedCredit.reason === 'balance_limit', 'Coin credit beyond MAX_SAFE_INTEGER was not rejected.');
   assert(economy.getWallet(cappedUser).coins === Number.MAX_SAFE_INTEGER - 5, 'Rejected coin credit changed the account balance.');
+  economyDatabase.exec('UPDATE economy_wallets SET bonus_limit=? WHERE user_jid=?', [Number.MAX_SAFE_INTEGER, cappedUser]);
+  const cappedLimitAdd = economy.addLimit(cappedUser, 1);
+  assert(!cappedLimitAdd.ok && cappedLimitAdd.reason === 'balance_limit', 'Bonus limit addition beyond the safe total was not rejected.');
+  const cappedLimitPurchase = economy.buyLimit(cappedUser, 5);
+  assert(!cappedLimitPurchase.ok && cappedLimitPurchase.reason === 'balance_limit', 'Limit shop purchase beyond the safe total was not rejected.');
+  assert(economy.getWallet(cappedUser).coins === Number.MAX_SAFE_INTEGER - 5, 'Rejected limit purchase debited Coin.');
+  economyDatabase.exec('UPDATE economy_wallets SET bonus_limit=0 WHERE user_jid=?', [cappedUser]);
+  economyDatabase.exec('UPDATE users SET coins=? WHERE jid=?', [Number.MAX_SAFE_INTEGER + 1, cappedUser]);
+  const unsafeDebit = economy.spendCoins(cappedUser, 10, 'smoke:unsafe-debit');
+  assert(!unsafeDebit.ok, 'Coin debit accepted a legacy balance above MAX_SAFE_INTEGER.');
+  assert(economy.getWallet(cappedUser).coins === Number.MAX_SAFE_INTEGER + 1, 'Rejected unsafe debit changed the balance.');
+  economyDatabase.exec('UPDATE users SET coins=? WHERE jid=?', [Number.MAX_SAFE_INTEGER - 5, cappedUser]);
   const cappedHourly = economy.claimHourly(cappedUser, Date.now());
   assert(!cappedHourly.ok && cappedHourly.reason === 'balance_limit', 'Hourly reward beyond MAX_SAFE_INTEGER was not rejected.');
   const cappedDaily = economy.claimDaily(cappedUser, Date.now());
