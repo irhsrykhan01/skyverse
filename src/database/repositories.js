@@ -155,21 +155,26 @@ export function createRepositories(database) {
   }
 
   function creditEconomy({ userJid, amount, reason = 'credit', at = Date.now() }) {
-    const value = Math.max(0, Math.floor(Number(amount) || 0));
-    if (!value) return { ok: false, balance: Math.max(0, Number(getUser(userJid)?.coins) || 0) };
+    const value = Math.floor(Number(amount));
     let balance = 0;
+    let ok = false;
     database.transaction(() => {
       const user = getUser(userJid);
       if (!user) throw new Error(`Economy user not found: ${userJid}`);
-      balance = Math.max(0, Number(user.coins) || 0) + value;
+      balance = Math.max(0, Number(user.coins) || 0);
+      const nextBalance = balance + value;
+      if (!Number.isSafeInteger(value) || value < 1 || !Number.isSafeInteger(balance)
+        || !Number.isSafeInteger(nextBalance)) return;
+      balance = nextBalance;
       database.exec('UPDATE users SET coins = ?, updated_at = ? WHERE jid = ?', [balance, at, userJid]);
       database.exec(
         `INSERT INTO economy_transactions (user_jid, type, amount, balance_after, reason, created_at)
          VALUES (?, 'credit', ?, ?, ?, ?)`,
         [userJid, value, balance, reason, at],
       );
+      ok = true;
     });
-    return { ok: true, balance, added: value };
+    return { ok, balance, added: ok ? value : 0, ...(ok ? {} : { reason: 'balance_limit' }) };
   }
 
   function debitEconomy({ userJid, amount, reason = 'debit', at = Date.now() }) {
