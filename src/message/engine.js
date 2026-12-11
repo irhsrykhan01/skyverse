@@ -253,7 +253,6 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const plainText = getMessageText(message);
     const quotedContext = getContextInfo(message);
     const quotedStanzaId = quotedContext?.stanzaId ?? null;
-    const activeGame = quotedStanzaId ? isBombReply(senderJid, { chatId, stanzaId: quotedStanzaId }) : false;
     const mathQuizReply = isGroupChat && quotedStanzaId
       ? isMathQuizReply(senderJid, { chatId, stanzaId: quotedStanzaId })
       : false;
