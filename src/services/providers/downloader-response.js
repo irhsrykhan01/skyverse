@@ -39,7 +39,7 @@ async function validatePublicMediaUrl(value) {
     throw Object.assign(new Error('URL media harus menggunakan HTTP(S) tanpa kredensial.'), { retryable: false });
   }
 
-  const hostname = parsed.hostname.toLowerCase().replace(/^\\[|\\]$/g, '');
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (!hostname || hostname === 'localhost' || hostname.endsWith('.localhost')
     || hostname.endsWith('.local') || hostname.endsWith('.internal')
     || hostname.endsWith('.test') || hostname.endsWith('.invalid')) {
@@ -125,6 +125,13 @@ function collectUrls(value, path = [], output = [], seen = new Set()) {
     collectUrls(child, [...path, key.toLowerCase()], output, seen);
   }
   return output;
+}
+
+export function classifyDownloaderMedia(item, url) {
+  const mime = String(item?.mimeType ?? item?.mimetype ?? item?.type ?? '').toLowerCase();
+  if (mime.includes('image') || /\.(?:jpe?g|png|webp|gif)(?:$|\?)/i.test(String(url))) return 'image';
+  if (mime.includes('audio') || /\.(?:mp3|m4a|aac|ogg|opus|wav|flac)(?:$|\?)/i.test(String(url))) return 'audio';
+  return 'video';
 }
 
 function scoreCandidate(candidate, preferredTerms = []) {
@@ -231,13 +238,11 @@ export async function replyWithDownloaderMedia(ctx, response, { kind = 'video', 
   const mediaItems = Array.isArray(result) ? result
     : [result?.medias, result?.items, result?.data].find(Array.isArray) ?? [];
   if (mediaItems.length) {
+    let sent = 0;
     for (const item of mediaItems.slice(0, 10)) {
       const url = findDownloaderUrl(item, { kind: 'auto' });
       if (!url) continue;
-      const mime = String(item?.mimeType ?? item?.mimetype ?? item?.type ?? '').toLowerCase();
-      const image = mime.includes('image') || /\\.(?:jpe?g|png|webp|gif)(?:$|\\?)/i.test(url);
-      const audio = mime.includes('audio') || /\\.(?:mp3|m4a|aac|ogg|opus|wav|flac)(?:$|\\?)/i.test(url);
-      const mediaKind = image ? 'image' : audio ? 'audio' : 'video';
+      const mediaKind = classifyDownloaderMedia(item, url);
       if (kind === 'video' && mediaKind === 'audio') continue;
       if (kind === 'audio' && mediaKind !== 'audio') continue;
       if (kind === 'image' && mediaKind !== 'image') continue;
@@ -249,7 +254,9 @@ export async function replyWithDownloaderMedia(ctx, response, { kind = 'video', 
           ? { mimetype: item?.mimeType ?? item?.mimetype ?? 'image/jpeg', caption }
           : { mimetype: item?.mimeType ?? item?.mimetype ?? 'video/mp4', caption };
       await ctx.media.send(media, mediaKind, sendOptions);
+      sent += 1;
     }
+    if (!sent) throw new Error('Provider tidak mengembalikan media yang cocok dengan jenis permintaan.');
     return;
   }
   const slideImages = Array.isArray(result?.images) ? result.images.filter(isMediaUrl) : [];
