@@ -269,6 +269,10 @@ const config = loadConfig({});
 const registry = await createCommandRegistry();
 const providers = createProviderManager(config);
 const visibleCommands = registry.all({ includeHidden: false });
+assert(registry.resolve('delete')?.permission === 'admin', 'Delete command must require admin permission.');
+assert(registry.resolve('kick')?.permission === 'admin', 'Kick command must require admin permission.');
+assert(registry.resolve('reseteco')?.permission === 'admin', 'Economy reset command must require admin permission.');
+assert(registry.resolve('createcode')?.permission === 'admin', 'Redeem code creation must require admin permission.');
 const visibleNames = new Set(visibleCommands.map((command) => command.name));
 
 for (const required of ['menu', 'help', 'ping', 'info', 'owner', 'balance', 'claim', 'sticker', 'brat', 'bratvid', 'iqc', 'smeme', 'stickerwatermark', 'tomp3', 'tomp4', 'toimg', 'tovideo', 'tovn', 'texttoqr', 'hd', 'removebg', 'warn', 'unwarn', 'delete', 'instagram', 'youtube', 'ytmp3', 'pinterest', 'capcut', 'twitter', 'tictactoe', 'mathquiz']) assert(visibleNames.has(required), `Missing visible command: ${required}`);
