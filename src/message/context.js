@@ -34,7 +34,7 @@ function getQuotedStanzaId(message) {
 
 export function createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, resolveNewsletterMessage }) {
   const chatId = message.key?.remoteJid ?? '';
-  const senderJid = getSenderJid(message);
+  const senderJid = getSenderJid(message, socket);
   const directPhoneJid = getSenderPhoneJid(message);
   const chatType = getChatType(chatId);
   const isGroup = isGroupJid(chatId);
