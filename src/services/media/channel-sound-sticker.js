@@ -80,7 +80,7 @@ export async function toChannelSoundSticker(buffer) {
       args.push(
         '-t', String(seconds),
         '-map', hasVideo ? '0:v:0' : '0:v:0',
-        '-vf', `scale=512:512:force_original_aspect_ratio=increase:flags=lanczos,crop=512:512,fps=${fps},setsar=1,format=yuva420p`,
+        '-vf', `scale=512:512:force_original_aspect_ratio=increase:flags=bicubic,crop=512:512,fps=${fps},setsar=1,format=yuva420p`,
         '-c:v', 'libwebp',
         '-lossless', '0',
         '-compression_level', '3',
