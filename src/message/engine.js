@@ -278,9 +278,11 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (mathQuizReply && /^-?\d+$/.test(plainText)) {
       const result = answerMathQuiz(senderJid, plainText, { chatId });
       if (result.ok && result.result === 'win') {
-        economy.addCoins(senderJid, result.reward, 'game:mathquiz:win');
+        const credit = economy.addCoins(senderJid, result.reward, 'game:mathquiz:win');
         await economy.persist();
-        await socket.sendMessage(chatId, { text: `✅ Jawaban benar! +${result.reward} 🪙` }, { quoted: message });
+        await socket.sendMessage(chatId, { text: credit.ok
+          ? `✅ Jawaban benar! +${result.reward} 🪙`
+          : '✅ Jawaban benar! Saldo Coin sudah mencapai batas aman, reward tidak ditambahkan.' }, { quoted: message });
       } else if (result.ok) {
         await socket.sendMessage(chatId, { text: `Belum tepat. Jawaban yang benar: ${result.answer}. Coba lagi nanti!` }, { quoted: message });
       } else {
@@ -333,13 +335,13 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         const sent = await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → ✅', '', 'Pilih angka berikutnya!', '', result.board, '', 'Ketikkan angka dan Reply pesan ini.'].join('\n') }, { quoted: message });
         updateBombMessage(senderJid, sent?.key?.id ?? null);
       } else if (result.result === 'win') {
-        economy.addCoins(senderJid, result.reward, 'game:bomb:win');
+        const credit = economy.addCoins(senderJid, result.reward, 'game:bomb:win');
         await economy.persist();
-        await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → ✅', '🏆 *BOMB GAME MENANG!*', '+' + result.reward + ' 🪙'].join('\n') }, { quoted: message });
+        await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → ✅', '🏆 *BOMB GAME MENANG!*', credit.ok ? '+' + result.reward + ' 🪙' : 'Saldo Coin mencapai batas aman; reward tidak ditambahkan.'].join('\n') }, { quoted: message });
       } else {
-        economy.addCoins(senderJid, result.reward, 'game:bomb:loss');
+        const credit = economy.addCoins(senderJid, result.reward, 'game:bomb:loss');
         await economy.persist();
-        await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → 💣', '', 'BOOM!! 💥💥', 'Game selesai!', '+' + result.reward + ' 🪙'].join('\n') }, { quoted: message });
+        await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → 💣', '', 'BOOM!! 💥💥', 'Game selesai!', credit.ok ? '+' + result.reward + ' 🪙' : 'Saldo Coin mencapai batas aman; reward tidak ditambahkan.'].join('\n') }, { quoted: message });
       }
       return;
     }
