@@ -17,7 +17,7 @@ import { startMathQuiz, getMathQuiz, answerMathQuiz, stopMathQuiz, formatMathQue
 import { startTicTacToe, getTicTacToe, playTicTacToe, surrenderTicTacToe, renderBoard } from '../games/tictactoe.js';
 import { renderTicTacToe } from '../platform/whatsapp/tictactoe-canvas.js';
 import { economyDefaults, EconomyManager } from '../economy/manager.js';
-import { normalizePhoneNumber } from '../security/identity.js';
+import { normalizePhoneNumber, createIdentity } from '../security/identity.js';
 import { createRichMessage, htmlToText } from '../platform/whatsapp/rich.js';
 import { proto } from '@whiskeysockets/baileys';
 import { installWAPProtoSoundStickerPatch } from '../platform/whatsapp/sound-sticker-proto.js';
@@ -94,6 +94,13 @@ assert(resolveSenderJid(groupPrimaryLid, {}) === '12345@lid', 'Group context mus
 assert(resolveSenderPhoneJid(groupPrimaryLid, '12345@lid') === '628123456789@s.whatsapp.net', 'Group alternate PN must remain available as phone metadata.');
 assert(resolveSenderPhoneJid({ key: { participant: '12345@lid', participantAlt: '67890@lid' } }, '12345@lid') === null, 'A LID must never be treated as a phone JID.');
 assert(resolveSenderPhoneJid({ key: { participant: '628123456789@s.whatsapp.net', participantAlt: '12345@lid' } }, '628123456789@s.whatsapp.net') === '628123456789@s.whatsapp.net', 'Primary PN must be preserved when the alternate address is a LID.');
+const ownerIdentity = createIdentity({ config: { ownerNumber: '628123456789' } });
+assert(ownerIdentity.isOwner('628123456789@s.whatsapp.net'), 'Configured owner phone JID was not recognized.');
+assert(ownerIdentity.isOwner('628123456789:4@s.whatsapp.net'), 'Configured owner device-suffixed phone JID was not recognized.');
+assert(ownerIdentity.isOwner('+628123456789'), 'Configured owner plain phone number was not recognized.');
+assert(!ownerIdentity.isOwner('628123456789@lid'), 'A numeric LID must not impersonate the configured owner.');
+assert(!ownerIdentity.isOwner('628123456789@g.us'), 'A group JID must not impersonate the configured owner.');
+assert(!ownerIdentity.isOwner('628123456788@s.whatsapp.net'), 'An unrelated phone JID was incorrectly recognized as owner.');
 const channelRelayCapture = {};
 await relayChannelSoundSticker({
   generateMessageTag: () => 'CHANNEL-STICKER-SMOKE',
