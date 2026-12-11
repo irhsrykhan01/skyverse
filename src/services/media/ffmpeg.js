@@ -115,14 +115,27 @@ function isAnimatedWebp(buffer) {
   return false;
 }
 
+function describeByteLimit(maxBytes) {
+  return maxBytes < 1024 * 1024
+    ? `${Math.ceil(maxBytes / 1024)} KB`
+    : `${Math.ceil(maxBytes / 1024 / 1024)} MB`;
+}
+
+function addOutputFileLimit(args, outputPath, maxBytes) {
+  if (args.at(-1) !== outputPath) throw new Error('Output FFmpeg tidak berada pada posisi terakhir.');
+  args.splice(args.length - 1, 0, '-fs', String(maxBytes + 1));
+  return args;
+}
+
 async function readFileBounded(path, maxBytes, label) {
+  const limit = describeByteLimit(maxBytes);
   const metadata = await stat(path);
   if (metadata.size > maxBytes) {
-    throw new Error(`${label} melewati batas ukuran ${Math.round(maxBytes / 1024 / 1024)} MB.`);
+    throw new Error(`${label} melewati batas ukuran ${limit}.`);
   }
   const buffer = await readFile(path);
   if (buffer.length > maxBytes) {
-    throw new Error(`${label} melewati batas ukuran ${Math.round(maxBytes / 1024 / 1024)} MB.`);
+    throw new Error(`${label} melewati batas ukuran ${limit}.`);
   }
   return buffer;
 }
@@ -149,7 +162,9 @@ async function withTempMedia(input, outputExtension, buildArgs, maxOutputBytes =
   try {
     if (!Buffer.isBuffer(input) || input.length < 16) throw new Error('Input media kosong atau tidak valid.');
     await writeFile(inputPath, input);
-    await runProcess('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...buildArgs(inputPath, outputPath)]);
+    const args = buildArgs(inputPath, outputPath);
+    addOutputFileLimit(args, outputPath, maxOutputBytes);
+    await runProcess('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args]);
     const output = await readFileBounded(outputPath, maxOutputBytes, 'Hasil konversi media');
     if (output.length < 16) throw new Error('FFmpeg tidak menghasilkan output yang valid.');
     await runProcess('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', outputPath, '-f', 'null', '-']);
@@ -181,7 +196,9 @@ async function animatedWebpToVideo(buffer) {
   try {
     const frames = await extractAnimatedFrames(buffer, dir);
     const outputPath = join(dir, 'output.mp4');
-    await runProcess('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-framerate', '30', '-i', join(dir, 'frame-%04d.webp'), '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-movflags', '+faststart', '-frames:v', String(frames.length), outputPath]);
+    const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-framerate', '30', '-i', join(dir, 'frame-%04d.webp'), '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-movflags', '+faststart', '-frames:v', String(frames.length), outputPath];
+    addOutputFileLimit(args, outputPath, MAX_MEDIA_OUTPUT_BYTES);
+    await runProcess('ffmpeg', args);
     const output = await readFileBounded(outputPath, MAX_MEDIA_OUTPUT_BYTES, 'Video hasil ekstraksi WebP');
     if (output.length < 1024) throw new Error('Video hasil ekstraksi WebP kosong atau terlalu kecil.');
     await runProcess('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', outputPath, '-f', 'null', '-']);
@@ -219,14 +236,16 @@ async function framesToAnimatedWebp(frames) {
     }
 
     const outputPath = join(dir, 'bratvid.webp');
-    await runProcess('ffmpeg', [
+    const args = [
       '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
       '-framerate', '3',
       '-i', join(dir, 'frame-%04d.webp'),
       '-vf', `${scaleFilter()},format=rgba`,
       '-c:v', 'libwebp', '-lossless', '0', '-q:v', '55',
       '-compression_level', '6', '-loop', '0', '-an', '-f', 'webp', outputPath,
-    ]);
+    ];
+    addOutputFileLimit(args, outputPath, MAX_ANIMATED_STICKER_BYTES);
+    await runProcess('ffmpeg', args);
 
     const output = await readFileBounded(outputPath, MAX_ANIMATED_STICKER_BYTES, 'BratVid');
     if (output.length < 16) throw new Error('FFmpeg tidak menghasilkan BratVid yang valid.');
@@ -349,7 +368,7 @@ export async function toSoundSticker(buffer) {
     const maxStickerBytes = SOUND_STICKER_MAX_BYTES;
 
     const encodeSticker = async ({ size, fps, quality }) => {
-      await runProcess("ffmpeg", [
+      const args = [
         "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
         "-i", inputPath, "-t", String(seconds),
         "-map", "0:v:0", "-an",
@@ -358,7 +377,9 @@ export async function toSoundSticker(buffer) {
         "-c:v", "libwebp", "-lossless", "0", "-quality", String(quality),
         "-compression_level", "6", "-preset", "picture",
         "-loop", "0", "-f", "webp", outputPath,
-      ]);
+      ];
+      addOutputFileLimit(args, outputPath, maxStickerBytes);
+      await runProcess("ffmpeg", args);
       if ((await stat(outputPath)).size > maxStickerBytes) return null;
       const candidate = await readFileBounded(outputPath, maxStickerBytes, 'Sound sticker');
       if (!isAnimatedWebp(candidate)) throw new Error("FFmpeg tidak menghasilkan animasi WebP yang valid.");
@@ -383,14 +404,16 @@ export async function toSoundSticker(buffer) {
       throw new Error("Video terlalu kompleks untuk batas 500 KB. Kompresor sudah mencoba beberapa kombinasi resolusi, FPS, dan kualitas tanpa memotong durasi. Coba video yang lebih singkat atau gerakannya lebih sederhana.");
     }
 
-    await runProcess("ffmpeg", [
+    const audioArgs = [
       "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
       "-i", inputPath, "-t", String(seconds),
       "-map", "0:a:0", "-vn", "-map_metadata", "-1", "-map_chapters", "-1",
       "-c:a", "libopus", "-b:a", "64k", "-vbr", "on",
       "-application", "audio", "-frame_duration", "20",
       "-ar", "48000", "-ac", "1", "-f", "ogg", audioPath,
-    ]);
+    ];
+    addOutputFileLimit(audioArgs, audioPath, 950 * 1024);
+    await runProcess("ffmpeg", audioArgs);
     const audio = await readFileBounded(audioPath, 950 * 1024, 'Audio sound sticker');
     if (audio.length < 100 || audio.subarray(0, 4).toString("ascii") !== "OggS") throw new Error("Audio Opus hasil konversi tidak valid.");
     return {
