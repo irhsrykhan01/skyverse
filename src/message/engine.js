@@ -33,6 +33,10 @@ export function isSupportedIncomingChat(chatId) {
   return getIncomingChatKind(chatId) !== 'unsupported';
 }
 
+export function shouldQueueIncomingMessage(message) {
+  return isSupportedIncomingChat(message?.key?.remoteJid);
+}
+
 function displaySender(jid, phoneJid, chatId) {
   if (chatId?.endsWith('@newsletter')) return 'Channel';
   if (chatId?.endsWith('@broadcast')) return 'Broadcast';
@@ -124,8 +128,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   function enqueueMessage(socket, message) {
     if (socket !== activeSocket) return;
     const chatId = message?.key?.remoteJid;
-    // SkyVerse intentionally remains group-only; private chats and channels are ignored.
-    if (typeof chatId !== 'string' || !chatId.endsWith('@g.us')) return;
+    if (!shouldQueueIncomingMessage(message)) return;
     if (pendingMessages >= MAX_PENDING_MESSAGES) {
       logger.warn('Message queue is full; incoming message skipped.', { chatId, limit: MAX_PENDING_MESSAGES });
       return;
