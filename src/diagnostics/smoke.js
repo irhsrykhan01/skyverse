@@ -39,7 +39,8 @@ assert(!isSupportedIncomingChat('status@broadcast'), 'Status/broadcast messages 
 assert(!isSupportedIncomingChat('123456789@broadcast'), 'Broadcast messages must remain excluded.');
 const safeAuth = resolveSafeAuthPath('./sessions/whatsapp', process.cwd());
 assert(safeAuth === resolve(process.cwd(), './sessions/whatsapp'), 'Safe auth path resolver changed a valid session directory.');
-for (const unsafePath of ['.', '..', '../outside', resolve(process.cwd(), '..', 'outside')]) {
+assert(resolveSafeAuthPath('./sessions/secondary', process.cwd()) === resolve(process.cwd(), './sessions/secondary'), 'A separate session directory under ./sessions should be accepted.');
+for (const unsafePath of ['.', '..', '../outside', './sessions', './data', './src', resolve(process.cwd(), '..', 'outside')]) {
   let rejected = false;
   try { resolveSafeAuthPath(unsafePath, process.cwd()); } catch { rejected = true; }
   assert(rejected, `Unsafe AUTH_PATH was accepted: ${unsafePath}`);
@@ -58,6 +59,7 @@ const invalidAudioFixture = Buffer.alloc(32); invalidAudioFixture.write('HTML');
 assert(isLikelyProviderMediaBuffer(oggFixture, 'audio'), 'Ogg media signature was rejected.');
 assert(isLikelyProviderMediaBuffer(mp3Fixture, 'audio'), 'MP3 media signature was rejected.');
 assert(!isLikelyProviderMediaBuffer(invalidAudioFixture, 'audio'), 'Invalid audio payload was accepted.');
+assert(!economy.createCode({ code: 'OVERSIZE', amount: Number.MAX_SAFE_INTEGER, maxUses: 1, createdBy: p1 }).ok, 'Redeem code reward limit was not enforced.');
 assert(extractInviteCode('https://www.whatsapp.com/channel/AbCdEf123') === 'AbCdEf123', 'WhatsApp Channel www invite URL parsing failed.');
 const lidParticipant = { id: '12345@lid', pn: '628123456789@s.whatsapp.net' };
 assert(findGroupParticipant([lidParticipant], '628123456789@s.whatsapp.net') === lidParticipant, 'Group participant alias lookup failed.');
