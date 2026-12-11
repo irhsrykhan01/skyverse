@@ -21,6 +21,14 @@ const MAX_LID_MAPPINGS = 10_000;
 const CACHE_PRUNE_INTERVAL = 15_000;
 const USER_INPUT_PREFIXES = ['USER_INPUT:', 'USER_INPUT_MEDIA:'];
 
+export function isSupportedIncomingChat(chatId) {
+  return typeof chatId === 'string' && (
+    chatId.endsWith('@g.us')
+    || chatId.endsWith('@newsletter')
+    || /@(s\\.whatsapp\\.net|lid|hosted\\.lid)$/.test(chatId)
+  );
+}
+
 function displaySender(jid, phoneJid, chatId) {
   if (chatId?.endsWith('@newsletter')) return 'Channel';
   if (chatId?.endsWith('@broadcast')) return 'Broadcast';
@@ -235,7 +243,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (isGroupChat) rememberGroupMessage(message);
     const messageId = message.key?.id;
     const senderJid = message.key?.participant || message.key?.participantAlt || chatId;
-    if (!chatId || !messageId || STATUS_JIDS.has(chatId) || message.key?.fromMe) return;
+    if (!chatId || !messageId || STATUS_JIDS.has(chatId) || (message.key?.fromMe && !isChannelChat)) return;
     const dedupKey = `${chatId}:${messageId}`;
     const seenAt = seen.get(dedupKey);
     if (seenAt && Date.now() - seenAt <= seenTtl) return;
@@ -330,7 +338,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     logger.info(`Dari ${displaySender(senderJid, senderPhoneJid, chatId)} = ${parsed.raw}`);
     const command = registry.resolve(parsed.name);
     if (!command) return;
-    if (isPrivateChat && !['setchannel', 'schannel', 'sendstc'].includes(command.name)) return;
+    if (isPrivateChat && !['setchannel', 'schannel', 'sendstc'].includes(command.name)) return;\n    if (isChannelChat && command.name !== 'delete') return;
 
     const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, resolveNewsletterMessage, resolveGroupMessage });
     const permission = await context.permissionLevel(command.permission);
