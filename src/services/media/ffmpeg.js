@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { injectStickerExif } from './sticker-exif.js';
 
 const MAX_STATIC_STICKER_BYTES = 100 * 1024;
 const MAX_ANIMATED_STICKER_BYTES = 500 * 1024;
@@ -397,8 +398,75 @@ export function soundStickerProfiles(duration) {
 }
 
 function soundStickerFilter(fps, size = 512) {
-  return "scale=" + size + ":" + size + ":force_original_aspect_ratio=increase:flags=lanczos" +
+  // Scale/crop before encoding; avoid expensive full-resolution filter passes.
+  return "scale=" + size + ":" + size + ":force_original_aspect_ratio=increase:flags=fast_bilinear" +
     ",crop=" + size + ":" + size + ",fps=" + fps + ",setsar=1,format=yuva420p";
+}
+
+export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
+  maxBytes = SOUND_STICKER_MAX_BYTES,
+  buildInputArgs = () => ["-i", inputPath],
+} = {}) {
+  const profiles = soundStickerProfiles(seconds);
+  const probePath = outputPath + ".probe.webp";
+  const probeDuration = Math.min(2, seconds);
+  let startIndex = 0;
+  let probeBytes = null;
+  let estimatedBytes = null;
+
+  const render = async (profile, duration, targetPath, byteLimit) => {
+    await rm(targetPath, { force: true }).catch(() => {});
+    const args = [
+      "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+      ...buildInputArgs(profile),
+      "-t", String(duration),
+      "-map", "0:v:0", "-an",
+      "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
+      "-vf", soundStickerFilter(profile.fps, profile.size),
+      "-c:v", "libwebp", "-lossless", "0", "-q:v", String(profile.quality),
+      "-compression_level", "1", "-preset", "picture",
+      "-loop", "0", "-fs", String(byteLimit + 1), "-f", "webp", targetPath,
+    ];
+    await runProcess("ffmpeg", args);
+    const size = await stat(targetPath).then((item) => item.size).catch(() => 0);
+    if (!size || size > byteLimit) return null;
+    const output = await readFileBounded(targetPath, byteLimit, "Sound sticker");
+    if (!isAnimatedWebp(output)) throw new Error("FFmpeg tidak menghasilkan animasi WebP yang valid.");
+    return output;
+  };
+
+  try {
+    // Probe only the opening two seconds; use its byte rate to choose the
+    // first full-render quality instead of encoding the entire clip repeatedly.
+    const sample = await render(profiles[0], probeDuration, probePath, maxBytes * 4);
+    if (sample) {
+      probeBytes = sample.length;
+      estimatedBytes = Math.ceil((probeBytes / probeDuration) * seconds);
+      if (estimatedBytes <= maxBytes * 0.80) startIndex = 0;
+      else if (estimatedBytes <= maxBytes) startIndex = 1;
+      else if (estimatedBytes <= maxBytes * 1.20) startIndex = 2;
+      else if (estimatedBytes <= maxBytes * 1.45) startIndex = 3;
+      else startIndex = 4;
+    }
+  } catch {
+    // Probe is advisory. A full render still determines the actual result.
+    startIndex = 0;
+  } finally {
+    await rm(probePath, { force: true }).catch(() => {});
+  }
+
+  for (let index = startIndex; index < profiles.length; index += 1) {
+    const profile = profiles[index];
+    try {
+      const sticker = await render(profile, seconds, outputPath, maxBytes);
+      if (sticker) return { sticker, profile, probeBytes, estimatedBytes, attempts: index - startIndex + 1 };
+    } catch (error) {
+      const oversized = await stat(outputPath).then((item) => item.size > maxBytes).catch(() => false);
+      if (oversized) continue;
+      throw error;
+    }
+  }
+  throw new Error("Video terlalu kompleks untuk batas 500 KB setelah probe dan profil kompresi adaptif. Coba video dengan gerakan lebih sederhana.");
 }
 
 export async function toSoundSticker(buffer) {
@@ -418,69 +486,23 @@ export async function toSoundSticker(buffer) {
     if (!hasAudio) return { sticker: await toAnimatedSticker(buffer), audio: null, seconds: Math.min(sourceDuration, 6), trimmed: false };
 
     const seconds = Math.min(sourceDuration, 30);
-    const maxStickerBytes = SOUND_STICKER_MAX_BYTES;
-
-    const encodeSticker = async ({ size, fps, quality }) => {
-      await rm(outputPath, { force: true }).catch(() => {});
-      const args = [
-        "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-        "-i", inputPath, "-t", String(seconds),
-        "-map", "0:v:0", "-an",
-        "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
-        "-vf", soundStickerFilter(fps, size),
-        "-c:v", "libwebp", "-lossless", "0", "-quality", String(quality),
-        "-compression_level", "6", "-preset", "picture",
-        "-loop", "0", "-f", "webp", outputPath,
-      ];
-      addOutputFileLimit(args, outputPath, maxStickerBytes);
-      await runProcess("ffmpeg", args);
-      if ((await stat(outputPath)).size > maxStickerBytes) return null;
-      const candidate = await readFileBounded(outputPath, maxStickerBytes, 'Sound sticker');
-      if (!isAnimatedWebp(candidate)) throw new Error("FFmpeg tidak menghasilkan animasi WebP yang valid.");
-      return candidate;
-    };
-
     const audioArgs = [
       "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
       "-i", inputPath, "-t", String(seconds),
       "-map", "0:a:0", "-vn", "-map_metadata", "-1", "-map_chapters", "-1",
-      "-c:a", "libopus", "-b:a", "64k", "-vbr", "on",
+      "-c:a", "libopus", "-b:a", "32k", "-vbr", "on",
       "-application", "audio", "-frame_duration", "20",
       "-ar", "48000", "-ac", "1", "-f", "ogg", audioPath,
     ];
     addOutputFileLimit(audioArgs, audioPath, 950 * 1024);
-
-    // Audio and sticker encode together; the process limiter caps concurrency.
     const audioResultPromise = runProcess("ffmpeg", audioArgs)
-      .then(async () => ({ audio: await readFileBounded(audioPath, 950 * 1024, 'Audio sound sticker') }))
+      .then(async () => ({ audio: await readFileBounded(audioPath, 950 * 1024, "Audio sound sticker") }))
       .then((result) => ({ result }), (error) => ({ error }));
 
-    let sticker = null;
-    let selected = null;
-    let stickerError = null;
-    for (const profile of soundStickerProfiles(seconds)) {
-      try {
-        const candidate = await encodeSticker(profile);
-        if (candidate && candidate.length <= maxStickerBytes) {
-          sticker = candidate;
-          selected = profile;
-          break;
-        }
-      } catch (error) {
-        const oversizedOutput = await stat(outputPath)
-          .then((metadata) => metadata.size > maxStickerBytes)
-          .catch(() => false);
-        if (oversizedOutput) continue;
-        stickerError = error;
-        break;
-      }
-    }
-
+    const encoded = await encodeSoundStickerWebp(inputPath, outputPath, seconds);
+    const sticker = await injectStickerExif(encoded.sticker);
+    if (sticker.length > SOUND_STICKER_MAX_BYTES) throw new Error("Sound sticker melewati batas 500 KB setelah metadata EXIF ditambahkan.");
     const audioResult = await audioResultPromise;
-    if (stickerError) throw stickerError;
-    if (!sticker) {
-      throw new Error("Video terlalu kompleks untuk batas 500 KB setelah dua belas profil kompresi adaptif. Coba video dengan gerakan lebih sederhana.");
-    }
     if (audioResult.error) throw audioResult.error;
     const audio = audioResult.result.audio;
     if (audio.length < 100 || audio.subarray(0, 4).toString("ascii") !== "OggS") {
@@ -491,10 +513,13 @@ export async function toSoundSticker(buffer) {
       audio,
       seconds,
       trimmed: sourceDuration > seconds + 0.25,
-      fps: selected?.fps ?? null,
-      quality: selected?.quality ?? null,
-      resolution: selected?.size ?? null,
+      fps: encoded.profile.fps,
+      quality: encoded.profile.quality,
+      resolution: encoded.profile.size,
       stickerBytes: sticker.length,
+      probeBytes: encoded.probeBytes,
+      estimatedStickerBytes: encoded.estimatedBytes,
+      fullRenderAttempts: encoded.attempts,
     };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
