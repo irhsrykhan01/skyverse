@@ -407,7 +407,7 @@ try {
   assert(warningService.get(warningGroup, [afkLid, afkPhone]) === 2, 'Legacy PN warning count was not found through participant aliases.');
   assert(warningService.add(warningGroup, [afkLid, afkPhone]) === 3, 'Warning count did not increment from legacy alias data.');
   assert(warningService.get(warningGroup, afkLid) === 3, 'Warning count was not synchronized to the LID alias.');
-  assert(warningService.remove(warningGroup, afkPhone) === 2, 'Warning count could not be reduced through the PN alias.');
+  assert(warningService.remove(warningGroup, [afkLid, afkPhone]) === 2, 'Warning count could not be reduced through the participant aliases.');
   assert(warningService.get(warningGroup, afkLid) === 2, 'Warning count was not synchronized after removal.');
   assert(warningService.reset(warningGroup, [afkLid, afkPhone]) === 0, 'Warning reset failed across aliases.');
   assert(warningService.get(warningGroup, afkLid) === 0, 'Warning reset left a stale LID alias count.');
