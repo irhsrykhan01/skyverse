@@ -18,11 +18,12 @@ export const command = {
     const metadata = await ctx.getGroupMetadata();
     const participant = findGroupParticipant(metadata.participants, target);
     if (!participant) throw new Error('Target bukan anggota group.');
-    const canonicalTarget = participant.id ?? target;
+    const warningAliases = [participant.id, participant.lid, participant.pn, target].filter(Boolean);
+    const mentionTarget = participant.id ?? participant.lid ?? participant.pn ?? target;
     const service = createGroupWarningService(ctx.repositories);
-    const count = service.remove(ctx.chatId, canonicalTarget);
-    await ctx.reply(`✅ Warning dikurangi.\nTarget: @${canonicalTarget.split('@')[0]}\nJumlah tersisa: ${count}`, {
-      sendOptions: { mentions: [canonicalTarget] },
+    const count = service.remove(ctx.chatId, warningAliases);
+    await ctx.reply(`✅ Warning dikurangi.\nTarget: @${mentionTarget.split('@')[0]}\nJumlah tersisa: ${count}`, {
+      sendOptions: { mentions: [mentionTarget] },
     });
   },
 };
