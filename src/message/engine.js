@@ -5,7 +5,8 @@ import { createAfkService } from '../services/afk.js';
 import { createAntideleteService } from '../services/antidelete.js';
 import { getMessageText } from './parser.js';
 import { isBombReply, guessBomb, updateBombMessage } from '../games/bomb.js';
-import { isTicTacToeReply, playTicTacToe, updateTicTacToeMessage } from '../games/tictactoe.js';
+import { isTicTacToeReply, playTicTacToe, updateTicTacToeMessage, renderBoard } from '../games/tictactoe.js';
+import { isMathQuizReply, answerMathQuiz } from '../games/mathquiz.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -226,10 +227,12 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   async function handleMessage(socket, message) {
     if (!message?.message) return;
     const chatId = message.key?.remoteJid;
-    // SkyVerse only processes messages originating from WhatsApp groups.
-    // Ignore private chats, channels, status, broadcasts, and unknown JID types.
-    if (typeof chatId !== 'string' || !chatId.endsWith('@g.us')) return;
-    prune(); rememberGroupMessage(message);
+    const isGroupChat = typeof chatId === 'string' && chatId.endsWith('@g.us');
+    const isPrivateChat = typeof chatId === 'string' && /@(s\.whatsapp\.net|lid|hosted\.lid)$/.test(chatId);
+    // Keep normal bot activity group-only, but allow the explicit private Channel workflow.
+    if (!isGroupChat && !isPrivateChat) return;
+    prune();
+    if (isGroupChat) rememberGroupMessage(message);
     const messageId = message.key?.id;
     const senderJid = message.key?.participant || message.key?.participantAlt || chatId;
     if (!chatId || !messageId || STATUS_JIDS.has(chatId) || message.key?.fromMe) return;
@@ -242,29 +245,62 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const senderPhoneJid = message.key?.participantAlt ?? message.key?.remoteJidAlt ?? lidToPn.get(senderJid) ?? null;
     repositories.users.upsert({ jid: senderJid, phoneJid: senderPhoneJid, pushName: message.pushName ?? null, isBot: false });
     if (chatId.endsWith('@g.us')) { repositories.groups.upsert({ jid: chatId }); economy.touchGroupMember(chatId, senderJid); }
-    try { await handleAfkState(socket, message, chatId, senderJid); } catch (error) { logger.debug('AFK handler failed', { error: error?.message ?? String(error) }); }
+    if (isGroupChat) {
+      try { await handleAfkState(socket, message, chatId, senderJid); } catch (error) { logger.debug('AFK handler failed', { error: error?.message ?? String(error) }); }
+    }
     if (config.autoRead) try { await socket.readMessages([message.key]); } catch (error) { logger.debug('Read receipt failed', { error: error?.message ?? String(error) }); }
 
     const plainText = getMessageText(message);
     const quotedContext = getContextInfo(message);
     const quotedStanzaId = quotedContext?.stanzaId ?? null;
     const activeGame = quotedStanzaId ? isBombReply(senderJid, { chatId, stanzaId: quotedStanzaId }) : false;
-    const richGameId = /^tictactoe:(\\d+)$/.exec(plainText);
-    const tttReply = quotedStanzaId ? isTicTacToeReply(senderJid, { chatId, stanzaId: quotedStanzaId }) : false;
-    if ((richGameId || (tttReply && /^\\d+$/.test(plainText))) && (richGameId || tttReply)) {
-      const result = playTicTacToe(senderJid, richGameId ? richGameId[1] : plainText);
+    const mathQuizReply = isGroupChat && quotedStanzaId
+      ? isMathQuizReply(senderJid, { chatId, stanzaId: quotedStanzaId })
+      : false;
+    if (mathQuizReply && /^-?\d+$/.test(plainText)) {
+      const result = answerMathQuiz(senderJid, plainText, { chatId });
+      if (result.ok && result.result === 'win') {
+        economy.addCoins(senderJid, result.reward, 'game:mathquiz:win');
+        await economy.persist();
+        await socket.sendMessage(chatId, { text: `✅ Jawaban benar! +${result.reward} 🪙` }, { quoted: message });
+      } else if (result.ok) {
+        await socket.sendMessage(chatId, { text: `Belum tepat. Jawaban yang benar: ${result.answer}. Coba lagi nanti!` }, { quoted: message });
+      } else {
+        await socket.sendMessage(chatId, { text: 'Sesi Math Quiz sudah berakhir. Mulai lagi dengan .mathquiz.' }, { quoted: message });
+      }
+      return;
+    }
+    const activeGame = quotedStanzaId ? isBombReply(senderJid, { chatId, stanzaId: quotedStanzaId }) : false;
+    const tttReply = isGroupChat && quotedStanzaId
+      ? isTicTacToeReply(senderJid, { chatId, stanzaId: quotedStanzaId })
+      : false;
+    if (tttReply && /^\d+$/.test(plainText)) {
+      const result = playTicTacToe(chatId, senderJid, plainText);
       if (!result.ok) {
-        const text = result.reason === 'occupied' ? 'Kotak itu sudah terisi. Pilih kotak lain.' : result.reason === 'invalid' ? 'Pilih kotak 1 sampai 9.' : 'Game Tic-Tac-Toe sudah tidak aktif.';
+        const text = result.reason === 'occupied'
+          ? 'Kotak itu sudah terisi. Pilih kotak lain.'
+          : result.reason === 'not_your_turn'
+            ? 'Belum giliran kamu. Tunggu pemain berikutnya.'
+            : result.reason === 'invalid'
+              ? 'Pilih kotak 1 sampai 9.'
+              : 'Game Tic-Tac-Toe sudah tidak aktif.';
         await socket.sendMessage(chatId, { text }, { quoted: message });
         return;
       }
-      const status = result.result === '❌' ? '🎉 Kamu menang!' : result.result === '⭕' ? '🤖 SkyVerse menang!' : result.result === 'draw' ? '🤝 Seri!' : 'Giliran kamu: ❌';
-      if (result.result) {
-        await socket.sendMessage(chatId, { text: ['🎮 *TIC-TAC-TOE*', '', result.board, '', status].join('\\n') }, { quoted: message });
-      } else {
-        const sent = await socket.sendMessage(chatId, { text: ['🎮 *TIC-TAC-TOE*', '', result.board, '', status, '', 'Pilih kotak lagi: reply pesan ini dengan angka 1-9.'].join('\\n') }, { quoted: message });
-        updateTicTacToeMessage(senderJid, sent?.key?.id ?? null);
-      }
+      const board = renderBoard(result.board);
+      const winnerJid = result.result === 'X' ? result.game.player1 : result.result === 'O' ? result.game.player2 : null;
+      const status = result.result === 'draw'
+        ? '🤝 Permainan seri!'
+        : winnerJid
+          ? `🏆 Pemenang: @${winnerJid.split('@')[0]}`
+          : `Giliran: @${result.game.turn.split('@')[0]}`;
+      const text = ['🎮 *TIC-TAC-TOE*', '', board, '', status,
+        ...(result.result ? [] : ['', 'Pilih kotak: reply pesan ini dengan angka 1–9.'])].join('\n');
+      const sent = await socket.sendMessage(chatId, {
+        text,
+        mentions: [winnerJid, result.game.turn].filter(Boolean),
+      }, { quoted: message });
+      if (!result.result) updateTicTacToeMessage(chatId, sent?.key?.id ?? null);
       return;
     }
 
@@ -295,6 +331,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     logger.info(`Dari ${displaySender(senderJid, senderPhoneJid, chatId)} = ${parsed.raw}`);
     const command = registry.resolve(parsed.name);
     if (!command) return;
+    if (isPrivateChat && !['setchannel', 'schannel', 'sendstc'].includes(command.name)) return;
 
     const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, resolveNewsletterMessage, resolveGroupMessage });
     const permission = await context.permissionLevel(command.permission);
