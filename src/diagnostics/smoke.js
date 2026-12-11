@@ -1,4 +1,5 @@
 import { createCommandRegistry } from '../commands/registry.js';
+import { isSupportedIncomingChat } from '../message/engine.js';
 import { loadConfig } from '../config/env.js';
 import { createProviderManager } from '../services/providers/manager.js';
 import { normalizeYouTubeUrl } from '../services/providers/public-downloader.js';
@@ -23,6 +24,13 @@ import { join } from 'node:path';
 import { getReconnectDelay } from '../platform/whatsapp/retry.js';
 import { createProviderHttpClient } from '../services/providers/http.js';
 
+assert(isSupportedIncomingChat('120363000000000000@g.us'), 'Group message routing must be enabled.');
+assert(isSupportedIncomingChat('628123456789@s.whatsapp.net'), 'Private message routing must be enabled.');
+assert(isSupportedIncomingChat('123456789@lid'), 'LID private message routing must be enabled.');
+assert(isSupportedIncomingChat('123456789@hosted.lid'), 'Hosted LID private message routing must be enabled.');
+assert(isSupportedIncomingChat('123456789@newsletter'), 'WhatsApp Channel message routing must be enabled.');
+assert(!isSupportedIncomingChat('status@broadcast'), 'Status/broadcast messages must remain excluded.');
+assert(!isSupportedIncomingChat('123456789@broadcast'), 'Broadcast messages must remain excluded.');
 assertReconnectPolicy();
 assertBoundedCachePolicy();
 await assertProviderHttpClient();
