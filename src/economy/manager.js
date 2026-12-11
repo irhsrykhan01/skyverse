@@ -8,6 +8,7 @@ const SHOP = Object.freeze([{ amount: 5, price: 100 }, { amount: 10, price: 180 
 const GAME_REWARDS = Object.freeze([{ value: 5, weight: 40 }, { value: 8, weight: 25 }, { value: 12, weight: 18 }, { value: 18, weight: 10 }, { value: 25, weight: 5 }, { value: 35, weight: 2 }]);
 const todayWIB = (timestamp = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(timestamp);
 const validInt = (value) => Number.isSafeInteger(Number(value)) ? Math.floor(Number(value)) : 0;
+const MAX_COIN_BALANCE = Number.MAX_SAFE_INTEGER;
 
 export class EconomyManager {
   constructor({ repositories, database, config = {} }) {
@@ -36,8 +37,8 @@ export class EconomyManager {
   addCoins(id, amount, reason = 'unknown', options = {}) {
     this.ensureUser(id, options);
     const value = validInt(amount);
-    if (value <= 0) return this.getCoins(id);
-    return this.repositories.economy.credit({ userJid: id, amount: value, reason }).balance;
+    if (value <= 0) return { ok: false, balance: this.getCoins(id), added: 0, reason: 'amount' };
+    return this.repositories.economy.credit({ userJid: id, amount: value, reason });
   }
   spendCoins(id, amount, reason = 'feature', options = {}) {
     this.ensureUser(id, options);
@@ -93,7 +94,12 @@ export class EconomyManager {
       const user = this.database.get('SELECT coins, last_hourly_claim FROM users WHERE jid = ?', [id]);
       const remaining = Math.max(0, HOUR - (now - (Number(user.last_hourly_claim) || 0)));
       if (remaining) { result = { ok: false, remaining, balance: Number(user.coins) || 0 }; return; }
-      const balance = (Number(user.coins) || 0) + HOURLY_REWARD;
+      const currentBalance = Math.max(0, Number(user.coins) || 0);
+      const balance = currentBalance + HOURLY_REWARD;
+      if (!Number.isSafeInteger(currentBalance) || !Number.isSafeInteger(balance) || balance > MAX_COIN_BALANCE) {
+        result = { ok: false, reason: 'balance_limit', balance: currentBalance };
+        return;
+      }
       this.database.exec('UPDATE users SET coins = ?, last_hourly_claim = ?, updated_at = ? WHERE jid = ?', [balance, now, now, id]);
       this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?,'credit',?,?,?,?)", [id, HOURLY_REWARD, balance, 'hourly:claim', now]);
       result = { ok: true, amount: HOURLY_REWARD, balance };
@@ -110,7 +116,12 @@ export class EconomyManager {
       const yesterday = todayWIB(now - DAY);
       const streak = user.last_daily_claim === yesterday ? Math.min(7, (Number(user.daily_streak) || 0) + 1) : 1;
       const amount = DAILY_REWARDS[streak - 1];
-      const balance = (Number(user.coins) || 0) + amount;
+      const currentBalance = Math.max(0, Number(user.coins) || 0);
+      const balance = currentBalance + amount;
+      if (!Number.isSafeInteger(currentBalance) || !Number.isSafeInteger(balance) || balance > MAX_COIN_BALANCE) {
+        result = { ok: false, reason: 'balance_limit', balance: currentBalance };
+        return;
+      }
       this.database.exec('UPDATE users SET coins=?,last_daily_claim=?,daily_streak=?,updated_at=? WHERE jid=?', [balance, today, streak, now, id]);
       this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?,'credit',?,?,?,?)", [id, amount, balance, 'daily:claim', now]);
       result = { ok: true, amount, balance, streak };
@@ -144,9 +155,18 @@ export class EconomyManager {
       const sender = this.database.get('SELECT coins FROM users WHERE jid=?', [from]);
       const receiver = this.database.get('SELECT coins FROM users WHERE jid=?', [to]);
       const balance = Number(sender.coins) || 0;
+      const receiverBalanceBefore = Number(receiver.coins) || 0;
+      if (!Number.isSafeInteger(balance) || !Number.isSafeInteger(receiverBalanceBefore)) {
+        result = { ok: false, reason: 'balance_limit', balance };
+        return;
+      }
       if (balance < value) { result = { ok: false, reason: 'funds', balance }; return; }
       const senderBalance = balance - value;
-      const receiverBalance = (Number(receiver.coins) || 0) + value;
+      const receiverBalance = receiverBalanceBefore + value;
+      if (!Number.isSafeInteger(receiverBalance) || receiverBalance > MAX_COIN_BALANCE) {
+        result = { ok: false, reason: 'recipient_balance_limit', balance };
+        return;
+      }
       const now = Date.now();
       this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [senderBalance, now, from]);
       this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [receiverBalance, now, to]);
@@ -175,7 +195,12 @@ export class EconomyManager {
       if (!item || (item.expires_at && Number(item.expires_at) <= Date.now()) || Number(item.uses) >= Number(item.max_uses)) { result = { ok: false }; return; }
       if (this.database.get('SELECT code FROM economy_redeem_uses WHERE code=? AND user_jid=?', [normalized,id])) { result = { ok: false, used: true }; return; }
       const user = this.database.get('SELECT coins FROM users WHERE jid=?', [id]);
-      const balance = (Number(user.coins) || 0) + Number(item.amount);
+      const currentBalance = Math.max(0, Number(user.coins) || 0);
+      const balance = currentBalance + Number(item.amount);
+      if (!Number.isSafeInteger(currentBalance) || !Number.isSafeInteger(balance) || balance > MAX_COIN_BALANCE) {
+        result = { ok: false, reason: 'balance_limit' };
+        return;
+      }
       const now = Date.now();
       this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [balance,now,id]);
       this.database.exec('UPDATE economy_redeem_codes SET uses=uses+1 WHERE code=?', [normalized]);
