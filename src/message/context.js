@@ -5,8 +5,9 @@ import { toMp3, toImage, toVideo, toSticker, toAnimatedSticker, toSoundSticker, 
 import { prepareWAMessageMedia, generateWAMessageFromContent } from '@whiskeysockets/baileys';
 import { downloadResolvedMedia } from '../services/media/resolver.js';
 
-function getSenderJid(message) {
-  return message.key?.participant || message.key?.participantAlt || message.key?.remoteJidAlt || message.key?.remoteJid || null;
+function getSenderJid(message, socket) {
+  return message.key?.participant || message.key?.participantAlt || message.key?.remoteJidAlt
+    || (message.key?.fromMe ? socket.user?.id : null) || message.key?.remoteJid || null;
 }
 
 function getSenderPhoneJid(message) {
