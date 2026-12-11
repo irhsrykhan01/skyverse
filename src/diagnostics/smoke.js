@@ -411,7 +411,11 @@ try {
   assert(hourly.ok && hourly.amount === 25, 'Hourly claim contract failed.');
   const daily = economy.claimDaily(p1, Date.now());
   assert(daily.ok && daily.streak === 1 && daily.amount === 150, 'Daily claim/streak contract failed.');
-  assert(economy.consumeLimit(p1).ok, 'Daily limit consumption failed.');
+  const limitReceipt = economy.consumeLimit(p1);
+  assert(limitReceipt.ok, 'Daily limit consumption failed.');
+  assert(economy.refundLimit(p1, limitReceipt), 'A valid limit receipt was not refunded.');
+  assert(!economy.refundLimit(p1, limitReceipt), 'A limit receipt was refunded more than once.');
+  assert(!economy.refundLimit(p1, { ok: true, source: 'bonus' }), 'A forged limit receipt was accepted.');
   assert(economy.buyLimit(p1, 5).ok, 'Limit shop purchase failed.');
   assert(economy.transfer(p1, p2, 100).ok, 'Coin transfer failed.');
   assert(economy.createCode({ code: 'SMOKETEST', amount: 50, maxUses: 2, createdBy: 'owner' }).ok, 'Redeem code creation failed.');
