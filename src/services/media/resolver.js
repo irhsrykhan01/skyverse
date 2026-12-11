@@ -1,6 +1,7 @@
 import { downloadMediaMessage, getContentType, normalizeMessageContent } from '@whiskeysockets/baileys';
 
 export const USER_INPUT_MEDIA_ERROR_PREFIX = 'USER_INPUT_MEDIA:';
+const MAX_WHATSAPP_MEDIA_BYTES = 50 * 1024 * 1024;
 
 function unwrapContextInfo(content) {
   return content?.extendedTextMessage?.contextInfo ??
@@ -122,6 +123,11 @@ export async function downloadResolvedMedia({ socket, message, retries = 2, logg
     if (!descriptor) throw new Error(`${USER_INPUT_MEDIA_ERROR_PREFIX}Reply/Kirimkan gambar, video, audio, sticker, atau dokumen media terlebih dahulu!`);
 
     try {
+      const declaredSize = Number(descriptor.node?.fileLength ?? 0);
+      if (Number.isFinite(declaredSize) && declaredSize > MAX_WHATSAPP_MEDIA_BYTES) {
+        throw new Error(`Media terlalu besar. Batas unduhan ${Math.round(MAX_WHATSAPP_MEDIA_BYTES / 1024 / 1024)} MB.`);
+      }
+
       const buffer = await downloadMediaMessage(
         descriptor.message,
         'buffer',
@@ -131,6 +137,10 @@ export async function downloadResolvedMedia({ socket, message, retries = 2, logg
           reuploadRequest: async (requestMessage) => socket.updateMediaMessage(requestMessage),
         },
       );
+
+      if (!Buffer.isBuffer(buffer) || buffer.length > MAX_WHATSAPP_MEDIA_BYTES) {
+        throw new Error(`Media terlalu besar atau hasil unduhan tidak valid. Batas ${Math.round(MAX_WHATSAPP_MEDIA_BYTES / 1024 / 1024)} MB.`);
+      }
 
       if (!plausibleSignature(buffer, descriptor)) {
         throw new Error(`Media ${descriptor.type} hasil download tidak valid atau terpotong (buffer ${buffer?.length ?? 0} byte).`);
