@@ -443,9 +443,26 @@ assert(longSoundStickerProfiles.slice(5, 7).every((profile) => profile.size === 
 assert(longSoundStickerProfiles[7].size === 384 && longSoundStickerProfiles[8].size === 320, 'Resolution fallback must begin at 384px and reduce gradually.');
 assert(longSoundStickerProfiles.at(-1).size === 128 && longSoundStickerProfiles.at(-1).fps === 2, 'Emergency fallback must remain available for difficult videos.');
 assert(longSoundStickerProfiles.every((profile) => profile.fps >= 1 && profile.fps * 30 <= 450), 'Sound sticker frame count must stay within the configured frame budget.');
-const soundStickerFixture = proto.Message.fromObject({ stickerMessage: { mimetype: 'image/webp', url: 'https://example.invalid/sticker.webp', audioMessage: { mimetype: 'audio/ogg; codecs=opus', seconds: 2, ptt: false }, stickerEmoji: '🎵' } });
-const soundStickerRoundTrip = proto.Message.decode(proto.Message.encode(soundStickerFixture).finish());
-assert(soundStickerRoundTrip.stickerMessage?.audioMessage?.mimetype === 'audio/ogg; codecs=opus', 'Sound sticker WAProto encode/decode regression.');
+const soundStickerFixture = proto.Message.fromObject({
+  audioStickerMessage: {
+    message: {
+      stickerMessage: {
+        mimetype: 'image/webp',
+        url: 'https://example.invalid/sticker.webp',
+        isAnimated: true,
+        width: 512,
+        height: 512,
+        audioMessage: { mimetype: 'audio/ogg; codecs=opus', seconds: 2, ptt: false },
+        stickerEmoji: '🎵',
+      },
+    },
+  },
+});
+const soundStickerWire = proto.Message.encode(soundStickerFixture).finish();
+assert(soundStickerWire.includes(Buffer.from([0xb2, 0x08])), 'Sound sticker wire payload is missing top-level protobuf field 134.');
+const soundStickerRoundTrip = proto.Message.decode(soundStickerWire);
+assert(soundStickerRoundTrip.audioStickerMessage?.message?.stickerMessage?.audioMessage?.mimetype === 'audio/ogg; codecs=opus', 'Sound sticker wrapper/audio protobuf round-trip regression.');
+assert(soundStickerRoundTrip.stickerMessage?.audioMessage?.mimetype === 'audio/ogg; codecs=opus', 'Flattened sound sticker compatibility alias is missing.');
 assert(soundStickerRoundTrip.stickerMessage?.stickerEmoji === '🎵', 'Sound sticker emoji WAProto round-trip regression.');
 assert(typeof downloadResolvedMedia === 'function', 'Central media downloader export is missing.');
 assert(typeof resolveMediaTarget === 'function', 'Media target resolver export is missing.');
