@@ -10,6 +10,7 @@ import { getIncomingChatKind, isSupportedIncomingChat, shouldQueueIncomingMessag
 import { createMessageContext, resolveSenderJid, resolveSenderPhoneJid, isGroupAdminParticipant } from '../message/context.js';
 import { loadConfig } from '../config/env.js';
 import { createProviderManager } from '../services/providers/manager.js';
+import { createMakerProvider } from '../services/providers/makers.js';
 import { normalizeYouTubeUrl } from '../services/providers/public-downloader.js';
 import * as media from '../services/media/index.js';
 import { soundStickerProfiles, encodeSoundStickerWebp } from '../services/media/ffmpeg.js';
@@ -431,6 +432,18 @@ assert(registry.resolve('x')?.name === 'twitter', 'Twitter/X command alias regre
 assert(registry.resolve('mf') === undefined, 'Removed MediaFire alias is still resolvable.');
 assert(typeof providers.makers?.brat === 'function', 'Maker provider is missing brat().');
 assert(typeof providers.makers?.bratFrames === 'function', 'Maker provider is missing bratFrames().');
+const bratRequests = [];
+const bratFixture = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0]);
+const bratFixtureProvider = createMakerProvider({
+  bratBaseUrl: 'https://brat-fixture.invalid',
+  fetchImpl: async (url) => {
+    bratRequests.push(new URL(url).searchParams.get('text'));
+    return new Response(bratFixture, { status: 200, headers: { 'content-type': 'image/png' } });
+  },
+});
+const bratFixtureFrames = await bratFixtureProvider.bratFrames('hello world');
+assert(bratRequests.join('|') === 'hello|hello world', 'BratVid must request exactly the first word and complete phrase.');
+assert(bratFixtureFrames.length === 2 && bratFixtureFrames.every((frame) => Buffer.isBuffer(frame)), 'BratVid must return two image frame buffers.');
 assert(typeof providers.makers?.iqc === 'function', 'Maker provider is missing iqc().');
 assert(config.bratBaseUrl === 'https://aqul-brat.hf.space', 'Default Brat provider URL regression.');
 assert(config.nexrayBaseUrl === 'https://api.nexray.web.id', 'Default Nexray provider URL regression.');
