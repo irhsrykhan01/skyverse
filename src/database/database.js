@@ -14,30 +14,42 @@ export async function createDatabase(databasePath, logger) {
 
   const backupPath = databasePath + '.backup';
   let database;
+  let primaryCandidate = null;
   try {
-    database = new SQL.Database(await readFile(databasePath));
+    primaryCandidate = new SQL.Database(await readFile(databasePath));
+    const integrity = primaryCandidate.exec('PRAGMA quick_check;');
+    if (integrity[0]?.values?.[0]?.[0] !== 'ok') throw new Error('Primary SQLite integrity check failed.');
+    database = primaryCandidate;
+    primaryCandidate = null;
     logger.info('SQLite database loaded', { path: databasePath });
   } catch (error) {
+    primaryCandidate?.close();
     const primaryMissing = error?.code === 'ENOENT';
+    let backupCandidate = null;
     try {
-      database = new SQL.Database(await readFile(backupPath));
+      backupCandidate = new SQL.Database(await readFile(backupPath));
+      const integrity = backupCandidate.exec('PRAGMA quick_check;');
+      if (integrity[0]?.values?.[0]?.[0] !== 'ok') throw new Error('Backup SQLite integrity check failed.');
       if (primaryMissing) {
-        logger.warn('Primary SQLite database is missing; recovered from the backup snapshot.', { backupPath });
+        logger.warn('Primary SQLite database is missing; recovered from the verified backup snapshot.', { backupPath });
       } else {
         const quarantinedPath = databasePath + '.corrupt-' + Date.now();
         await rename(databasePath, quarantinedPath);
-        logger.warn('Primary SQLite database could not be opened; recovered from backup and preserved the damaged file.', {
+        logger.warn('Primary SQLite database failed integrity validation; recovered from verified backup and preserved the damaged file.', {
           backupPath, quarantinedPath,
         });
       }
+      database = backupCandidate;
+      backupCandidate = null;
     } catch (backupError) {
+      backupCandidate?.close();
       if (primaryMissing && backupError?.code === 'ENOENT') {
         database = new SQL.Database();
         logger.info('SQLite database created', { path: databasePath });
       } else if (primaryMissing) {
-        throw new Error('Primary SQLite database is missing and its backup could not be opened.', { cause: backupError });
+        throw new Error('Primary SQLite database is missing and its backup could not be verified.', { cause: backupError });
       } else {
-        throw new AggregateError([error, backupError], 'Primary SQLite database and backup could not be opened.');
+        throw new AggregateError([error, backupError], 'Primary SQLite database and backup could not be verified.');
       }
     }
   }
