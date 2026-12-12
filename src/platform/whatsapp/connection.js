@@ -183,6 +183,19 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
       + ', AUTH_PATH=' + formatSafeAuthPath(authPath)
     );
     const pairingState = { requested: false };
+    const pollMessageStore = new Map();
+    const getStoredMessage = async (key) => pollMessageStore.get(String(key?.remoteJid || '') + ':' + String(key?.id || ''));
+    const cacheStoredMessage = (message) => {
+      const key = message?.key;
+      if (!key?.remoteJid || !key?.id || !message?.message) return false;
+      const hasPoll = message.message.pollCreationMessage || message.message.pollCreationMessageV2 || message.message.pollCreationMessageV3;
+      if (!hasPoll) return false;
+      const cacheKey = String(key.remoteJid) + ':' + String(key.id);
+      pollMessageStore.delete(cacheKey);
+      pollMessageStore.set(cacheKey, message.message);
+      while (pollMessageStore.size > 500) pollMessageStore.delete(pollMessageStore.keys().next().value);
+      return true;
+    };
 
     const currentSocket = makeWASocket({
       ...(version ? { version } : {}),
@@ -197,8 +210,11 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
       generateHighQualityLinkPreview: false,
       syncFullHistory: false,
       qrTimeout: 180_000,
+      getMessage: getStoredMessage,
     });
 
+    currentSocket.skyverseGetMessage = getStoredMessage;
+    currentSocket.skyverseCacheMessage = cacheStoredMessage;
     socket = currentSocket;
 
     currentSocket.ev.on('creds.update', () => {

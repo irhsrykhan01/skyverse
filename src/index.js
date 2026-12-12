@@ -10,6 +10,7 @@ import { createProviderManager } from './services/providers/manager.js';
 import { EconomyManager } from './economy/manager.js';
 import { migrateEconomySchema } from './economy/schema.js';
 import { migrateGameSchema } from './games/schema.js';
+import { migrateAttendanceSchema, createAttendanceService } from './services/attendance.js';
 import { createLogger } from './utils/logger.js';
 import { reportError } from './utils/error-handler.js';
 import { installWAPProtoSoundStickerPatch } from './platform/whatsapp/sound-sticker-proto.js';
@@ -64,8 +65,10 @@ async function main() {
   const database = await createDatabase(config.databasePath, logger);
   migrateEconomySchema(database);
   migrateGameSchema(database);
+  migrateAttendanceSchema(database);
   const repositories = createRepositories(database);
   const economy = new EconomyManager({ repositories, database, config });
+  const attendance = createAttendanceService({ database, economy, repositories });
   const registry = await createCommandRegistry();
   logger.info(`Memuat ${registry.all().length} command.`);
 
@@ -84,6 +87,7 @@ async function main() {
     repositories,
     economy,
     providers,
+    attendance,
   });
   lifecycle = createLifecycle({ logger, whatsapp, database });
 

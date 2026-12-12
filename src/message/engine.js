@@ -4,7 +4,7 @@ import { setBoundedCacheEntry } from '../utils/bounded-cache.js';
 import { createAfkService } from '../services/afk.js';
 import { createAntideleteService } from '../services/antidelete.js';
 import { getMessageText } from './parser.js';
-import { proto } from '@whiskeysockets/baileys';
+import { proto, getAggregateVotesInPollMessage } from '@whiskeysockets/baileys';
 import { renderGroupGreetingCard } from '../platform/whatsapp/group-greeting-canvas.js';
 import { isBombReply, guessBomb, updateBombMessage } from '../games/bomb.js';
 import { isTicTacToeReply, playTicTacToe, playTicTacToeAI, updateTicTacToeMessage, renderBoard } from '../games/tictactoe.js';
@@ -73,7 +73,7 @@ function userInputMessage(error) {
   return prefix ? message.slice(prefix.length).trim() : null;
 }
 
-export function createMessageEngine({ config, logger, identity, registry, repositories, economy, providers }) {
+export function createMessageEngine({ config, logger, identity, registry, repositories, economy, providers, attendance }) {
   const seen = createMessageDeduplicator({ ttlMs: 60_000, maxEntries: MAX_SEEN_MESSAGES });
   const cooldowns = new Map();
   const newsletterMessages = new Map();
@@ -89,6 +89,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const groupModeration = createGroupModerationService(repositories);
   const groupWarnings = createGroupWarningService(repositories);
   const moderationNoticeAt = new Map();
+  const attendanceTimers = new Map();
 
   // Keep commands from the same group ordered while allowing independent groups
   // to progress concurrently. The bounded queue prevents memory growth during bursts.
@@ -307,6 +308,80 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     return true;
   }
 
+  const attendanceReward = Object.freeze({ Hadir: 20, Izin: 8, Sakit: 8, Alpha: 0 });
+
+  function formatAttendanceReport(session, members, closed = false, interrupted = false) {
+    const statuses = ['Hadir', 'Izin', 'Sakit', 'Alpha'];
+    const lines = [
+      closed ? '📋 *REKAP ABSENSI SKYVERSE — DITUTUP*' : '📋 *REKAP ABSENSI SKYVERSE*',
+      `Grup: ${session.subject || 'Grup WhatsApp'}`,
+      interrupted ? 'Catatan: bot dimulai ulang, absensi ditutup lebih awal.' : '',
+      '',
+    ];
+    const mentions = [];
+    for (const status of statuses) {
+      const people = members.filter((member) => member.status === status);
+      lines.push(`*${status} (${people.length})*`);
+      if (!people.length) { lines.push('  -'); continue; }
+      for (const member of people.slice(0, 40)) {
+        const jid = member.user_jid;
+        const user = repositories.users.get(jid);
+        const name = user?.push_name || String(jid).split('@')[0];
+        lines.push(`• @${String(jid).split('@')[0]} (${name})`);
+        if (mentions.length < 160) mentions.push(jid);
+      }
+      if (people.length > 40) lines.push(`• dan ${people.length - 40} anggota lainnya`);
+    }
+    if (closed) {
+      const rewards = members.reduce((total, member) => total + (attendanceReward[member.status] || 0), 0);
+      lines.push('', `Total reward dibagikan: *${rewards} Coin*.`);
+      lines.push('Hadir: 20 Coin • Izin: 8 Coin • Sakit: 8 Coin • Alpha: 0 Coin');
+    } else {
+      lines.push('', `Berakhir: ${new Date(session.ends_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })} WIB`);
+    }
+    return { text: lines.filter(Boolean).join('\\n'), mentions: [...new Set(mentions)] };
+  }
+
+  async function refreshAttendanceReport(socket, session, closed = false, interrupted = false) {
+    const report = formatAttendanceReport(session, attendance.getMembers(session.id), closed, interrupted);
+    if (session.report_message_id) {
+      await socket.sendMessage(session.chat_id, {
+        text: report.text,
+        mentions: report.mentions,
+        edit: { remoteJid: session.chat_id, id: session.report_message_id, fromMe: true },
+      });
+    }
+  }
+
+  async function closeAttendance(sessionId, interrupted = false) {
+    const timer = attendanceTimers.get(sessionId);
+    if (timer) clearTimeout(timer);
+    attendanceTimers.delete(sessionId);
+    const session = attendance.getSession(sessionId);
+    if (!session || session.status === 'closed' || session.status === 'aborted') return;
+    const result = attendance.finalize(sessionId, interrupted ? 'restart' : 'timeout');
+    if (!result) return;
+    await economy.persist();
+    const socket = activeSocket;
+    if (socket) {
+      try { await refreshAttendanceReport(socket, result.session, true, interrupted); }
+      catch (error) { logger.warn('Attendance final report could not be updated.', { sessionId, error: error?.message ?? String(error) }); }
+    }
+    logger.info('Attendance session closed.', { sessionId, chatId: result.session.chat_id, interrupted });
+  }
+
+  function scheduleAttendance(sessionId) {
+    const session = attendance.getSession(sessionId);
+    if (!session || session.status !== 'active') return;
+    const existing = attendanceTimers.get(sessionId);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => {
+      void closeAttendance(sessionId).catch((error) => reportError(logger, error, { context: 'attendance-close', details: { sessionId } }));
+    }, Math.max(0, session.ends_at - Date.now()));
+    timer.unref?.();
+    attendanceTimers.set(sessionId, timer);
+  }
+
   async function handleMessage(socket, message) {
     if (!message?.message) return;
     const chatId = message.key?.remoteJid;
@@ -476,7 +551,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       return;
     }
 
-    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null });
+    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null });
     const permission = await context.permissionLevel(command.permission);
     if ((PERMISSION_ORDER[permission] ?? 0) < (PERMISSION_ORDER[command.permission] ?? 0)) { await context.reply('Kamu tidak memiliki izin untuk menggunakan command ini.'); return; }
     if (command.cost > 0 && !context.isOwner) {
@@ -604,6 +679,9 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
   function attach(socket) {
     activeSocket = socket;
+    for (const pending of attendance.getPendingSessions()) {
+      void closeAttendance(pending.id, true).catch((error) => reportError(logger, error, { context: 'attendance-recovery', details: { sessionId: pending.id } }));
+    }
 
     socket.ev.on('lid-mapping.update', (mapping) => {
       if (socket !== activeSocket) return;
@@ -622,6 +700,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     socket.ev.on('messages.upsert', ({ messages, type } = {}) => {
       if (socket !== activeSocket || (type && type !== 'notify')) return;
       for (const message of messages ?? []) {
+        if (message?.message?.pollCreationMessage || message?.message?.pollCreationMessageV2 || message?.message?.pollCreationMessageV3) socket.skyverseCacheMessage?.(message);
         // Cache group messages synchronously on receipt, before command queue work.
         // This closes the race where a fast revoke arrives before handleMessage runs.
         if (message?.key?.remoteJid?.endsWith('@g.us')) rememberGroupMessage(message);
@@ -647,23 +726,33 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         const keys = [];
         for (const item of updates) {
           const update = item?.update ?? {};
-          // Baileys 7 emits REVOKE as a message update: the target message key
-          // is item.key and the revoke marker is update.messageStubType.
-          const isRevoke = update.messageStubType === proto.WebMessageInfo.StubType.REVOKE
-            || update.messageStubType === 'REVOKE';
+          const isRevoke = update.messageStubType === proto.WebMessageInfo.StubType.REVOKE || update.messageStubType === 'REVOKE';
           if (isRevoke && item?.key?.id) keys.push(item.key);
-
-          // Keep compatibility with Baileys variants that expose the protocol
-          // message itself in the update payload.
           const protocol = update.message?.protocolMessage;
-          if (protocol?.key && (
-            protocol.type === proto.Message.ProtocolMessage.Type.REVOKE
-            || protocol.type === 0
-            || protocol.type === 'REVOKE'
-          )) keys.push(protocol.key);
+          if (protocol?.key && (protocol.type === proto.Message.ProtocolMessage.Type.REVOKE || protocol.type === 0 || protocol.type === 'REVOKE')) keys.push(protocol.key);
+
+          if (Array.isArray(update.pollUpdates) && item?.key?.remoteJid?.endsWith('@g.us') && item?.key?.id) {
+            const session = attendance.getByPollMessage(item.key.remoteJid, item.key.id);
+            if (!session || session.status !== 'active' || session.ends_at <= Date.now()) continue;
+            const pollMessage = await socket.skyverseGetMessage?.(item.key);
+            if (!pollMessage) {
+              logger.warn('Attendance poll message unavailable for vote aggregation.', { sessionId: session.id });
+              continue;
+            }
+            const aggregate = getAggregateVotesInPollMessage({ message: pollMessage, pollUpdates: update.pollUpdates }, socket.user?.id);
+            const votes = [];
+            for (const option of aggregate) {
+              if (!['Hadir', 'Izin', 'Sakit', 'Alpha'].includes(option.name.trim())) continue;
+              for (const voter of option.voters ?? []) votes.push({ userJid: voter, status: option.name.trim() });
+            }
+            attendance.updateVotes(session.id, votes);
+            await refreshAttendanceReport(socket, attendance.getSession(session.id)).catch((error) => {
+              logger.warn('Attendance live report could not be edited.', { sessionId: session.id, error: error?.message ?? String(error) });
+            });
+          }
         }
         if (keys.length) await handleDeletedMessages(socket, keys);
-      } catch (error) { logger.error('Error anti-delete update = ' + (error?.message ?? String(error))); }
+      } catch (error) { logger.error('Error processing message updates = ' + (error?.message ?? String(error))); }
     });
     socket.ev.on('messages.reaction', () => {});
     socket.ev.on('message-receipt.update', () => {});
