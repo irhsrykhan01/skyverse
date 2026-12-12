@@ -1,7 +1,7 @@
 import { createProviderHttpClient } from './http.js';
 
 const DEFAULT_BRAT_BASE_URL = 'https://aqul-brat.hf.space';
-const DEFAULT_NEXRAY_BASE_URL = 'https://api.nexray.web.id';
+const DEFAULT_IQC_ENDPOINT = 'https://prexzyapis.com/imagecreator/iphone-message';
 const MAX_BRAT_TEXT_LENGTH = 250;
 
 function baseUrl(value) {
@@ -47,7 +47,6 @@ function progressivePhrases(text) {
 
 export function createMakerProvider({
   bratBaseUrl = DEFAULT_BRAT_BASE_URL,
-  nexrayBaseUrl = DEFAULT_NEXRAY_BASE_URL,
   fetchImpl = globalThis.fetch,
 } = {}) {
   const client = createProviderHttpClient({ fetchImpl, retries: 2, failureThreshold: 3, cooldownMs: 20_000 });
@@ -73,7 +72,7 @@ export function createMakerProvider({
   const iqc = (text) => {
     const value = String(text).trim();
     if (!value) throw new Error('Teks IQC tidak boleh kosong.');
-    return requestMedia(client, 'nexray-iqc', `${baseUrl(nexrayBaseUrl)}/maker/iqc?text=${encodeURIComponent(value)}`);
+    return requestMedia(client, 'prexzy-iqc', `${DEFAULT_IQC_ENDPOINT}?text=${encodeURIComponent(value)}`);
   };
 
   return Object.freeze({ brat, bratFrames, iqc });
