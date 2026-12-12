@@ -1,6 +1,6 @@
 const SECRET_PATTERNS = [
-  [/https?:\/\/[^\s]+/gi, '[URL disamarkan]'],
-  [/\b(?:Bearer|Basic)\s+[^\s]+/gi, '[kredensial disamarkan]'],
+  [/https?:\/\/\S+/gi, '[URL disamarkan]'],
+  [/\b(?:Bearer|Basic)\s+\S+/gi, '[kredensial disamarkan]'],
   [/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|authorization)=)[^&\s]+/gi, '$1[disamarkan]'],
   [/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|authorization)\s*[:=]\s*)[^,;\s]+/gi, '$1[disamarkan]'],
 ];
