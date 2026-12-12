@@ -40,6 +40,7 @@ export const command = {
       config: ctx.config,
       registry: ctx.registry,
       chatType: ctx.chatType,
+      permissionLevel: await ctx.permissionLevel('admin'),
       body: await buildMenuBody(ctx),
     });
   },

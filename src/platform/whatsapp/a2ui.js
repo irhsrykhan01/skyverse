@@ -117,7 +117,7 @@ export async function sendA2UIMenu(socket, jid, { config, registry, chatType = '
   const buttons = [
     button('single_select', {
       title: 'Pilih Kategori',
-      sections: [{ title: 'SkyVerse Menu', rows: rows.slice(0, 10) }],
+      sections: Array.from({ length: Math.ceil(rows.length / 10) }, (_, index) => ({ title: index === 0 ? 'SkyVerse Menu' : 'SkyVerse Menu • Lanjutan', rows: rows.slice(index * 10, (index + 1) * 10) })),
     }),
     button('cta_url', {
       display_text: 'Support SkyVerse',
@@ -140,7 +140,7 @@ export async function sendA2UIMenu(socket, jid, { config, registry, chatType = '
 export async function sendA2UICategoryMenu(socket, jid, { config, registry, chatType = 'group', permissionLevel = 'user', category, page = 1 }) {
   const normalizedCategory = resolveMenuCategory(category);
   const groups = new Map();
-  for (const command of registry.availableForChat(chatType)) {
+  for (const command of registry.availableForChat(chatType, permissionLevel)) {
     if (!groups.has(command.category)) groups.set(command.category, []);
     groups.get(command.category).push(command);
   }
