@@ -3,10 +3,10 @@ import { findGroupParticipant, participantMatchesAny } from '../../services/grou
 
 export const command = {
   name: 'tictactoe',
-  description: 'Memulai Tic-Tac-Toe dua pemain di grup.',
+  description: 'Memulai Tic-Tac-Toe melawan anggota grup atau AI SkyVerse.',
   category: 'games',
   aliases: ['ttt'],
-  usage: 'tictactoe @pemain',
+  usage: 'tictactoe @pemain | tictactoe @SkyVerse',
   permission: 'user',
   minArgs: 0,
   maxArgs: 1,
@@ -28,18 +28,40 @@ export const command = {
     const participants = metadata?.participants ?? [];
     const player1Participant = findGroupParticipant(participants, ctx.senderJid);
     const player2Participant = findGroupParticipant(participants, target);
-    if (!player2Participant) {
-      await ctx.reply('Pemain kedua harus merupakan anggota grup ini.');
+    const botIdentity = ctx.socket?.user ?? {};
+    const normalizeJid = (value) => {
+      const raw = String(value ?? '').trim();
+      if (!raw) return '';
+      const at = raw.indexOf('@');
+      return at < 0 ? raw.split(':')[0] : `${raw.slice(0, at).split(':')[0]}@${raw.slice(at + 1).toLowerCase()}`;
+    };
+    const botJids = [botIdentity.id, botIdentity.lid, botIdentity.phoneNumber]
+      .filter(Boolean)
+      .map((value) => {
+        const raw = String(value);
+        return raw.includes('@') ? raw : `${raw.replace(/\D/g, '')}@s.whatsapp.net`;
+      });
+    const botAccounts = new Set(botJids.map(normalizeJid));
+    const targetAccounts = new Set([target, player2Participant?.id, player2Participant?.pn, player2Participant?.lid].filter(Boolean).map(normalizeJid));
+    const playAgainstBot = [...targetAccounts].some((jid) => botAccounts.has(jid));
+    if (!playAgainstBot && !player2Participant) {
+      await ctx.reply('Pemain kedua harus merupakan anggota grup ini atau tag akun bot SkyVerse.');
       return;
     }
-    if (participantMatchesAny(player2Participant, [ctx.senderJid, ctx.senderPhoneJid])) {
+    if (!playAgainstBot && participantMatchesAny(player2Participant, [ctx.senderJid, ctx.senderPhoneJid])) {
       await ctx.reply('Pilih anggota grup lain, bukan akun kamu sendiri.');
       return;
     }
 
     const player1 = player1Participant?.id ?? ctx.senderJid;
-    const player2 = player2Participant.id ?? target;
-    const game = startTicTacToe(ctx.chatId, { player1, player2 });
+    const player2 = playAgainstBot
+      ? (botJids.find((jid) => jid.endsWith('@s.whatsapp.net')) ?? botJids[0] ?? target)
+      : (player2Participant.id ?? target);
+    if (normalizeJid(player1) === normalizeJid(player2)) {
+      await ctx.reply('Kamu tidak bisa bermain melawan akunmu sendiri.');
+      return;
+    }
+    const game = startTicTacToe(ctx.chatId, { player1, player2, player2Bot: playAgainstBot });
     if (!game) {
       await ctx.reply('Salah satu pemain atau grup masih memiliki game Tic-Tac-Toe aktif. Selesaikan dulu sebelum memulai game baru.');
       return;
@@ -49,16 +71,17 @@ export const command = {
       sent = await ctx.socket.sendMessage(ctx.chatId, {
         text: [
           '🎮 *TIC-TAC-TOE*',
+          playAgainstBot ? '🤖 Mode: Lawan Bot (Normal–Hard)' : '',
           '',
           `❌ @${player1.split('@')[0]}`,
-          `⭕ @${player2.split('@')[0]}`,
+          `⭕ ${playAgainstBot ? 'SkyVerse AI' : '@' + player2.split('@')[0]}`,
           '',
           renderBoard(game.board),
           '',
           `Giliran: @${player1.split('@')[0]}`,
           'Pilih kotak dengan membalas pesan ini memakai angka 1–9.',
         ].join('\n'),
-        mentions: [player1, player2],
+        mentions: playAgainstBot ? [player1] : [player1, player2],
       }, { quoted: ctx.message });
     } catch (error) {
       stopTicTacToe(ctx.chatId);

@@ -11,7 +11,7 @@ function checkWinner(board) {
 }
 
 function snapshot(game) {
-  return Object.freeze({ chatId: game.chatId, player1: game.player1, player2: game.player2, board: [...game.board], turn: game.turn, status: game.status, gameMessageId: game.gameMessageId, startedAt: game.startedAt });
+  return Object.freeze({ chatId: game.chatId, player1: game.player1, player2: game.player2, player2Bot: Boolean(game.player2Bot), board: [...game.board], turn: game.turn, status: game.status, gameMessageId: game.gameMessageId, startedAt: game.startedAt });
 }
 
 function removeGame(game) {
@@ -20,7 +20,7 @@ function removeGame(game) {
   playerGames.delete(game.player2);
 }
 
-export function startTicTacToe(chatId, { player1, player2, gameMessageId = null, now = Date.now() } = {}) {
+export function startTicTacToe(chatId, { player1, player2, player2Bot = false, gameMessageId = null, now = Date.now() } = {}) {
   if (!chatId || !player1 || !player2 || player1 === player2) return null;
   for (const player of [player1, player2]) {
     const existingChat = playerGames.get(player);
@@ -31,7 +31,7 @@ export function startTicTacToe(chatId, { player1, player2, gameMessageId = null,
   const existingInChat = games.get(chatId);
   if (existingInChat) expireGame(existingInChat, now);
   if (games.has(chatId) || playerGames.has(player1) || playerGames.has(player2)) return null;
-  const game = { chatId, player1, player2, board: Array(9).fill(null), turn: player1, status: 'active', gameMessageId, startedAt: now, lastActionAt: now };
+  const game = { chatId, player1, player2, player2Bot: Boolean(player2Bot), board: Array(9).fill(null), turn: player1, status: 'active', gameMessageId, startedAt: now, lastActionAt: now };
   games.set(chatId, game);
   playerGames.set(player1, chatId);
   playerGames.set(player2, chatId);
@@ -95,6 +95,58 @@ function playGame(game, jid, position) {
   }
   game.turn = jid === game.player1 ? game.player2 : game.player1;
   return { ok: true, result: null, winner: null, playerMove: value, board: [...game.board], game: snapshot(game) };
+}
+
+
+function evaluateBoard(board, depth) {
+  const result = checkWinner(board);
+  if (result === 'O') return 10 - depth;
+  if (result === 'X') return depth - 10;
+  if (result === 'draw') return 0;
+  return null;
+}
+
+function minimax(board, maximizing, depth) {
+  const terminal = evaluateBoard(board, depth);
+  if (terminal !== null) return terminal;
+  const mark = maximizing ? 'O' : 'X';
+  let best = maximizing ? -Infinity : Infinity;
+  for (let index = 0; index < board.length; index += 1) {
+    if (board[index]) continue;
+    board[index] = mark;
+    const score = minimax(board, !maximizing, depth + 1);
+    board[index] = null;
+    best = maximizing ? Math.max(best, score) : Math.min(best, score);
+  }
+  return best;
+}
+
+/**
+ * Medium-hard opponent: usually chooses a minimax-best move, but occasionally
+ * accepts a draw or a slightly weaker line so the game remains approachable.
+ */
+export function playTicTacToeAI(chatId) {
+  const game = games.get(chatId);
+  if (!game || !game.player2Bot || game.turn !== game.player2 || game.status !== 'active') {
+    return { ok: false, reason: 'not_bot_turn' };
+  }
+  const candidates = [];
+  for (let index = 0; index < game.board.length; index += 1) {
+    if (game.board[index]) continue;
+    game.board[index] = 'O';
+    const score = minimax(game.board, false, 1);
+    game.board[index] = null;
+    candidates.push({ position: index + 1, score });
+  }
+  if (!candidates.length) return { ok: false, reason: 'no_moves' };
+
+  const bestScore = Math.max(...candidates.map((move) => move.score));
+  const bestMoves = candidates.filter((move) => move.score === bestScore);
+  const approachableMoves = candidates.filter((move) => move.score >= Math.max(-2, bestScore - 3));
+  const pool = Math.random() < 0.72 || !approachableMoves.length ? bestMoves : approachableMoves;
+  const selected = pool[Math.floor(Math.random() * pool.length)] ?? bestMoves[0];
+  const result = playGame(game, game.player2, selected.position);
+  return result.ok ? { ...result, aiMove: selected.position } : result;
 }
 
 export function playTicTacToe(chatIdOrPlayer, jidOrPosition, maybePosition) {

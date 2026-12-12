@@ -7,7 +7,7 @@ import { getMessageText } from './parser.js';
 import { proto } from '@whiskeysockets/baileys';
 import { renderGroupGreetingCard } from '../platform/whatsapp/group-greeting-canvas.js';
 import { isBombReply, guessBomb, updateBombMessage } from '../games/bomb.js';
-import { isTicTacToeReply, playTicTacToe, updateTicTacToeMessage, renderBoard } from '../games/tictactoe.js';
+import { isTicTacToeReply, playTicTacToe, playTicTacToeAI, updateTicTacToeMessage, renderBoard } from '../games/tictactoe.js';
 import { isMathQuizReply, answerMathQuiz } from '../games/mathquiz.js';
 import { formatCommandError } from '../utils/errors.js';
 import { isGameSessionReply, handleGameSessionReply } from '../games/manager.js';
@@ -320,20 +320,42 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         await socket.sendMessage(chatId, { text }, { quoted: message });
         return;
       }
-      const board = renderBoard(result.board);
-      const winnerJid = result.result === 'X' ? result.game.player1 : result.result === 'O' ? result.game.player2 : null;
-      const status = result.result === 'draw'
+      let finalResult = result;
+      let aiMove = null;
+      if (!result.result && result.game.player2Bot && result.game.turn === result.game.player2) {
+        const aiResult = playTicTacToeAI(chatId);
+        if (aiResult.ok) {
+          finalResult = aiResult;
+          aiMove = aiResult.aiMove;
+        }
+      }
+      const board = renderBoard(finalResult.board);
+      const winnerJid = finalResult.result === 'X' ? finalResult.game.player1 : finalResult.result === 'O' ? finalResult.game.player2 : null;
+      const status = finalResult.result === 'draw'
         ? '🤝 Permainan seri!'
         : winnerJid
-          ? `🏆 Pemenang: @${winnerJid.split('@')[0]}`
-          : `Giliran: @${result.game.turn.split('@')[0]}`;
-      const text = ['🎮 *TIC-TAC-TOE*', '', board, '', status,
-        ...(result.result ? [] : ['', 'Pilih kotak: reply pesan ini dengan angka 1–9.'])].join('\n');
+          ? (winnerJid === finalResult.game.player2 && finalResult.game.player2Bot
+            ? '🤖 SkyVerse AI memenangkan permainan!'
+            : `🏆 Pemenang: @${winnerJid.split('@')[0]}`)
+          : finalResult.game.turn === finalResult.game.player2 && finalResult.game.player2Bot
+            ? 'Giliran SkyVerse AI'
+            : `Giliran: @${finalResult.game.turn.split('@')[0]}`;
+      const text = [
+        '🎮 *TIC-TAC-TOE*',
+        finalResult.game.player2Bot ? '🤖 Mode: Lawan Bot (Normal–Hard)' : '',
+        '',
+        board,
+        aiMove ? `🤖 SkyVerse memilih kotak ${aiMove}.` : '',
+        '',
+        status,
+        ...(finalResult.result ? [] : ['', 'Pilih kotak: reply pesan ini dengan angka 1–9.']),
+      ].filter(Boolean).join('\n');
       const sent = await socket.sendMessage(chatId, {
         text,
-        mentions: [winnerJid, result.game.turn].filter(Boolean),
+        mentions: [winnerJid, finalResult.game.turn]
+          .filter((jid) => jid && !(finalResult.game.player2Bot && jid === finalResult.game.player2)),
       }, { quoted: message });
-      if (!result.result) updateTicTacToeMessage(chatId, sent?.key?.id ?? null);
+      if (!finalResult.result) updateTicTacToeMessage(chatId, sent?.key?.id ?? null);
       return;
     }
 
