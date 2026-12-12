@@ -359,8 +359,14 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       const suggestions = registry.suggest(parsed.name);
       await socket.sendMessage(chatId, {
         text: suggestions.length
-          ? `Command ${config.prefix}${parsed.name} tidak ditemukan. Mungkin maksud kamu:\n${suggestions.slice(0, 3).map((name) => config.prefix + name).join('\n')}\n\nKetik ${config.prefix}menu untuk melihat command yang tersedia.`
-          : `Command ${config.prefix}${parsed.name} tidak tersedia. Ketik ${config.prefix}menu untuk melihat daftar command.`,
+          ? [
+            'Command tidak ditemukan.',
+            '╭───〔 *Mungkin maksud kamu:* 〕───',
+            ...suggestions.map(({ name, score }) => `│ ${config.prefix}${name} (${score}%)`),
+            '╰────────────────────',
+            `Ketik ${config.prefix}menu untuk melihat command yang tersedia.`,
+          ].join('\\n')
+          : `Command tidak ditemukan. Ketik ${config.prefix}menu untuk melihat daftar command.`,
       }, { ...(isGroupChat ? { quoted: message } : {}) });
       return;
     }
