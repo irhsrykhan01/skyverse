@@ -17,12 +17,12 @@ function snapshot(game) {
 function removeGame(game) {
   games.delete(game.chatId);
   playerGames.delete(game.player1);
-  playerGames.delete(game.player2);
+  if (!game.player2Bot) playerGames.delete(game.player2);
 }
 
 export function startTicTacToe(chatId, { player1, player2, player2Bot = false, gameMessageId = null, now = Date.now() } = {}) {
   if (!chatId || !player1 || !player2 || player1 === player2) return null;
-  for (const player of [player1, player2]) {
+  for (const player of (player2Bot ? [player1] : [player1, player2])) {
     const existingChat = playerGames.get(player);
     const existingGame = existingChat ? games.get(existingChat) : null;
     if (existingGame) expireGame(existingGame, now);
@@ -30,11 +30,11 @@ export function startTicTacToe(chatId, { player1, player2, player2Bot = false, g
   }
   const existingInChat = games.get(chatId);
   if (existingInChat) expireGame(existingInChat, now);
-  if (games.has(chatId) || playerGames.has(player1) || playerGames.has(player2)) return null;
+  if (games.has(chatId) || playerGames.has(player1) || (!player2Bot && playerGames.has(player2))) return null;
   const game = { chatId, player1, player2, player2Bot: Boolean(player2Bot), board: Array(9).fill(null), turn: player1, status: 'active', gameMessageId, startedAt: now, lastActionAt: now };
   games.set(chatId, game);
   playerGames.set(player1, chatId);
-  playerGames.set(player2, chatId);
+  if (!player2Bot) playerGames.set(player2, chatId);
   return snapshot(game);
 }
 
