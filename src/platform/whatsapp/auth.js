@@ -13,6 +13,12 @@ export function resolveSafeAuthPath(authPath, cwd = process.cwd()) {
   return target;
 }
 
+export function formatSafeAuthPath(authPath, cwd = process.cwd()) {
+  const safePath = resolveSafeAuthPath(authPath, cwd);
+  const relativePath = relative(resolve(cwd), safePath).split(sep).join('/');
+  return `./${relativePath}`;
+}
+
 export async function loadAuthState(authPath) {
   return useMultiFileAuthState(authPath);
 }
