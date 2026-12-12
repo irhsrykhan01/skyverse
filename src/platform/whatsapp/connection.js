@@ -40,10 +40,10 @@ function describeDisconnect(error, statusCode) {
   const name = typeof error?.name === 'string' ? error.name.slice(0, 48) : 'Error';
   const rawMessage = error?.output?.payload?.message ?? error?.message;
   const message = typeof rawMessage === 'string'
-    ? rawMessage.replace(/\\b\\d{8,15}\\b/g, '[nomor disamarkan]')
-      .replace(/\\b[A-Z0-9]{6,12}\\b/gi, '[kode disamarkan]').slice(0, 160)
+    ? rawMessage.replace(/\b\d{8,15}\b/g, '[nomor disamarkan]')
+      .replace(/\b[A-Z0-9]{6,12}\b/gi, '[kode disamarkan]').slice(0, 160)
     : 'tidak tersedia';
-  return `name=${name}, status=${statusCode ?? 'unknown'}, message=${message}`;
+  return \`name=\${name}, status=\${statusCode ?? 'unknown'}, message=\${message}\`;
 }
 
 export function createWhatsAppConnection({ config, logger, onSocket }) {
