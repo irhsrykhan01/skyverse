@@ -280,24 +280,50 @@ async function animatedWebpToFirstFrame(buffer) {
   }
 }
 
+function isSupportedImageBuffer(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 16) return false;
+  return buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
+    || buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    || (buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP')
+    || ['GIF87a', 'GIF89a'].includes(buffer.subarray(0, 6).toString('ascii'));
+}
+
 async function framesToAnimatedWebp(frames) {
   if (!Array.isArray(frames) || frames.length < 2) throw new Error('Minimal 2 frame diperlukan untuk BratVid.');
   if (frames.length > MAX_ANIMATED_FRAMES) throw new Error(`Frame animasi terlalu banyak (maksimal ${MAX_ANIMATED_FRAMES}).`);
 
   const dir = await mkdtemp(join(tmpdir(), 'skyverse-bratvid-'));
   try {
+    // Brat APIs may return PNG/JPEG/WebP depending on the provider response.
+    // Normalize every frame to PNG before feeding the image sequence to FFmpeg;
+    // never label arbitrary provider bytes as .webp.
     for (let index = 0; index < frames.length; index += 1) {
       const frame = frames[index];
-      if (!Buffer.isBuffer(frame) || frame.length < 16) throw new Error(`Frame ${index + 1} tidak valid.`);
-      await writeFile(join(dir, `frame-${String(index + 1).padStart(4, '0')}.webp`), frame);
+      if (!isSupportedImageBuffer(frame)) {
+        throw new Error(`Frame BratVid ${index + 1} bukan gambar PNG, JPEG, WebP, atau GIF yang valid. Periksa respons API Brat.`);
+      }
+      const inputPath = join(dir, `source-${String(index + 1).padStart(4, '0')}.input`);
+      const normalizedPath = join(dir, `frame-${String(index + 1).padStart(4, '0')}.png`);
+      await writeFile(inputPath, frame);
+      await runProcess('ffmpeg', [
+        '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+        '-i', inputPath,
+        '-frames:v', '1',
+        '-vf', `${scaleFilter()},format=rgba`,
+        '-f', 'image2', normalizedPath,
+      ]);
+      const normalized = await readFileBounded(normalizedPath, 12 * 1024 * 1024, `Frame BratVid ${index + 1}`);
+      if (!normalized.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+        throw new Error(`Normalisasi frame BratVid ${index + 1} gagal menghasilkan PNG yang valid.`);
+      }
     }
 
     const outputPath = join(dir, 'bratvid.webp');
     const args = [
       '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
       '-framerate', '3',
-      '-i', join(dir, 'frame-%04d.webp'),
-      '-vf', `${scaleFilter()},format=rgba`,
+      '-i', join(dir, 'frame-%04d.png'),
+      '-vf', 'format=rgba',
       '-c:v', 'libwebp', '-lossless', '0', '-q:v', '55',
       '-compression_level', '6', '-loop', '0', '-an', '-f', 'webp', outputPath,
     ];
@@ -305,14 +331,13 @@ async function framesToAnimatedWebp(frames) {
     await runProcess('ffmpeg', args);
 
     const output = await readFileBounded(outputPath, MAX_ANIMATED_STICKER_BYTES, 'BratVid');
-    if (output.length < 16) throw new Error('FFmpeg tidak menghasilkan BratVid yang valid.');
+    if (output.length < 16 || !isAnimatedWebp(output)) throw new Error('FFmpeg tidak menghasilkan WebP animasi yang valid.');
     await validateMediaOutput(outputPath, 'Sticker animasi');
     return throwOversize(output, MAX_ANIMATED_STICKER_BYTES, 'Sticker animasi');
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
-
 async function videoToVideoNote(buffer, { maxDuration = 60 } = {}) {
   const duration = Math.max(1, Math.min(60, Number(maxDuration) || 60));
   return withTempMedia(buffer, '.mp4', (input, output) => [
