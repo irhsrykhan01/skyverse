@@ -12,14 +12,34 @@ export async function createDatabase(databasePath, logger) {
   const SQL = await initSqlJs({ locateFile: (file) => join(WASM_DIR, file) });
   await mkdir(dirname(databasePath), { recursive: true });
 
+  const backupPath = databasePath + '.backup';
   let database;
   try {
     database = new SQL.Database(await readFile(databasePath));
     logger.info('SQLite database loaded', { path: databasePath });
   } catch (error) {
-    if (error?.code !== 'ENOENT') throw error;
-    database = new SQL.Database();
-    logger.info('SQLite database created', { path: databasePath });
+    const primaryMissing = error?.code === 'ENOENT';
+    try {
+      database = new SQL.Database(await readFile(backupPath));
+      if (primaryMissing) {
+        logger.warn('Primary SQLite database is missing; recovered from the backup snapshot.', { backupPath });
+      } else {
+        const quarantinedPath = databasePath + '.corrupt-' + Date.now();
+        await rename(databasePath, quarantinedPath);
+        logger.warn('Primary SQLite database could not be opened; recovered from backup and preserved the damaged file.', {
+          backupPath, quarantinedPath,
+        });
+      }
+    } catch (backupError) {
+      if (primaryMissing && backupError?.code === 'ENOENT') {
+        database = new SQL.Database();
+        logger.info('SQLite database created', { path: databasePath });
+      } else if (primaryMissing) {
+        throw new Error('Primary SQLite database is missing and its backup could not be opened.', { cause: backupError });
+      } else {
+        throw new AggregateError([error, backupError], 'Primary SQLite database and backup could not be opened.');
+      }
+    }
   }
 
   database.exec(`
@@ -156,7 +176,6 @@ export async function createDatabase(databasePath, logger) {
   }, 10_000);
   flushTimer.unref?.();
 
-  const backupPath = databasePath + '.backup';
   let backupPromise = null;
   let lastBackupAt = 0;
 
