@@ -5,6 +5,7 @@ import { suggestNameMatches } from '../utils/similarity.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const BLOCKED_COMMANDS = new Set(['qc', 'schannel', 'sch', 'sendstc']);
+const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
 
 // Command access groups. Grouping only for now; execution behavior is unchanged.
 export const ACCESS_GROUPS = Object.freeze({
