@@ -243,7 +243,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       const elapsed = Math.max(0, Math.floor((Date.now() - state.startedAt) / 60000));
       notices.push(`@${String(jid).split('@')[0]} sedang AFK — ${state.reason}${elapsed ? ` (${elapsed} menit)` : ''}`);
     }
-    if (notices.length) await socket.sendMessage(chatId, { text: notices.join('\\n'), mentions: [...new Set(mentioned)] });
+    if (notices.length) await socket.sendMessage(chatId, { text: notices.join('\n'), mentions: [...new Set(mentioned)] });
   }
 
   async function handleMessage(socket, message) {
@@ -359,7 +359,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       const suggestions = registry.suggest(parsed.name);
       await socket.sendMessage(chatId, {
         text: suggestions.length
-          ? `Command ${config.prefix}${parsed.name} tidak ditemukan. Mungkin maksud kamu:\\n${suggestions.slice(0, 3).map((name) => config.prefix + name).join('\\n')}\\n\\nKetik ${config.prefix}menu untuk melihat command yang tersedia.`
+          ? `Command ${config.prefix}${parsed.name} tidak ditemukan. Mungkin maksud kamu:\n${suggestions.slice(0, 3).map((name) => config.prefix + name).join('\n')}\n\nKetik ${config.prefix}menu untuk melihat command yang tersedia.`
           : `Command ${config.prefix}${parsed.name} tidak tersedia. Ketik ${config.prefix}menu untuk melihat daftar command.`,
       }, { ...(isGroupChat ? { quoted: message } : {}) });
       return;
@@ -438,7 +438,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         `Pesan dari ${senderTag} telah dihapus untuk semua orang.`,
         'Fitur Anti-Delete aktif: salinan pesan yang diterima bot akan diteruskan kembali ke sini, termasuk teks dan media yang masih tersedia.',
         `Waktu terdeteksi: ${new Date().toLocaleString('id-ID')}`,
-      ].join('\\n');
+      ].join('\n');
       try {
         await socket.sendMessage(destination, { text: info, mentions: sender && sender.includes('@') ? [sender] : [] });
         await socket.sendMessage(destination, { forward: original, force: true });
