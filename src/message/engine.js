@@ -365,7 +365,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
             ...suggestions.map(({ name, score }) => `│ ${config.prefix}${name} (${score}%)`),
             '╰────────────────────',
             `Ketik ${config.prefix}menu untuk melihat command yang tersedia.`,
-          ].join('\\n')
+          ].join('\n')
           : `Command tidak ditemukan. Ketik ${config.prefix}menu untuk melihat daftar command.`,
       }, { ...(isGroupChat ? { quoted: message } : {}) });
       return;
