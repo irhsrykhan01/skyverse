@@ -3,7 +3,6 @@ import { createProviderHttpClient } from './http.js';
 const DEFAULT_BRAT_BASE_URL = 'https://aqul-brat.hf.space';
 const DEFAULT_NEXRAY_BASE_URL = 'https://api.nexray.web.id';
 const MAX_BRAT_TEXT_LENGTH = 250;
-const MAX_BRATVID_FRAMES = 24;
 
 function baseUrl(value) {
   return String(value).replace(/\/+$/, '');
@@ -39,9 +38,9 @@ function validateBratText(text) {
 function progressivePhrases(text) {
   const words = text.split(/\s+/).filter(Boolean);
   if (!words.length) return [];
-  const limited = words.slice(0, MAX_BRATVID_FRAMES);
-  if (limited.length === 1) return [limited[0], limited[0]];
-  return limited.map((_, index) => limited.slice(0, index + 1).join(' '));
+  // BratVid is a two-state animation: first word, then the complete phrase.
+  // A one-word input repeats the same image so the animation still has two frames.
+  return [words[0], text];
 }
 
 export function createMakerProvider({
