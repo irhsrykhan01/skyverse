@@ -145,9 +145,14 @@ export function createGroupService() {
     const participantJids = (group?.participants ?? []).map((item) => item.id ?? item.lid ?? item.pn).filter(Boolean);
     const participants = [...new Set(participantJids)];
     if (!participants.length) throw new Error('Tidak ada anggota group yang bisa di-mention.');
-    const visibleTags = participants.map((jid) => `@${String(jid).split('@')[0]}`).join(' ');
     const intro = String(text).trim();
-    const body = [intro, visibleTags].filter(Boolean).join('\\n\\n');
+    const lines = [
+      '╭───〔 *TAGALL* 〕───',
+      ...(intro ? [`│ ${intro}`, '│'] : []),
+      ...participants.map((jid) => `│ @${String(jid).split('@')[0]}`),
+      '╰───────────────',
+    ];
+    const body = lines.join('\\n');
     await ctx.socket.sendMessage(ctx.chatId, { text: body, mentions: participants });
   }
 
