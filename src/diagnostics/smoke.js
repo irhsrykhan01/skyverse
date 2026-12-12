@@ -1,5 +1,5 @@
 import { createCommandRegistry } from '../commands/registry.js';
-import { resolveSafeAuthPath } from '../platform/whatsapp/auth.js';
+import { formatSafeAuthPath, resolveSafeAuthPath } from '../platform/whatsapp/auth.js';
 import { relayChannelSoundSticker } from '../platform/whatsapp/channel-sound-sticker.js';
 import { isLikelyProviderMediaBuffer, downloadMediaSource, replyWithProviderMedia } from '../services/providers/media-response.js';
 import { extractInviteCode } from '../services/newsletter.js';
@@ -52,6 +52,11 @@ assert(!shouldQueueIncomingMessage({ key: { remoteJid: 'status@broadcast' } }), 
 assert(!shouldQueueIncomingMessage(null), 'Malformed messages must not enter the queue.');
 const safeAuth = resolveSafeAuthPath('./sessions/whatsapp', process.cwd());
 assert(safeAuth === resolve(process.cwd(), './sessions/whatsapp'), 'Safe auth path resolver changed a valid session directory.');
+assert(formatSafeAuthPath('./sessions/whatsapp', process.cwd()) === './sessions/whatsapp', 'Safe auth path formatter exposed or changed the relative session location.');
+assert(formatSafeAuthPath('./sessions/secondary', process.cwd()) === './sessions/secondary', 'Safe auth path formatter failed for a secondary session directory.');
+const pairingEnvConfig = loadConfig({ USE_PAIRING_CODE: 'true', PAIRING_NUMBER: '628123456789' });
+assert(pairingEnvConfig.usePairingCode === true, 'Pairing Code environment flag was not parsed as true.');
+assert(pairingEnvConfig.pairingNumber === '628123456789', 'Pairing number environment value was not loaded.');
 assert(resolveSafeAuthPath('./sessions/secondary', process.cwd()) === resolve(process.cwd(), './sessions/secondary'), 'A separate session directory under ./sessions should be accepted.');
 for (const unsafePath of ['.', '..', '../outside', './sessions', './data', './src', resolve(process.cwd(), '..', 'outside')]) {
   let rejected = false;
