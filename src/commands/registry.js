@@ -1,7 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { suggestNames } from '../utils/similarity.js';
+import { suggestNameMatches } from '../utils/similarity.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const BLOCKED_COMMANDS = new Set(['qc', 'schannel', 'sch', 'sendstc']);
@@ -125,7 +125,18 @@ export async function createCommandRegistry() {
   }
 
   function suggest(name) {
-    return suggestNames(name, all({ includeHidden: false }).flatMap((command) => [command.name, ...command.aliases]));
+    const commandByCandidate = new Map();
+    for (const command of all({ includeHidden: false })) {
+      for (const candidate of [command.name, ...command.aliases]) commandByCandidate.set(candidate, command.name);
+    }
+    const matches = suggestNameMatches(name, [...commandByCandidate.keys()], 6);
+    const bestByCommand = new Map();
+    for (const match of matches) {
+      const commandName = commandByCandidate.get(match.name);
+      const previous = bestByCommand.get(commandName);
+      if (!previous || match.score > previous.score) bestByCommand.set(commandName, { name: commandName, score: match.score });
+    }
+    return [...bestByCommand.values()].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, 3);
   }
 
   return Object.freeze({ resolve, all, byCategory, byAccess, availableForChat, suggest });
