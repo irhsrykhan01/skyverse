@@ -9,6 +9,7 @@ import { renderGroupGreetingCard } from '../platform/whatsapp/group-greeting-can
 import { isBombReply, guessBomb, updateBombMessage } from '../games/bomb.js';
 import { isTicTacToeReply, playTicTacToe, updateTicTacToeMessage, renderBoard } from '../games/tictactoe.js';
 import { isMathQuizReply, answerMathQuiz } from '../games/mathquiz.js';
+import { formatCommandError } from '../utils/errors.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -413,7 +414,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       if (cooldownKey) cooldowns.delete(cooldownKey);
       logger.error(`Error${code ? ` ${code}` : ''} = ${error?.message ?? String(error)}`);
       if (slowReactionShown) await safeReact(context, '❌');
-      try { await context.reply(friendly || 'Terjadi kesalahan saat menjalankan command. Coba lagi nanti.'); } catch {}
+      try { await context.reply(friendly || formatCommandError(error)); } catch {}
     } finally { if (slowReactionTimer) clearTimeout(slowReactionTimer); }
   }
 
