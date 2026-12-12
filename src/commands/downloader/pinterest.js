@@ -12,6 +12,6 @@ export const command = {
   cooldown: 5000,
   async execute(ctx) {
     const response = await ctx.providers.downloader.pinterest(ctx.parsed.args[0]);
-    await replyWithDownloaderMedia(ctx, response, { kind: 'auto' });
+    await replyWithDownloaderMedia(ctx, response, { kind: 'visual' });
   },
 };
