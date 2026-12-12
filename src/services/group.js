@@ -152,7 +152,7 @@ export function createGroupService() {
       ...participants.map((jid) => `│ @${String(jid).split('@')[0]}`),
       '╰───────────────',
     ];
-    const body = lines.join('\\n');
+    const body = lines.join('\n');
     await ctx.socket.sendMessage(ctx.chatId, { text: body, mentions: participants });
   }
 
