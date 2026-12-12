@@ -12,7 +12,7 @@ import { formatSafeAuthPath, loadAuthState, resolveSafeAuthPath } from './auth.j
 import { createWhatsAppLogger } from './logger.js';
 import { getReconnectDelay } from './retry.js';
 
-function normalizePairingNumber(value) {
+export function normalizePairingNumber(value) {
   const digits = String(value ?? '').replace(/\D/g, '');
   return digits.length >= 8 ? digits : null;
 }
@@ -31,12 +31,26 @@ function getDisconnectStatus(error) {
   }
 }
 
+export function isPairingCodeEnabled(config, creds) {
+  return Boolean(config?.usePairingCode) && !Boolean(creds?.registered)
+    && Boolean(normalizePairingNumber(config?.pairingNumber));
+}
+
+function describeDisconnect(error, statusCode) {
+  const name = typeof error?.name === 'string' ? error.name.slice(0, 48) : 'Error';
+  const rawMessage = error?.output?.payload?.message ?? error?.message;
+  const message = typeof rawMessage === 'string'
+    ? rawMessage.replace(/\\b\\d{8,15}\\b/g, '[nomor disamarkan]')
+      .replace(/\\b[A-Z0-9]{6,12}\\b/gi, '[kode disamarkan]').slice(0, 160)
+    : 'tidak tersedia';
+  return `name=${name}, status=${statusCode ?? 'unknown'}, message=${message}`;
+}
+
 export function createWhatsAppConnection({ config, logger, onSocket }) {
   let socket = null;
   let stopping = false;
   let reconnectTimer = null;
   let reconnectAttempt = 0;
-  let forceQrNextConnection = false;
   let connectPromise = null;
   const baileysLogger = createWhatsAppLogger(config.whatsappLogLevel);
 
@@ -119,6 +133,7 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
     if (connection !== 'close') return;
 
     const statusCode = getDisconnectStatus(lastDisconnect?.error);
+    logger.warn('Detail penutupan koneksi WhatsApp: ' + describeDisconnect(lastDisconnect?.error, statusCode));
     const statusSuffix = statusCode ? ' (kode ' + statusCode + ')' : '';
     socket = null;
 
@@ -131,9 +146,11 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
         const authPath = resolveSafeAuthPath(config.authPath);
         await rm(authPath, { recursive: true, force: true });
         if (stopping) return;
-        forceQrNextConnection = true;
+        const pairingCanResume = isPairingCodeEnabled(config, { registered: false });
         reconnectAttempt = 0;
-        logger.info('Sesi lama berhasil dibersihkan. SkyVerse akan membuat koneksi baru dan menampilkan QR.');
+        logger.info(pairingCanResume
+          ? 'Sesi lama berhasil dibersihkan. Pairing Code akan dicoba kembali pada koneksi baru.'
+          : 'Sesi lama berhasil dibersihkan. Koneksi baru akan menggunakan QR karena Pairing Code tidak aktif atau nomor tidak valid.');
         scheduleReconnect(statusCode);
       } catch (error) {
         logger.error('Gagal membersihkan sesi WhatsApp = ' + (error?.message ?? String(error)) + '. Hapus folder auth secara manual lalu restart.');
@@ -154,12 +171,11 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
     if (stopping) return null;
 
     const pairingNumberValid = Boolean(normalizePairingNumber(config.pairingNumber));
-    const pairingEnabled = Boolean(config.usePairingCode) && !state.creds.registered && !forceQrNextConnection;
+    const pairingEnabled = isPairingCodeEnabled(config, state.creds);
     logger.info(
       'Diagnostik WhatsApp: USE_PAIRING_CODE=' + (config.usePairingCode ? 'true' : 'false')
       + ', PAIRING_NUMBER=' + (pairingNumberValid ? 'valid' : 'missing/invalid')
       + ', sessionRegistered=' + (state.creds.registered ? 'true' : 'false')
-      + ', forcedQrNextConnection=' + (forceQrNextConnection ? 'true' : 'false')
       + ', pairingActive=' + (pairingEnabled ? 'true' : 'false')
       + ', AUTH_PATH=' + formatSafeAuthPath(authPath)
     );
