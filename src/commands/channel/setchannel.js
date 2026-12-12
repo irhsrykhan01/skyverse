@@ -21,7 +21,7 @@ export const command = {
       `JID: ${metadata.id}`,
       `Role: ${metadata.role ?? 'UNKNOWN'}`,
       '',
-      `Sekarang gunakan ${ctx.config.prefix}sendstc melalui PM untuk mengirim sound sticker ke Channel ini.`,
+      `Command .sendstc sedang dinonaktifkan.`,
     ].join('\n'));
   },
 };
