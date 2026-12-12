@@ -451,8 +451,22 @@ assert(
   'BratVid must return one image frame buffer per cumulative phrase.'
 );
 assert(typeof providers.makers?.iqc === 'function', 'Maker provider is missing iqc().');
+const iqcFixtureRequests = [];
+const iqcFixtureProvider = createMakerProvider({
+  fetchImpl: async (url) => {
+    iqcFixtureRequests.push(new URL(url));
+    return new Response(bratFixture, { status: 200, headers: { 'content-type': 'image/png' } });
+  },
+});
+const iqcFixture = await iqcFixtureProvider.iqc('pesan uji & cek');
+assert(iqcFixture.media.equals(bratFixture), 'Prexzy IQC provider did not return the image buffer.');
+assert(
+  iqcFixtureRequests[0]?.origin === 'https://prexzyapis.com'
+    && iqcFixtureRequests[0]?.pathname === '/imagecreator/iphone-message'
+    && iqcFixtureRequests[0]?.searchParams.get('text') === 'pesan uji & cek',
+  'IQC must call the Prexzy iPhone Message endpoint with URL-encoded text.'
+);
 assert(config.bratBaseUrl === 'https://aqul-brat.hf.space', 'Default Brat provider URL regression.');
-assert(config.nexrayBaseUrl === 'https://api.nexray.web.id', 'Default Nexray provider URL regression.');
 assert(config.downloaderBaseUrl === 'https://backend1.tioo.eu.org', 'Default downloader provider URL regression.');
 assert(loadConfig({ DOWNLOADER_API_BASE_URL: 'https://btch-downloader-api-green.vercel.app' }).downloaderBaseUrl === 'https://backend1.tioo.eu.org', 'Legacy BTCH endpoint environment value was not safely replaced.');
 assert(config.tikwmApiUrl === 'https://www.tikwm.com/api/', 'Default TikWM fallback URL regression.');
