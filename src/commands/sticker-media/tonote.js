@@ -1,7 +1,7 @@
 export const command = {
   name: 'tonote',
   description: 'Mengubah video menjadi Video Note (PTV) WhatsApp dengan audio asli.',
-  category: 'media',
+  category: 'sticker-media',
   aliases: ['videonote', 'toptv'],
   usage: 'tonote (reply video)',
   permission: 'user',
