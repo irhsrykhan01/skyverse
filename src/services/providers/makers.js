@@ -38,9 +38,11 @@ function validateBratText(text) {
 function progressivePhrases(text) {
   const words = text.split(/\s+/).filter(Boolean);
   if (!words.length) return [];
-  // BratVid is a two-state animation: first word, then the complete phrase.
-  // A one-word input repeats the same image so the animation still has two frames.
-  return [words[0], text];
+
+  // Build one cumulative phrase per word so the animation reveals the text progressively.
+  const phrases = words.map((_, index) => words.slice(0, index + 1).join(' '));
+  // The animation encoder requires at least two frames.
+  return phrases.length === 1 ? [phrases[0], phrases[0]] : phrases;
 }
 
 export function createMakerProvider({
