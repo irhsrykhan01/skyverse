@@ -1,33 +1,34 @@
 export const command = {
   name: 'ping',
-  description: 'Mengecek respons SkyVerse.',
+  description: 'Mengecek latensi SkyVerse.',
   category: 'general',
   aliases: ['p'],
   permission: 'user',
   async execute(ctx) {
-    // Newsletter/channel clients do not reliably support editing a sent
-    // message with the same envelope as private/group chats. Send the final
-    // response directly there so the user never gets stuck on "Pinging...".
+    // Channel clients may not support editing a previously sent message.
     if (ctx.isChannel || ctx.isBroadcast) {
       const started = Date.now();
-      await ctx.reply('Pong!');
+      await ctx.reply(`Kecepatan Latensi Bot: ${Date.now() - started} ms`);
       return;
     }
 
     const started = Date.now();
-    const sent = await ctx.reply('Pinging...');
+    const sent = await ctx.reply('Mengukur latensi...');
     const latency = Date.now() - started;
+    const response = `Kecepatan Latensi Bot: ${latency} ms`;
 
     if (sent?.key) {
       try {
         await ctx.socket.sendMessage(ctx.chatId, {
-          text: `Pong! ${latency} ms`,
+          text: response,
           edit: sent.key,
         });
         return;
       } catch {
-        await ctx.reply(`Pong! ${latency} ms`);
+        // Fall through to a regular reply when message editing is unsupported.
       }
     }
+
+    await ctx.reply(response);
   },
 };
