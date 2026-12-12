@@ -90,7 +90,7 @@ export function isGameSessionReply(repositories, chatId, stanzaId) {
   return Boolean(session?.messageId && session.messageId === stanzaId);
 }
 
-export async function handleGameSessionReply({ repositories, socket, chatId, message, senderJid, stanzaId, answer }) {
+export async function handleGameSessionReply({ repositories, economy, socket, chatId, message, senderJid, stanzaId, answer }) {
   const session = repositories.games.getSession(chatId, { includeExpired: true });
   if (!session || !session.messageId || session.messageId !== stanzaId) return false;
 
@@ -112,8 +112,12 @@ export async function handleGameSessionReply({ repositories, socket, chatId, mes
     return true;
   }
 
-  repositories.games.finishSession(chatId, stanzaId);
+  const finished = repositories.games.finishSession(chatId, stanzaId);
+  if (!finished) return true;
   const score = senderJid ? repositories.games.addScore(senderJid, session.game, GAME_POINTS) : null;
+  const reward = senderJid ? economy.gameReward() : 0;
+  const credit = senderJid ? economy.addCoins(senderJid, reward, `game:${session.game}:win`, { pushName: message?.pushName ?? null }) : { ok: false };
+  if (credit.ok) await economy.persist();
   const name = message?.pushName ? String(message.pushName) : String(senderJid ?? 'Pemain').split('@')[0];
   await socket.sendMessage(chatId, {
     text: [
@@ -121,6 +125,7 @@ export async function handleGameSessionReply({ repositories, socket, chatId, mes
       'Pemain: ' + name,
       'Jawaban: *' + session.answer + '*',
       '+' + GAME_POINTS + ' poin',
+      credit.ok ? '+' + reward + ' 🪙 Coin' : 'Reward Coin tidak dapat ditambahkan karena saldo mencapai batas aman.',
       score ? 'Total poin ' + GAME_LABELS[session.game] + ': ' + score.points : '',
       '',
       'Mulai lagi dengan .' + session.game + '.',

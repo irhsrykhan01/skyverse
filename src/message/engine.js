@@ -282,7 +282,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       ? isGameSessionReply(repositories, chatId, quotedStanzaId)
       : false;
     if (gameSessionReply) {
-      await handleGameSessionReply({ repositories, socket, chatId, message, senderJid, stanzaId: quotedStanzaId, answer: plainText });
+      await handleGameSessionReply({ repositories, economy, socket, chatId, message, senderJid, stanzaId: quotedStanzaId, answer: plainText });
       return;
     }
     const mathQuizReply = isGroupChat && quotedStanzaId
@@ -291,10 +291,11 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (mathQuizReply && /^-?\d+$/.test(plainText)) {
       const result = answerMathQuiz(senderJid, plainText, { chatId });
       if (result.ok && result.result === 'win') {
-        const credit = economy.addCoins(senderJid, result.reward, 'game:mathquiz:win');
-        await economy.persist();
+        const reward = economy.gameReward();
+        const credit = economy.addCoins(senderJid, reward, 'game:mathquiz:win', { pushName: message?.pushName ?? null });
+        if (credit.ok) await economy.persist();
         await socket.sendMessage(chatId, { text: credit.ok
-          ? `✅ Jawaban benar! +${result.reward} 🪙`
+          ? `✅ Jawaban benar! +${reward} 🪙 Coin`
           : '✅ Jawaban benar! Saldo Coin sudah mencapai batas aman, reward tidak ditambahkan.' }, { quoted: message });
       } else if (result.ok) {
         await socket.sendMessage(chatId, { text: `Belum tepat. Jawaban yang benar: ${result.answer}. Coba lagi nanti!` }, { quoted: message });
@@ -340,6 +341,14 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
           : finalResult.game.turn === finalResult.game.player2 && finalResult.game.player2Bot
             ? 'Giliran SkyVerse AI'
             : `Giliran: @${finalResult.game.turn.split('@')[0]}`;
+      const humanWinner = winnerJid && !(finalResult.game.player2Bot && winnerJid === finalResult.game.player2);
+      let coinReward = 0;
+      let coinCredit = null;
+      if (humanWinner) {
+        coinReward = economy.gameReward();
+        coinCredit = economy.addCoins(winnerJid, coinReward, 'game:tictactoe:win');
+        if (coinCredit.ok) await economy.persist();
+      }
       const text = [
         '🎮 *TIC-TAC-TOE*',
         finalResult.game.player2Bot ? '🤖 Mode: Lawan Bot (Normal–Hard)' : '',
@@ -348,6 +357,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         aiMove ? `🤖 SkyVerse memilih kotak ${aiMove}.` : '',
         '',
         status,
+        humanWinner ? (coinCredit?.ok ? `🏆 Reward pemenang: +${coinReward} 🪙 Coin` : 'Reward Coin tidak dapat ditambahkan karena saldo mencapai batas aman.') : '',
         ...(finalResult.result ? [] : ['', 'Pilih kotak: reply pesan ini dengan angka 1–9.']),
       ].filter(Boolean).join('\n');
       const sent = await socket.sendMessage(chatId, {
@@ -370,13 +380,12 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         const sent = await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → ✅', '', 'Pilih angka berikutnya!', '', result.board, '', 'Ketikkan angka dan Reply pesan ini.'].join('\n') }, { quoted: message });
         updateBombMessage(senderJid, sent?.key?.id ?? null);
       } else if (result.result === 'win') {
-        const credit = economy.addCoins(senderJid, result.reward, 'game:bomb:win');
-        await economy.persist();
-        await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → ✅', '🏆 *BOMB GAME MENANG!*', credit.ok ? '+' + result.reward + ' 🪙' : 'Saldo Coin mencapai batas aman; reward tidak ditambahkan.'].join('\n') }, { quoted: message });
+        const reward = economy.gameReward();
+        const credit = economy.addCoins(senderJid, reward, 'game:bomb:win', { pushName: message?.pushName ?? null });
+        if (credit.ok) await economy.persist();
+        await socket.sendMessage(chatId, { text: [String(result.selected) + '\\uFE0F → ✅', '🏆 *BOMB GAME MENANG!*', credit.ok ? '+' + reward + ' 🪙 Coin' : 'Saldo Coin mencapai batas aman; reward tidak ditambahkan.'].join('\\n') }, { quoted: message });
       } else {
-        const credit = economy.addCoins(senderJid, result.reward, 'game:bomb:loss');
-        await economy.persist();
-        await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → 💣', '', 'BOOM!! 💥💥', 'Game selesai!', credit.ok ? '+' + result.reward + ' 🪙' : 'Saldo Coin mencapai batas aman; reward tidak ditambahkan.'].join('\n') }, { quoted: message });
+        await socket.sendMessage(chatId, { text: [String(result.selected) + '\\uFE0F → 💣', '', 'BOOM!! 💥💥', 'Game selesai!', 'Kali ini belum beruntung. Tidak ada Coin yang diberikan.'].join('\\n') }, { quoted: message });
       }
       return;
     }
