@@ -23,7 +23,6 @@ export function loadConfig(env = process.env) {
     authPath: clean(env.AUTH_PATH) ?? defaults.authPath,
     databasePath: clean(env.DATABASE_PATH) ?? defaults.databasePath,
     bratBaseUrl: clean(env.BRAT_BASE_URL) ?? defaults.bratBaseUrl,
-    nexrayBaseUrl: clean(env.NEXRAY_BASE_URL) ?? defaults.nexrayBaseUrl,
     removeBgBaseUrl: clean(env.REMOVE_BG_BASE_URL) ?? defaults.removeBgBaseUrl,
     downloaderBaseUrl,
     tikwmApiUrl: clean(env.TIKWM_API_URL) ?? defaults.tikwmApiUrl,
