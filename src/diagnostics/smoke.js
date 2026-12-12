@@ -26,6 +26,7 @@ import { createRichMessage, htmlToText } from '../platform/whatsapp/rich.js';
 import { proto } from '@whiskeysockets/baileys';
 import { installWAPProtoSoundStickerPatch } from '../platform/whatsapp/sound-sticker-proto.js';
 import { setBoundedCacheEntry } from '../utils/bounded-cache.js';
+import { suggestNameMatches } from '../utils/similarity.js';
 import { createDatabase } from '../database/database.js';
 import { createRepositories } from '../database/repositories.js';
 import { createAfkService } from '../services/afk.js';
@@ -37,6 +38,11 @@ import { join, resolve } from 'node:path';
 import { getReconnectDelay } from '../platform/whatsapp/retry.js';
 import { createProviderHttpClient } from '../services/providers/http.js';
 import { isPairingCodeEnabled, isPairingModeRequested, normalizePairingNumber } from '../platform/whatsapp/connection.js';
+
+const typoSuggestions = suggestNameMatches('calculatr', ['calculator', 'calculation', 'menu', 'ping'], 3);
+assert(typoSuggestions[0]?.name === 'calculator' && typoSuggestions[0]?.score > 80, 'Typo helper must rank the closest command and expose a high similarity percentage.');
+assert(typoSuggestions.every((item) => Number.isInteger(item.score) && item.score >= 45 && item.score <= 100), 'Typo helper similarity scores must be bounded percentages.');
+assert(suggestNameMatches('zzzzzz', ['menu', 'ping']).length === 0, 'Typo helper must not suggest unrelated commands.');
 
 assert(isSupportedIncomingChat('120363000000000000@g.us'), 'Group message routing must be enabled.');
 assert(isSupportedIncomingChat('628123456789@s.whatsapp.net'), 'Private message routing must be enabled.');
