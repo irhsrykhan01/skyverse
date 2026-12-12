@@ -17,12 +17,24 @@ export function levenshteinDistance(a, b) {
   return previous[right.length];
 }
 
+export function suggestNameMatches(input, names, limit = 3) {
+  const query = String(input ?? '').trim().toLowerCase();
+  if (!query || !Array.isArray(names) || !names.length) return [];
+  const bestByName = new Map();
+  for (const item of names) {
+    const name = String(typeof item === 'string' ? item : item?.name ?? '').trim().toLowerCase();
+    if (!name) continue;
+    const distance = levenshteinDistance(query, name);
+    const score = Math.max(0, Math.round((1 - distance / Math.max(query.length, name.length, 1)) * 100));
+    const previous = bestByName.get(name);
+    if (!previous || score > previous.score) bestByName.set(name, { name, score, distance });
+  }
+  return [...bestByName.values()]
+    .filter(({ score, distance }) => score >= 45 && distance <= Math.max(2, Math.ceil(query.length / 2)))
+    .sort((a, b) => b.score - a.score || a.distance - b.distance || a.name.localeCompare(b.name))
+    .slice(0, Math.max(0, limit));
+}
+
 export function suggestNames(input, names, limit = 3) {
-  const query = String(input).toLowerCase();
-  return names
-    .map((name) => ({ name, distance: levenshteinDistance(query, name.toLowerCase()) }))
-    .sort((a, b) => a.distance - b.distance)
-    .filter(({ distance }) => distance <= Math.max(2, Math.ceil(query.length / 2)))
-    .slice(0, limit)
-    .map(({ name }) => name);
+  return suggestNameMatches(input, names, limit).map(({ name }) => name);
 }
