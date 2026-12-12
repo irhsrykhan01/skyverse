@@ -18,6 +18,11 @@ export function migrateAttendanceSchema(database) {
       updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, user_jid),
       FOREIGN KEY (session_id) REFERENCES attendance_sessions(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS attendance_member_aliases (
+      session_id TEXT NOT NULL, alias_jid TEXT NOT NULL, user_jid TEXT NOT NULL,
+      PRIMARY KEY (session_id, alias_jid),
+      FOREIGN KEY (session_id, user_jid) REFERENCES attendance_members(session_id, user_jid) ON DELETE CASCADE
+    );
     CREATE INDEX IF NOT EXISTS idx_attendance_members_session ON attendance_members(session_id, status);
   `);
 }
@@ -33,11 +38,17 @@ export function createAttendanceService({ database, economy, repositories }) {
     const active = getActive(chatId);
     if (active) return { ok: false, reason: 'active', session: active };
     const id = randomUUID();
-    const safeMembers = [...new Set((Array.isArray(members) ? members : []).filter((jid) => typeof jid === 'string' && jid.includes('@') && jid !== startedBy))];
+    const safeMembers = (Array.isArray(members) ? members : []).map((entry) => typeof entry === 'string' ? { jid: entry, aliases: [entry] } : ({ jid: entry?.jid, aliases: Array.isArray(entry?.aliases) ? entry.aliases : [entry?.jid] })).filter((entry) => typeof entry.jid === 'string' && entry.jid.includes('@');
+    const uniqueMembers = [...new Map(safeMembers.map((entry) => [entry.jid, entry])).values()];
     database.transaction(() => {
       database.exec("INSERT INTO attendance_sessions (id, chat_id, subject, started_by, started_at, ends_at, status) VALUES (?, ?, ?, ?, ?, ?, 'active')",
         [id, chatId, String(subject || 'Grup WhatsApp').slice(0, 120), startedBy, now, now + ATTENDANCE_DURATION_MS]);
-      for (const jid of safeMembers) database.exec("INSERT OR IGNORE INTO attendance_members (session_id, user_jid, status, updated_at) VALUES (?, ?, 'Alpha', ?)", [id, jid, now]);
+      for (const member of uniqueMembers) {
+        database.exec("INSERT OR IGNORE INTO attendance_members (session_id, user_jid, status, updated_at) VALUES (?, ?, 'Alpha', ?)", [id, member.jid, now]);
+        for (const alias of new Set([member.jid, ...member.aliases].filter((jid) => typeof jid === 'string' && jid.includes('@'))) {
+          database.exec('INSERT OR IGNORE INTO attendance_member_aliases (session_id, alias_jid, user_jid) VALUES (?, ?, ?)', [id, alias, member.jid]);
+        }
+      }
     });
     return { ok: true, session: getSession(id) };
   }
@@ -62,7 +73,10 @@ export function createAttendanceService({ database, economy, repositories }) {
     const valid = (Array.isArray(votes) ? votes : []).filter((vote) => vote && typeof vote.userJid === 'string' && ATTENDANCE_STATUSES.includes(vote.status));
     database.transaction(() => {
       database.exec("UPDATE attendance_members SET status = 'Alpha', updated_at = ? WHERE session_id = ?", [Date.now(), id]);
-      for (const vote of valid) database.exec('UPDATE attendance_members SET status = ?, updated_at = ? WHERE session_id = ? AND user_jid = ?', [vote.status, Date.now(), id, vote.userJid]);
+      for (const vote of valid) {
+        const canonical = database.get('SELECT user_jid FROM attendance_member_aliases WHERE session_id = ? AND alias_jid = ?', [id, vote.userJid])?.user_jid ?? vote.userJid;
+        database.exec('UPDATE attendance_members SET status = ?, updated_at = ? WHERE session_id = ? AND user_jid = ?', [vote.status, Date.now(), id, canonical]);
+      }
     });
     return true;
   }

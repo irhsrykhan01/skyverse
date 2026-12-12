@@ -14,10 +14,14 @@ export const command = {
       return;
     }
     const metadata = await ctx.getGroupMetadata();
-    const botIds = new Set([ctx.socket.user?.id, ctx.socket.user?.pn].filter(Boolean));
+    const botIds = new Set([ctx.socket.user?.id, ctx.socket.user?.pn, ctx.socket.user?.lid].filter(Boolean));
     const members = (metadata?.participants ?? [])
-      .map((participant) => participant?.id ?? participant?.lid ?? participant?.pn)
-      .filter((jid) => typeof jid === 'string' && jid.includes('@') && !botIds.has(jid));
+      .filter((participant) => ![participant?.id, participant?.pn, participant?.lid].some((jid) => jid && botIds.has(jid)))
+      .map((participant) => {
+        const aliases = [participant?.id, participant?.pn, participant?.lid].filter((jid) => typeof jid === 'string' && jid.includes('@'));
+        return { jid: aliases[0], aliases };
+      })
+      .filter((member) => typeof member.jid === 'string' && member.jid.includes('@'));
     if (!members.length) {
       await ctx.reply('Daftar anggota grup tidak tersedia. Coba lagi setelah metadata grup berhasil dimuat.');
       return;
@@ -35,20 +39,25 @@ export const command = {
       if (!poll?.key?.id || !poll?.message) throw new Error('WhatsApp tidak mengembalikan data polling absensi.');
       ctx.cachePollMessage(poll);
       ctx.attendance.setPollMessageId(session.id, poll.key.id);
-      const report = await ctx.socket.sendMessage(ctx.chatId, {
-        text: [
-          '📋 *REKAP ABSENSI SKYVERSE*',
-          'Silakan pilih satu opsi pada polling di atas.',
-          '• Hadir: 20 Coin',
-          '• Izin: 8 Coin',
-          '• Sakit: 8 Coin',
-          '• Alpha: 0 Coin',
-          '',
-          'Durasi: *15 menit*',
-          `Berakhir sekitar pukul *${new Date(session.ends_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })} WIB*.`,
-          'Daftar status akan diperbarui bot selama absensi berlangsung.',
-        ].join('\\n'),
-      });
+      let report = null;
+      try {
+        report = await ctx.socket.sendMessage(ctx.chatId, {
+          text: [
+            '📋 *REKAP ABSENSI SKYVERSE*',
+            'Silakan pilih satu opsi pada polling di atas.',
+            '• Hadir: 20 Coin',
+            '• Izin: 8 Coin',
+            '• Sakit: 8 Coin',
+            '• Alpha: 0 Coin',
+            '',
+            'Durasi: *15 menit*',
+            `Berakhir sekitar pukul *${new Date(session.ends_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })} WIB*.`,
+            'Daftar status akan diperbarui bot selama absensi berlangsung.',
+          ].join('\\n'),
+        });
+      } catch {
+        await ctx.reply('Polling absensi berhasil dibuat, tetapi rekap terpisah gagal dikirim. Bot tetap akan menghitung suara dan membagikan Coin.');
+      }
       if (report?.key?.id) ctx.attendance.setReportMessageId(session.id, report.key.id);
       ctx.scheduleAttendance(session.id);
     } catch (error) {
