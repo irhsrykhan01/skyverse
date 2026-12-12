@@ -1,7 +1,7 @@
 export const command = {
   name: 'tovn',
   description: 'Mengubah audio atau video menjadi Voice Note WhatsApp yang valid.',
-  category: 'media',
+  category: 'sticker-media',
   aliases: ['vn'],
   usage: 'tovn (reply/kirim audio atau video)',
   permission: 'user',

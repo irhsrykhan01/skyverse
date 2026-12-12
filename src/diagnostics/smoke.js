@@ -7,7 +7,7 @@ import { findGroupParticipant, participantMatchesAny, getGroupTarget } from '../
 import { resolveGroupTargetJids } from '../services/group.js';
 import { classifyDownloaderMedia, fetchPublicMedia, isPrivateAddress, createPinnedLookup } from '../services/providers/downloader-response.js';
 import { getIncomingChatKind, isSupportedIncomingChat, shouldQueueIncomingMessage } from '../message/engine.js';
-import { resolveSenderJid, resolveSenderPhoneJid, isGroupAdminParticipant } from '../message/context.js';
+import { createMessageContext, resolveSenderJid, resolveSenderPhoneJid, isGroupAdminParticipant } from '../message/context.js';
 import { loadConfig } from '../config/env.js';
 import { createProviderManager } from '../services/providers/manager.js';
 import { normalizeYouTubeUrl } from '../services/providers/public-downloader.js';
@@ -408,6 +408,16 @@ for (const command of visibleCommands) {
 }
 assert(registry.resolve('qc') === undefined, 'Disabled command qc is still resolvable.');
 assert(registry.resolve('bratvid')?.name === 'bratvid', 'Rebuilt bratvid command is not enabled.');
+const mediaMenuCommands = registry.byCategory().get('sticker-media') ?? [];
+assert(['toimg', 'tomp3', 'tomp4', 'tonote', 'tovideo', 'tovn'].every((name) => mediaMenuCommands.some((item) => item.name === name)), 'Media conversion commands must appear under the Media Tools menu.');
+const mediaContext = createMessageContext({
+  socket: { user: { id: 'bot@s.whatsapp.net' } },
+  message: { key: { remoteJid: '628123456789@s.whatsapp.net', id: 'MEDIA-CONTEXT-SMOKE' } },
+  command: {}, registry, identity: { isOwner: () => false }, config, parsed: {}, providers,
+  repositories: { users: { get: () => null } },
+});
+assert(typeof mediaContext.media.toHd === 'function', 'Message context is missing the toHd media helper.');
+assert(typeof mediaContext.media.toAnimatedStickerFromFrames === 'function', 'Message context is missing the animated sticker frame helper.');
 assert(registry.resolve('tt')?.name === 'tiktok', 'TikTok command alias regression.');
 assert(registry.resolve('tiktok')?.name === 'tiktok', 'TikTok command name regression.');
 assert(registry.resolve('ig')?.name === 'instagram', 'Instagram command alias regression.');
