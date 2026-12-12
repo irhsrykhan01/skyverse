@@ -11,7 +11,7 @@ import { EconomyManager } from './economy/manager.js';
 import { migrateEconomySchema } from './economy/schema.js';
 import { migrateGameSchema } from './games/schema.js';
 import { createLogger } from './utils/logger.js';
-import { getErrorMessage } from './utils/errors.js';
+import { reportError } from './utils/error-handler.js';
 import { installWAPProtoSoundStickerPatch } from './platform/whatsapp/sound-sticker-proto.js';
 
 installWAPProtoSoundStickerPatch();
@@ -99,7 +99,7 @@ for (const signal of shutdownSignals) {
       logger.info('SkyVerse dihentikan.');
       process.exitCode = 0;
     } catch (error) {
-      logger.error(`Error shutdown = ${getErrorMessage(error)}`);
+      reportError(logger, error, { context: 'shutdown' });
       process.exitCode = 1;
     }
   });
@@ -110,12 +110,12 @@ let fatalShutdownStarted = false;
 async function shutdownAfterFatal(label, error) {
   if (fatalShutdownStarted) return;
   fatalShutdownStarted = true;
-  logger.error(`Error fatal (${label}) = ${getErrorMessage(error)}`);
+  reportError(logger, error, { context: 'fatal', details: { label } });
   const forceExit = setTimeout(() => process.exit(1), 15_000);
   try {
     await lifecycle?.stop(label);
   } catch (shutdownError) {
-    logger.error(`Error fatal shutdown = ${getErrorMessage(shutdownError)}`);
+    reportError(logger, shutdownError, { context: 'fatal-shutdown' });
   } finally {
     clearTimeout(forceExit);
     process.exit(1);
@@ -131,6 +131,6 @@ process.on('unhandledRejection', (reason) => {
 });
 
 main().catch((error) => {
-  logger.error(`Error startup = ${getErrorMessage(error)}`);
+  reportError(logger, error, { context: 'startup' });
   process.exitCode = 1;
 });

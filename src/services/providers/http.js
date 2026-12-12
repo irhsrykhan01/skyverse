@@ -168,14 +168,16 @@ export function createProviderHttpClient({
     const requestTimeout = Math.max(1_000, Number(options.timeoutMs) || timeoutMs);
     const responseLimit = Math.max(1_024, Number(options.maxBytes) || maxResponseBytes);
     const responseType = options.responseType ?? 'json';
-    const retryAllowed = options.retry !== false;
+    const method = String(options.method ?? 'GET').toUpperCase();
+    const retryAllowed = options.retry !== false
+      && (['GET', 'HEAD', 'OPTIONS'].includes(method) || options.retryUnsafe === true);
     let lastError = null;
 
     try {
       for (let attempt = 0; attempt <= (retryAllowed ? retryCount : 0); attempt += 1) {
         try {
           const response = await fetchImpl(url, {
-            method: options.method ?? 'GET',
+            method,
             headers: options.headers,
             body: options.body,
             redirect: options.redirect ?? 'error',

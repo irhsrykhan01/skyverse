@@ -10,6 +10,8 @@ import { isBombReply, guessBomb, updateBombMessage } from '../games/bomb.js';
 import { isTicTacToeReply, playTicTacToe, playTicTacToeAI, updateTicTacToeMessage, renderBoard } from '../games/tictactoe.js';
 import { isMathQuizReply, answerMathQuiz } from '../games/mathquiz.js';
 import { formatCommandError } from '../utils/errors.js';
+import { reportError } from '../utils/error-handler.js';
+import { createMessageDeduplicator } from '../utils/idempotency.js';
 import { isGameSessionReply, handleGameSessionReply } from '../games/manager.js';
 import { createGroupModerationService } from '../services/group-moderation.js';
 import { createGroupWarningService } from '../services/group-warnings.js';
@@ -72,7 +74,7 @@ function userInputMessage(error) {
 }
 
 export function createMessageEngine({ config, logger, identity, registry, repositories, economy, providers }) {
-  const seen = new Map();
+  const seen = createMessageDeduplicator({ ttlMs: seenTtl, maxEntries: MAX_SEEN_MESSAGES });
   const cooldowns = new Map();
   const newsletterMessages = new Map();
   const groupMessages = new Map();
@@ -116,7 +118,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
             await handleMessage(task.socket, task.message);
           }
         } catch (error) {
-          logger.error(`Message processing failed = ${error?.message ?? String(error)}`, { chatId });
+          reportError(logger, error, { context: 'message-processing', details: { chatId } });
         } finally {
           state.running = false;
           activeChatWorkers -= 1;
@@ -164,7 +166,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (!force && now - lastCachePruneAt < CACHE_PRUNE_INTERVAL) return;
     lastCachePruneAt = now;
 
-    for (const [id, timestamp] of seen) if (now - timestamp > seenTtl) seen.delete(id);
+    seen.prune(now);
     for (const [key, until] of cooldowns) if (until <= now) cooldowns.delete(key);
     for (const [key, value] of newsletterMessages) if (value.expiresAt <= now) newsletterMessages.delete(key);
     for (const [key, expiresAt] of handledDeletes) if (expiresAt <= now) handledDeletes.delete(key);
@@ -320,10 +322,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const senderJid = resolveSenderJid(message, socket);
     if (!chatId || !messageId || STATUS_JIDS.has(chatId) || (message.key?.fromMe && !isChannelChat)) return;
     const dedupKey = `${chatId}:${messageId}`;
-    const seenAt = seen.get(dedupKey);
-    if (seenAt && Date.now() - seenAt <= seenTtl) return;
-    if (seenAt) seen.delete(dedupKey);
-    setBoundedCacheEntry(seen, dedupKey, Date.now(), MAX_SEEN_MESSAGES);
+    if (!seen.claim(dedupKey)) return;
 
     const senderPhoneJid = resolveSenderPhoneJid(message, senderJid, (jid) => lidToPn.get(jid) ?? null);
     repositories.users.upsert({ jid: senderJid, phoneJid: senderPhoneJid, pushName: message.pushName ?? null, isBot: false });
@@ -516,7 +515,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         try { economy.addCoins(senderJid, payment.spent, `refund:command:${command.name}`); } catch (refundError) { logger.error(`Error refund = ${refundError?.message ?? String(refundError)}`); }
       }
       if (cooldownKey) cooldowns.delete(cooldownKey);
-      logger.error(`Error${code ? ` ${code}` : ''} = ${error?.message ?? String(error)}`);
+      reportError(logger, error, { context: 'command-execution', details: { command: command.name, code } });
       if (slowReactionShown) await safeReact(context, '❌');
       try { await context.reply(friendly || formatCommandError(error)); } catch {}
     } finally { if (slowReactionTimer) clearTimeout(slowReactionTimer); }
