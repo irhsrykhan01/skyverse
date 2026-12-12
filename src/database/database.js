@@ -6,6 +6,7 @@ import initSqlJs from 'sql.js';
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const WASM_DIR = join(MODULE_DIR, '../../node_modules/sql.js/dist');
+const BACKUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 export async function createDatabase(databasePath, logger) {
   const SQL = await initSqlJs({ locateFile: (file) => join(WASM_DIR, file) });
@@ -155,6 +156,50 @@ export async function createDatabase(databasePath, logger) {
   }, 10_000);
   flushTimer.unref?.();
 
+  const backupPath = databasePath + '.backup';
+  let backupPromise = null;
+  let lastBackupAt = 0;
+
+  async function writeBackupSnapshot() {
+    const exported = Buffer.from(database.export());
+    const temporaryPath = backupPath + '.' + process.pid + '.' + randomUUID() + '.tmp';
+    let fileHandle = null;
+    try {
+      fileHandle = await open(temporaryPath, 'wx');
+      await fileHandle.writeFile(exported);
+      await fileHandle.sync();
+      await fileHandle.close();
+      fileHandle = null;
+      await rename(temporaryPath, backupPath);
+      lastBackupAt = Date.now();
+    } catch (error) {
+      if (fileHandle) await fileHandle.close().catch(() => {});
+      await rm(temporaryPath, { force: true }).catch(() => {});
+      throw error;
+    }
+  }
+
+  async function backup(force = false) {
+    if (closed) return;
+    if (!force && Date.now() - lastBackupAt < BACKUP_INTERVAL_MS) return;
+    if (backupPromise) {
+      await backupPromise;
+      if (force && !closed) return backup(true);
+      return;
+    }
+    const pending = writeBackupSnapshot();
+    const wrapped = pending.finally(() => {
+      if (backupPromise === wrapped) backupPromise = null;
+    });
+    backupPromise = wrapped;
+    return wrapped;
+  }
+
+  const backupTimer = setInterval(() => {
+    backup().catch((error) => logger.error('Database backup failed', { error: error?.message ?? String(error) }));
+  }, BACKUP_INTERVAL_MS);
+  backupTimer.unref?.();
+
   function markDirty() {
     dirty = true;
     dirtyVersion += 1;
@@ -209,14 +254,19 @@ export async function createDatabase(databasePath, logger) {
   async function close() {
     if (closed) return;
     clearInterval(flushTimer);
+    clearInterval(backupTimer);
     do {
       await persist();
     } while (dirty);
+    try { await backup(true); }
+    catch (error) { logger.error('Database final backup failed', { error: error?.message ?? String(error) }); }
     database.close();
     closed = true;
   }
 
   if (migrated) logger.info('SQLite schema migrated.');
+  try { await backup(true); }
+  catch (error) { logger.warn('Initial SQLite backup failed; primary database remains active.', { error: error?.message ?? String(error) }); }
 
   return Object.freeze({
     exec,
@@ -224,8 +274,10 @@ export async function createDatabase(databasePath, logger) {
     get,
     all,
     persist,
+    backup,
     close,
     markDirty,
     get path() { return databasePath; },
+    get backupPath() { return backupPath; },
   });
 }
