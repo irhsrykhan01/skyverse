@@ -45,7 +45,7 @@ export function createAttendanceService({ database, economy, repositories }) {
         [id, chatId, String(subject || 'Grup WhatsApp').slice(0, 120), startedBy, now, now + ATTENDANCE_DURATION_MS]);
       for (const member of uniqueMembers) {
         database.exec("INSERT OR IGNORE INTO attendance_members (session_id, user_jid, status, updated_at) VALUES (?, ?, 'Alpha', ?)", [id, member.jid, now]);
-        for (const alias of new Set([member.jid, ...member.aliases].filter((jid) => typeof jid === 'string' && jid.includes('@'))) {
+        for (const alias of new Set([member.jid, ...member.aliases].filter((jid) => typeof jid === 'string' && jid.includes('@')))) {
           database.exec('INSERT OR IGNORE INTO attendance_member_aliases (session_id, alias_jid, user_jid) VALUES (?, ?, ?)', [id, alias, member.jid]);
         }
       }
