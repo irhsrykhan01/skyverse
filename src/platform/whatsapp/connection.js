@@ -8,7 +8,7 @@ import makeWASocket, {
 } from '@whiskeysockets/baileys';
 import { Boom } from '@hapi/boom';
 import qrcode from 'qrcode-terminal';
-import { loadAuthState, resolveSafeAuthPath } from './auth.js';
+import { formatSafeAuthPath, loadAuthState, resolveSafeAuthPath } from './auth.js';
 import { createWhatsAppLogger } from './logger.js';
 import { getReconnectDelay } from './retry.js';
 
@@ -153,7 +153,16 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
     const version = await resolveWhatsAppVersion();
     if (stopping) return null;
 
+    const pairingNumberValid = Boolean(normalizePairingNumber(config.pairingNumber));
     const pairingEnabled = Boolean(config.usePairingCode) && !state.creds.registered && !forceQrNextConnection;
+    logger.info(
+      'Diagnostik WhatsApp: USE_PAIRING_CODE=' + (config.usePairingCode ? 'true' : 'false')
+      + ', PAIRING_NUMBER=' + (pairingNumberValid ? 'valid' : 'missing/invalid')
+      + ', sessionRegistered=' + (state.creds.registered ? 'true' : 'false')
+      + ', forcedQrNextConnection=' + (forceQrNextConnection ? 'true' : 'false')
+      + ', pairingActive=' + (pairingEnabled ? 'true' : 'false')
+      + ', AUTH_PATH=' + formatSafeAuthPath(authPath)
+    );
     forceQrNextConnection = false;
     const pairingState = { requested: false };
 
