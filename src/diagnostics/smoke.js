@@ -441,9 +441,15 @@ const bratFixtureProvider = createMakerProvider({
     return new Response(bratFixture, { status: 200, headers: { 'content-type': 'image/png' } });
   },
 });
-const bratFixtureFrames = await bratFixtureProvider.bratFrames('hello world');
-assert(bratRequests.join('|') === 'hello|hello world', 'BratVid must request exactly the first word and complete phrase.');
-assert(bratFixtureFrames.length === 2 && bratFixtureFrames.every((frame) => Buffer.isBuffer(frame)), 'BratVid must return two image frame buffers.');
+const bratFixtureFrames = await bratFixtureProvider.bratFrames('halo kalian semua apa kabar?');
+assert(
+  bratRequests.join('|') === 'halo|halo kalian|halo kalian semua|halo kalian semua apa|halo kalian semua apa kabar?',
+  'BratVid must request one cumulative phrase per word.'
+);
+assert(
+  bratFixtureFrames.length === 5 && bratFixtureFrames.every((frame) => Buffer.isBuffer(frame)),
+  'BratVid must return one image frame buffer per cumulative phrase.'
+);
 assert(typeof providers.makers?.iqc === 'function', 'Maker provider is missing iqc().');
 assert(config.bratBaseUrl === 'https://aqul-brat.hf.space', 'Default Brat provider URL regression.');
 assert(config.nexrayBaseUrl === 'https://api.nexray.web.id', 'Default Nexray provider URL regression.');
