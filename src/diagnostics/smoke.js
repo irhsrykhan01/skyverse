@@ -399,7 +399,7 @@ const channelCommands = registry.availableForChat('channel', 'admin');
 assert(privateCommands.some((command) => command.name === 'menu'), 'Private menu must be available.');
 assert(privateCommands.some((command) => command.name === 'allmenu'), 'Private allmenu must be available.');
 assert(privateCommands.every((command) => command.category !== 'group'), 'Private menu must not advertise group-only commands.');
-assert(groupCommands.some((command) => command.category === 'group'), 'Group menu must include group commands.');
+assert(groupCommands.some((command) => command.name === 'absen' && command.category === 'admin'), 'Admin menu must include the attendance command.');
 assert(channelCommands.length === 1 && channelCommands[0].name === 'delete', 'Channel menu must only advertise the supported delete command.');
 assert(registry.resolve('h')?.name === 'help', 'Command aliases must resolve to their canonical command.');
 
