@@ -542,8 +542,21 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       try {
         const keys = [];
         for (const item of updates) {
-          const protocol = item?.update?.message?.protocolMessage;
-          if (protocol?.key && (protocol.type === proto.Message.ProtocolMessage.Type.REVOKE || protocol.type === 0 || protocol.type === 'REVOKE')) keys.push(protocol.key);
+          const update = item?.update ?? {};
+          // Baileys 7 emits REVOKE as a message update: the target message key
+          // is item.key and the revoke marker is update.messageStubType.
+          const isRevoke = update.messageStubType === proto.WebMessageInfo.StubType.REVOKE
+            || update.messageStubType === 'REVOKE';
+          if (isRevoke && item?.key?.id) keys.push(item.key);
+
+          // Keep compatibility with Baileys variants that expose the protocol
+          // message itself in the update payload.
+          const protocol = update.message?.protocolMessage;
+          if (protocol?.key && (
+            protocol.type === proto.Message.ProtocolMessage.Type.REVOKE
+            || protocol.type === 0
+            || protocol.type === 'REVOKE'
+          )) keys.push(protocol.key);
         }
         if (keys.length) await handleDeletedMessages(socket, keys);
       } catch (error) { logger.error('Error anti-delete update = ' + (error?.message ?? String(error))); }
