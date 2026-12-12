@@ -383,9 +383,9 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         const reward = economy.gameReward();
         const credit = economy.addCoins(senderJid, reward, 'game:bomb:win', { pushName: message?.pushName ?? null });
         if (credit.ok) await economy.persist();
-        await socket.sendMessage(chatId, { text: [String(result.selected) + '\\uFE0F → ✅', '🏆 *BOMB GAME MENANG!*', credit.ok ? '+' + reward + ' 🪙 Coin' : 'Saldo Coin mencapai batas aman; reward tidak ditambahkan.'].join('\\n') }, { quoted: message });
+        await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → ✅', '🏆 *BOMB GAME MENANG!*', credit.ok ? '+' + reward + ' 🪙 Coin' : 'Saldo Coin mencapai batas aman; reward tidak ditambahkan.'].join('\n') }, { quoted: message });
       } else {
-        await socket.sendMessage(chatId, { text: [String(result.selected) + '\\uFE0F → 💣', '', 'BOOM!! 💥💥', 'Game selesai!', 'Kali ini belum beruntung. Tidak ada Coin yang diberikan.'].join('\\n') }, { quoted: message });
+        await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → 💣', '', 'BOOM!! 💥💥', 'Game selesai!', 'Kali ini belum beruntung. Tidak ada Coin yang diberikan.'].join('\n') }, { quoted: message });
       }
       return;
     }
