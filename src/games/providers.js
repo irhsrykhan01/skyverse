@@ -108,6 +108,7 @@ async function requestJson(value, allowedHosts) {
       const response = await fetch(url, {
         method: 'GET',
         signal: controller.signal,
+        redirect: 'error',
         headers: { accept: 'application/json', 'user-agent': 'SkyVerse-Game/1.0' },
       });
       if (!response.ok) {
@@ -167,7 +168,8 @@ async function createQuizQuestion(repository) {
         try {
           triviaPool = await loadTriviaPool(repository);
         } catch {
-          triviaPool = [];
+          triviaPool = [...LOCAL_QUIZ];
+          repository.setCache('quiz:trivia-pool', triviaPool, Date.now() + 5 * 60 * 1000);
         }
       })().finally(() => { triviaPoolLoading = null; });
     }
@@ -265,7 +267,9 @@ async function createFlagQuestion(repository) {
       );
       const list = Array.isArray(data) ? data : data?.countries;
       if (!Array.isArray(list) || !list.length) throw new Error('Daftar negara tidak valid.');
-      return list.filter((item) => item?.name && /^[A-Za-z]{2}$/.test(String(item.alpha2Code ?? '')));
+      const valid = list.filter((item) => item?.name && /^[A-Za-z]{2}$/.test(String(item.alpha2Code ?? '')));
+      if (!valid.length) throw new Error('Data negara tidak memiliki kode ISO yang valid.');
+      return valid;
     });
   } catch {
     countries = LOCAL_COUNTRIES;
@@ -337,7 +341,7 @@ export async function fetchGameImage(value) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    const response = await fetch(url, { signal: controller.signal, headers: { accept: 'image/jpeg,image/png,image/webp' } });
+    const response = await fetch(url, { signal: controller.signal, redirect: 'error', headers: { accept: 'image/jpeg,image/png,image/webp' } });
     if (!response.ok) throw new Error('Gambar game mengembalikan HTTP ' + response.status + '.');
     const contentType = String(response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) {
