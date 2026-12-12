@@ -5,7 +5,7 @@ import { isLikelyProviderMediaBuffer, downloadMediaSource, replyWithProviderMedi
 import { extractInviteCode } from '../services/newsletter.js';
 import { findGroupParticipant, participantMatchesAny, getGroupTarget } from '../services/group-target.js';
 import { resolveGroupTargetJids } from '../services/group.js';
-import { classifyDownloaderMedia, fetchPublicMedia, isPrivateAddress, createPinnedLookup, selectDownloaderMedia } from '../services/providers/downloader-response.js';
+import { classifyDownloaderMedia, fetchPublicMedia, isPrivateAddress, createPinnedLookup } from '../services/providers/downloader-response.js';
 import { getIncomingChatKind, isSupportedIncomingChat, shouldQueueIncomingMessage } from '../message/engine.js';
 import { resolveSenderJid, resolveSenderPhoneJid, isGroupAdminParticipant } from '../message/context.js';
 import { loadConfig } from '../config/env.js';
@@ -104,14 +104,6 @@ assert(classifyDownloaderMedia({}, 'https://cdn.example/photo.jpg?x=1') === 'ima
 assert(classifyDownloaderMedia({}, 'https://cdn.example/audio.mp3?token=1') === 'audio', 'Downloader audio extension detection failed.');
 assert(classifyDownloaderMedia({ mimeType: 'audio/ogg' }, 'https://cdn.example/media') === 'audio', 'Downloader audio MIME classification failed.');
 assert(classifyDownloaderMedia({}, 'https://cdn.example/video.mp4') === 'video', 'Downloader video extension classification failed.');
-const mixedDownloaderItems = [
-  { url: 'https://cdn.example/photo.jpg', type: 'image', mimeType: 'image/jpeg' },
-  { url: 'https://cdn.example/clip.mp4', type: 'video', mimeType: 'video/mp4' },
-  { url: 'https://cdn.example/track.mp3', type: 'audio', mimeType: 'audio/mpeg' },
-];
-assert(selectDownloaderMedia(mixedDownloaderItems, { kind: 'visual' }).map((item) => item.mediaKind).join(',') === 'image,video', 'Visual downloader selection must include images and videos but exclude audio.');
-assert(selectDownloaderMedia(mixedDownloaderItems, { kind: 'video' }).map((item) => item.mediaKind).join(',') === 'video', 'Video-only downloader selection must exclude images and audio.');
-assert(selectDownloaderMedia(mixedDownloaderItems, { kind: 'auto' }).length === 3, 'Automatic downloader selection must retain all media types.');
 const oggFixture = Buffer.alloc(32); oggFixture.write('OggS');
 const mp3Fixture = Buffer.alloc(32); mp3Fixture.write('ID3');
 const invalidAudioFixture = Buffer.alloc(32); invalidAudioFixture.write('HTML');
@@ -289,22 +281,13 @@ async function assertProviderHttpClient() {
     status: 200,
     headers: { 'content-type': 'application/json' },
   });
-  let downloaderRequestCount = 0;
   const downloader = createPublicDownloaderProvider({
     baseUrl: 'https://social.example',
     tikwmUrl: 'https://tikwm.example/api/',
     fetchImpl: async (input) => {
-      downloaderRequestCount += 1;
       const target = String(input);
       if (target.startsWith('https://social.example/api/downloader/igdl?')) {
-        const sourceUrl = new URL(target).searchParams.get('url') ?? '';
-        if (sourceUrl.includes('ImageOnly123')) {
-          return jsonResponse({ success: true, result: { url: 'https://cdn.example/ig-photo.jpg' } });
-        }
-        return jsonResponse([
-          { status: true, creator: 'fixture', url: 'https://cdn.example/ig.mp4' },
-          { type: 'image', url: 'https://cdn.example/ig-photo.jpg' },
-        ]);
+        return jsonResponse([{ status: true, creator: 'fixture', url: 'https://cdn.example/ig.mp4' }]);
       }
       if (target.startsWith('https://social.example/api/downloader/youtube?')) {
         return jsonResponse({ status: true, title: 'YT fixture', mp4: 'https://cdn.example/yt.mp4', mp3: 'https://cdn.example/yt.mp3' });
@@ -313,11 +296,7 @@ async function assertProviderHttpClient() {
         return jsonResponse({ success: true, result: { title: 'Pin fixture', images: { orig: { url: 'https://cdn.example/pin.jpg' } } } });
       }
       if (target.startsWith('https://social.example/api/downloader/twitter?')) {
-        return jsonResponse({
-          status: true,
-          title: 'X fixture',
-          url: { HD: 'https://cdn.example/x.mp4', PHOTO: 'https://cdn.example/x-photo.jpg' },
-        });
+        return jsonResponse({ status: true, title: 'X fixture', url: [{ HD: 'https://cdn.example/x.mp4' }] });
       }
       if (target.startsWith('https://social.example/api/downloader/capcut?')) {
         return jsonResponse({ status: true, title: 'CapCut fixture', originalVideoUrl: 'https://cdn.example/capcut.mp4' });
@@ -332,9 +311,6 @@ async function assertProviderHttpClient() {
 
   const ig = await downloader.instagram('https://www.instagram.com/reel/Fixture123/');
   assert(ig.result.medias[0]?.url === 'https://cdn.example/ig.mp4', 'Instagram response adapter regression.');
-  assert(ig.result.medias.some((item) => item.type === 'image'), 'Instagram adapter must preserve image items in mixed posts.');
-  const igImage = await downloader.instagram('https://www.instagram.com/p/ImageOnly123/');
-  assert(igImage.result.medias[0]?.type === 'image', 'Instagram adapter must accept a wrapped single-image response.');
   const yt = await downloader.youtube('https://www.youtube.com/watch?v=Fixture123');
   assert(yt.result.video === 'https://cdn.example/yt.mp4', 'YouTube response adapter regression.');
   const ytAudio = await downloader.youtubeMp3('https://youtu.be/Fixture123');
@@ -343,19 +319,7 @@ async function assertProviderHttpClient() {
   assert(pin.result.medias[0]?.url === 'https://cdn.example/pin.jpg', 'Pinterest response adapter regression.');
   const twitter = await downloader.twitter('https://x.com/example/status/123456789');
   assert(twitter.result.medias[0]?.url === 'https://cdn.example/x.mp4', 'Twitter response adapter regression.');
-  assert(twitter.result.medias.some((item) => item.type === 'image'), 'Twitter adapter must preserve object-shaped image variants.');
   const capcut = await downloader.capcut('https://www.capcut.com/template-detail/123456789');
-
-  const requestsBeforeInvalidUrls = downloaderRequestCount;
-  for (const [label, run] of [
-    ['non-HTTP YouTube URL', () => downloader.youtube('ftp://youtu.be/Fixture123')],
-    ['credential-bearing Instagram URL', () => downloader.instagram('https://user:pass@www.instagram.com/reel/Fixture123/')],
-  ]) {
-    let rejected = false;
-    try { await run(); } catch { rejected = true; }
-    assert(rejected, 'Downloader accepted an invalid source URL: ' + label);
-  }
-  assert(downloaderRequestCount === requestsBeforeInvalidUrls, 'Invalid source URLs must be rejected before any provider request.');
   assert(capcut.result.medias[0]?.url === 'https://cdn.example/capcut.mp4', 'CapCut response adapter regression.');
   const tt = await downloader.tiktok('https://www.tiktok.com/@fixture/video/123456789');
   assert(tt.result.video === 'https://cdn.example/tt.mp4', 'TikTok provider regression.');
@@ -452,12 +416,6 @@ assert(registry.resolve('yt')?.name === 'youtube', 'YouTube command alias regres
 assert(registry.resolve('youtube')?.name === 'youtube', 'YouTube command name regression.');
 assert(normalizeYouTubeUrl('https://www.youtube.com/shorts/ShortID123?feature=share') === 'https://www.youtube.com/watch?v=ShortID123', 'YouTube Shorts URL normalization regression.');
 assert(normalizeYouTubeUrl('https://youtu.be/VideoID123') === 'https://www.youtube.com/watch?v=VideoID123', 'Short YouTube URL normalization regression.');
-let nonHttpYouTubeRejected = false;
-try { normalizeYouTubeUrl('ftp://youtu.be/VideoID123'); } catch { nonHttpYouTubeRejected = true; }
-assert(nonHttpYouTubeRejected, 'YouTube URL normalization accepted a non-HTTP protocol.');
-let credentialYouTubeRejected = false;
-try { normalizeYouTubeUrl('https://user:pass@youtu.be/VideoID123'); } catch { credentialYouTubeRejected = true; }
-assert(credentialYouTubeRejected, 'YouTube URL normalization accepted embedded credentials.');
 assert(registry.resolve('pin')?.name === 'pinterest', 'Pinterest command alias regression.');
 assert(registry.resolve('x')?.name === 'twitter', 'Twitter/X command alias regression.');
 assert(registry.resolve('mf') === undefined, 'Removed MediaFire alias is still resolvable.');

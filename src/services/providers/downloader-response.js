@@ -248,18 +248,6 @@ export function findDownloaderUrl(response, options = {}) {
   return findDownloaderUrls(response, options)[0] ?? null;
 }
 
-export function selectDownloaderMedia(items, { kind = 'video' } = {}) {
-  return (Array.isArray(items) ? items : []).slice(0, 10).flatMap((item) => {
-    const url = findDownloaderUrl(item, { kind: 'auto' });
-    if (!url) return [];
-
-    const mediaKind = classifyDownloaderMedia(item, url);
-    if (kind === 'visual' && mediaKind === 'audio') return [];
-    if (['video', 'image', 'audio'].includes(kind) && mediaKind !== kind) return [];
-    return [{ item, url, mediaKind }];
-  });
-}
-
 function isLikelyMediaBuffer(buffer, kind) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 16) return false;
 
@@ -321,7 +309,13 @@ export async function replyWithDownloaderMedia(ctx, response, { kind = 'video', 
     : [result?.medias, result?.items, result?.data].find(Array.isArray) ?? [];
   if (mediaItems.length) {
     let sent = 0;
-    for (const { item, url, mediaKind } of selectDownloaderMedia(mediaItems, { kind })) {
+    for (const item of mediaItems.slice(0, 10)) {
+      const url = findDownloaderUrl(item, { kind: 'auto' });
+      if (!url) continue;
+      const mediaKind = classifyDownloaderMedia(item, url);
+      if (kind === 'video' && mediaKind === 'audio') continue;
+      if (kind === 'audio' && mediaKind !== 'audio') continue;
+      if (kind === 'image' && mediaKind !== 'image') continue;
       const maxBytes = mediaKind === 'image' ? 15 * 1024 * 1024 : mediaKind === 'audio' ? 50 * 1024 * 1024 : 30 * 1024 * 1024;
       const media = await downloadUrl(url, { kind: mediaKind, maxBytes });
       const sendOptions = mediaKind === 'audio'
@@ -344,24 +338,17 @@ export async function replyWithDownloaderMedia(ctx, response, { kind = 'video', 
     return;
   }
 
-  const urls = findDownloaderUrls(response, { kind: kind === 'visual' ? 'auto' : kind });
-  const candidates = collectUrls(result);
-  const url = urls.find((candidateUrl) => {
-    if (kind !== 'visual') return true;
-    const candidate = candidates.find((item) => item.url === candidateUrl);
-    const imagePath = candidate?.path.some((part) => /^(images?|photos?|pictures?)$/i.test(part));
-    const candidateKind = imagePath ? 'image' : classifyDownloaderMedia({}, candidateUrl);
-    return candidateKind !== 'audio';
-  });
+  const urls = findDownloaderUrls(response, { kind });
+  const url = urls[0];
   if (!url) {
     const errorMessage = response?.error?.message ?? response?.error ?? 'Downloader tidak mengembalikan media yang dapat digunakan.';
     throw new Error(String(errorMessage));
   }
 
-  const candidate = candidates.find((item) => item.url === url);
+  const candidate = collectUrls(result).find((item) => item.url === url);
   const imagePath = candidate?.path.some((part) => /^(images?|photos?|pictures?)$/i.test(part));
-  const mediaKind = kind === 'auto' || kind === 'visual'
-    ? (imagePath ? 'image' : classifyDownloaderMedia({}, url))
+  const mediaKind = kind === 'auto'
+    ? (imagePath || /\\.(?:jpe?g|png|webp)(?:$|\\?)/i.test(url) ? 'image' : 'video')
     : kind;
   const media = await downloadUrl(url, { kind: mediaKind, maxBytes: mediaKind === 'image' ? 15 * 1024 * 1024 : 30 * 1024 * 1024 });
   if (mediaKind === 'audio') return ctx.media.send(media, 'audio', { mimetype: 'audio/mpeg', fileName: filename, caption });

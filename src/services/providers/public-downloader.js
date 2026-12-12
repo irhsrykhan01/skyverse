@@ -9,10 +9,6 @@ export function normalizeYouTubeUrl(value) {
   try { parsed = new URL(String(value)); }
   catch { throw new Error('Masukkan URL YouTube yang valid.'); }
 
-  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
-    throw new Error('URL YouTube harus menggunakan HTTP(S) tanpa kredensial.');
-  }
-
   const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
   if (!['youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be'].includes(host)) {
     throw new Error('URL harus berasal dari YouTube.');
@@ -41,15 +37,13 @@ function normalizeAllowedUrl(value, domains, message) {
 
   const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
   const allowed = domains.some((domain) => host === domain || host.endsWith('.' + domain));
-  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || !allowed) {
-    throw new Error(message);
-  }
+  if (!['http:', 'https:'].includes(parsed.protocol) || !allowed) throw new Error(message);
   return parsed.toString();
 }
 
 function normalizeInstagramUrl(value) {
   const url = normalizeAllowedUrl(value, ['instagram.com'], 'Masukkan URL postingan atau Reel Instagram yang valid.');
-  if (!/^\/(?:p|reel|reels|tv)\/[A-Za-z0-9_-]+\/?$/i.test(new URL(url).pathname)) {
+  if (!/^\/(?:p|reel|reels|tv)\/[A-Za-z0-9_-]+\/?/i.test(new URL(url).pathname)) {
     throw new Error('Gunakan URL postingan, Reel, atau video Instagram.');
   }
   return url;
@@ -84,15 +78,6 @@ async function requestJson(client, provider, url, options = {}) {
 
 function isMediaUrl(value) {
   return typeof value === 'string' && /^https?:\/\/\S+$/i.test(value);
-}
-
-function inferMediaType(url, hint = '') {
-  const type = String(hint ?? '').toLowerCase();
-  if (type.includes('image') || type === 'photo') return 'image';
-  if (type.includes('audio') || type.includes('music')) return 'audio';
-  if (/\.(?:jpe?g|png|webp|gif|avif)(?:[?#]|$)/i.test(String(url ?? ''))) return 'image';
-  if (/\.(?:mp3|m4a|aac|ogg|opus|wav|flac)(?:[?#]|$)/i.test(String(url ?? ''))) return 'audio';
-  return 'video';
 }
 
 function apiError(data, provider) {
@@ -185,32 +170,15 @@ export function createPublicDownloaderProvider({
 
   async function instagram(url) {
     const data = await socialDownload('instagram', 'igdl', normalizeInstagramUrl(url));
-    const payload = data?.result ?? data?.data ?? data;
-    const rows = Array.isArray(payload)
-      ? payload
-      : Array.isArray(payload?.medias)
-        ? payload.medias
-        : Array.isArray(payload?.items)
-          ? payload.items
-          : [payload];
+    const rows = Array.isArray(data) ? data : Array.isArray(data?.result) ? data.result : Array.isArray(data?.data) ? data.data : [data];
     const medias = rows.flatMap((row) => {
-      if (typeof row === 'string') {
-        return [mediaItem(row, inferMediaType(row), 'Instagram media')];
-      }
-      const candidate = row?.url
-        ?? row?.download_url
-        ?? row?.downloadUrl
-        ?? row?.video_url
-        ?? row?.video
-        ?? row?.display_url
-        ?? row?.image_url
-        ?? row?.image;
-      const type = inferMediaType(candidate, row?.type ?? row?.mimeType ?? row?.mimetype);
+      const candidate = row?.url ?? row?.download_url ?? row?.video;
+      const type = row?.type === 'image' || /\.(jpe?g|png|webp)(?:[?#]|$)/i.test(String(candidate)) ? 'image' : 'video';
       return [mediaItem(candidate, type, 'Instagram media')];
     });
     return buildResponse({
-      title: payload?.title ?? rows[0]?.title ?? null,
-      author: payload?.creator ?? payload?.author ?? rows[0]?.creator ?? rows[0]?.author ?? null,
+      title: rows[0]?.title ?? null,
+      author: rows[0]?.creator ?? rows[0]?.author ?? null,
       medias,
     });
   }
@@ -254,41 +222,15 @@ export function createPublicDownloaderProvider({
 
   async function twitter(url) {
     const data = await socialDownload('twitter', 'twitter', normalizeTwitterUrl(url));
-    const payload = data?.result && typeof data.result === 'object'
-      ? data.result
-      : data?.data && typeof data.data === 'object'
-        ? data.data
-        : data;
-    const rawVariants = Array.isArray(payload)
-      ? payload
-      : payload?.url ?? payload?.urls ?? payload?.medias ?? payload?.media ?? payload?.video;
-    const variants = Array.isArray(rawVariants) ? rawVariants : rawVariants ? [rawVariants] : [];
+    const variants = Array.isArray(data?.url) ? data.url : Array.isArray(data?.result?.url) ? data.result.url : [];
     const medias = variants.flatMap((entry) => {
-      if (typeof entry === 'string') {
-        return [mediaItem(entry, inferMediaType(entry), 'X/Twitter media')];
-      }
+      if (typeof entry === 'string') return [mediaItem(entry, 'video')];
       if (!entry || typeof entry !== 'object') return [];
-
-      const hint = entry.type ?? entry.mimeType ?? entry.mimetype;
-      const directUrl = entry.url
-        ?? entry.download_url
-        ?? entry.downloadUrl
-        ?? entry.media_url_https
-        ?? entry.media_url
-        ?? entry.src;
-      if (isMediaUrl(directUrl)) {
-        return [mediaItem(directUrl, inferMediaType(directUrl, hint), entry.quality ?? entry.label ?? 'X/Twitter media')];
-      }
-
       return Object.entries(entry)
         .filter(([, value]) => isMediaUrl(value))
-        .map(([quality, value]) => mediaItem(value, inferMediaType(value, hint), quality.toUpperCase()));
+        .map(([quality, value]) => mediaItem(value, 'video', quality.toUpperCase()));
     });
-    return buildResponse({
-      title: payload?.title ?? data?.title ?? null,
-      author: payload?.creator ?? payload?.author ?? data?.creator ?? null,
-      medias,
-    });
+    return buildResponse({ title: data?.title ?? null, author: data?.creator ?? null, medias });
   }
 
   async function capcut(url) {
