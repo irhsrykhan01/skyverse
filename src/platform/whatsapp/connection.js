@@ -31,8 +31,12 @@ function getDisconnectStatus(error) {
   }
 }
 
+export function isPairingModeRequested(config, creds) {
+  return Boolean(config?.usePairingCode) && !Boolean(creds?.registered);
+}
+
 export function isPairingCodeEnabled(config, creds) {
-  return Boolean(config?.usePairingCode) && !Boolean(creds?.registered)
+  return isPairingModeRequested(config, creds)
     && Boolean(normalizePairingNumber(config?.pairingNumber));
 }
 
@@ -83,16 +87,17 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
     return undefined;
   }
 
-  async function handleQr(currentSocket, qr, pairingEnabled, pairingState) {
+  async function handleQr(currentSocket, qr, pairingModeRequested, pairingState) {
     if (!isCurrentSocket(currentSocket)) return;
 
-    if (pairingEnabled && !pairingState.requested) {
+    // Pairing mode must never print or fall back to a QR code.
+    if (pairingModeRequested) {
+      if (pairingState.requested) return;
       pairingState.requested = true;
       const phoneNumber = normalizePairingNumber(config.pairingNumber);
 
       if (!phoneNumber) {
-        logger.warn('USE_PAIRING_CODE aktif tetapi PAIRING_NUMBER kosong/tidak valid. Menampilkan QR sebagai fallback.');
-        qrcode.generate(qr, { small: true });
+        logger.error('USE_PAIRING_CODE aktif, tetapi PAIRING_NUMBER kosong/tidak valid. QR tidak akan ditampilkan.');
         return;
       }
 
@@ -105,23 +110,20 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
       } catch (error) {
         if (!isCurrentSocket(currentSocket)) return;
         logger.error('Gagal meminta pairing code = ' + (error?.message ?? String(error)));
-        logger.info('Pairing code gagal, QR ditampilkan sebagai fallback.');
-        qrcode.generate(qr, { small: true });
+        logger.warn('Pairing Code gagal diminta. QR tetap dinonaktifkan; periksa diagnostik koneksi.');
       }
       return;
     }
 
-    if (!pairingEnabled) {
-      logger.info('Scan QR WhatsApp untuk menghubungkan perangkat.');
-      qrcode.generate(qr, { small: true });
-    }
+    logger.info('Scan QR WhatsApp untuk menghubungkan perangkat.');
+    qrcode.generate(qr, { small: true });
   }
 
   async function handleConnectionUpdate(currentSocket, update, pairingEnabled, pairingState) {
     if (!isCurrentSocket(currentSocket)) return;
 
     const { connection, lastDisconnect, qr } = update ?? {};
-    if (qr) await handleQr(currentSocket, qr, pairingEnabled, pairingState);
+    if (qr) await handleQr(currentSocket, qr, pairingModeRequested, pairingState);
     if (!isCurrentSocket(currentSocket)) return;
 
     if (connection === 'open') {
@@ -171,6 +173,7 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
     if (stopping) return null;
 
     const pairingNumberValid = Boolean(normalizePairingNumber(config.pairingNumber));
+    const pairingModeRequested = isPairingModeRequested(config, state.creds);
     const pairingEnabled = isPairingCodeEnabled(config, state.creds);
     logger.info(
       'Diagnostik WhatsApp: USE_PAIRING_CODE=' + (config.usePairingCode ? 'true' : 'false')
@@ -188,6 +191,7 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
         keys: makeCacheableSignalKeyStore(state.keys, baileysLogger),
       },
       browser: Browsers.macOS('Google Chrome'),
+      printQRInTerminal: false,
       logger: baileysLogger,
       markOnlineOnConnect: false,
       generateHighQualityLinkPreview: false,
