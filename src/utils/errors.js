@@ -15,7 +15,7 @@ function cleanDetail(value, maxLength = 180) {
   return String(value ?? '')
     .replace(/https?:\/\/\S+/gi, '[URL API]')
     .replace(/\b(?:Bearer|Basic)\s+\S+/gi, '[kredensial disamarkan]')
-    .replace(/(?:api[_-]?key|token|secret|password)=\S+/gi, '$1=[disamarkan]')
+    .replace(/(api[_-]?key|token|secret|password)=\S+/gi, '$1=[disamarkan]')
     .replace(/[\r\n\t]+/g, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim()
