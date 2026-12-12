@@ -1,14 +1,14 @@
 const SECRET_PATTERNS = [
-  [/https?:\\/\\/[^\\s]+/gi, '[URL disamarkan]'],
-  [/\\b(?:Bearer|Basic)\\s+[^\\s]+/gi, '[kredensial disamarkan]'],
-  [/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|authorization)=)[^&\\s]+/gi, '$1[disamarkan]'],
-  [/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|authorization)\\s*[:=]\\s*)[^,;\\s]+/gi, '$1[disamarkan]'],
+  [/https?:\/\/[^\s]+/gi, '[URL disamarkan]'],
+  [/\b(?:Bearer|Basic)\s+[^\s]+/gi, '[kredensial disamarkan]'],
+  [/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|authorization)=)[^&\s]+/gi, '$1[disamarkan]'],
+  [/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|authorization)\s*[:=]\s*)[^,;\s]+/gi, '$1[disamarkan]'],
 ];
 
 export function redactErrorText(value, maxLength = 240) {
   let text = String(value ?? '');
   for (const [pattern, replacement] of SECRET_PATTERNS) text = text.replace(pattern, replacement);
-  return text.replace(/[\\r\\n\\t]+/g, ' ').replace(/\\s{2,}/g, ' ').trim().slice(0, maxLength);
+  return text.replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, maxLength);
 }
 
 export function reportError(logger, error, { context = 'application', level = 'error', details = {} } = {}) {

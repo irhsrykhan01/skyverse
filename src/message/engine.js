@@ -74,7 +74,7 @@ function userInputMessage(error) {
 }
 
 export function createMessageEngine({ config, logger, identity, registry, repositories, economy, providers }) {
-  const seen = createMessageDeduplicator({ ttlMs: seenTtl, maxEntries: MAX_SEEN_MESSAGES });
+  const seen = createMessageDeduplicator({ ttlMs: 60_000, maxEntries: MAX_SEEN_MESSAGES });
   const cooldowns = new Map();
   const newsletterMessages = new Map();
   const groupMessages = new Map();
