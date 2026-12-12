@@ -16,7 +16,7 @@ try {
     ['backup-smoke@g.us', 'Backup Smoke', Date.now(), Date.now()],
   );
   await primary.persist();
-  await primary.backup();
+  await primary.backup(true);
   const backupPath = primary.backupPath;
   const backupBytes = await readFile(backupPath);
   assert.ok(backupBytes.length > 100, 'SQLite backup snapshot is empty.');
