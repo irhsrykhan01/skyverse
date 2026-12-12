@@ -11,7 +11,7 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "check": "find src -type f -name '*.js' -print0 | xargs -0 -n1 node --check",
-    "smoke": "node src/diagnostics/smoke.js && node src/diagnostics/group-security-smoke.js && node src/diagnostics/reliability-smoke.js && node src/diagnostics/reliability-hardening-smoke.js && node src/diagnostics/attendance-smoke.js",
+    "smoke": "node src/diagnostics/smoke.js && node src/diagnostics/group-security-smoke.js && node src/diagnostics/reliability-smoke.js && node src/diagnostics/reliability-hardening-smoke.js && node src/diagnostics/attendance-smoke.js && node src/diagnostics/menu-access-smoke.js",
     "check-media-tools": "sh -c 'command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null && command -v webpmux >/dev/null'",
     "check-newsletter": "node scripts/check-baileys-newsletter-support.js"
   },
