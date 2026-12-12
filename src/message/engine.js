@@ -4,7 +4,8 @@ import { setBoundedCacheEntry } from '../utils/bounded-cache.js';
 import { createAfkService } from '../services/afk.js';
 import { createAntideleteService } from '../services/antidelete.js';
 import { getMessageText } from './parser.js';
-import { proto, getAggregateVotesInPollMessage } from '@whiskeysockets/baileys';
+import { proto, decryptPollVote, getAggregateVotesInPollMessage } from '@whiskeysockets/baileys';
+import { createHash } from 'node:crypto';
 import { renderGroupGreetingCard } from '../platform/whatsapp/group-greeting-canvas.js';
 import { isBombReply, guessBomb, updateBombMessage } from '../games/bomb.js';
 import { isTicTacToeReply, playTicTacToe, playTicTacToeAI, updateTicTacToeMessage, renderBoard } from '../games/tictactoe.js';
@@ -382,6 +383,75 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     attendanceTimers.set(sessionId, timer);
   }
 
+  function normalizePollJid(value) {
+    if (typeof value !== 'string' || !value.includes('@')) return null;
+    const [user, server] = value.split('@');
+    return user && server ? `${user.split(':')[0]}@${server}` : null;
+  }
+
+  async function handleAttendancePollUpdate(socket, message) {
+    const chatId = message?.key?.remoteJid;
+    const pollUpdate = message?.message?.pollUpdateMessage;
+    const pollKey = pollUpdate?.pollCreationMessageKey;
+    if (!chatId?.endsWith('@g.us') || !pollKey?.id || !pollUpdate?.vote) return;
+    const session = attendance.getByPollMessage(chatId, pollKey.id);
+    if (!session || session.status !== 'active' || session.ends_at <= Date.now()) return;
+
+    const pollMessage = await socket.skyverseGetMessage?.(pollKey);
+    const secret = pollMessage?.messageContextInfo?.messageSecret;
+    if (!pollMessage || !secret) {
+      logger.warn('Attendance poll secret is unavailable; vote cannot be decrypted.', { sessionId: session.id });
+      return;
+    }
+
+    const creatorCandidates = pollKey.fromMe
+      ? [socket.user?.lid, socket.user?.id]
+      : [pollKey.participantAlt, pollKey.participant, pollKey.remoteJidAlt, pollKey.remoteJid];
+    const voterCandidates = [
+      message.key?.participantAlt, message.key?.participant,
+      message.key?.remoteJidAlt, message.key?.remoteJid,
+    ].filter((jid) => typeof jid === 'string' && !jid.endsWith('@g.us') && !jid.endsWith('@broadcast'));
+    const creators = [...new Set(creatorCandidates.map(normalizePollJid).filter(Boolean))];
+    const voters = [...new Set(voterCandidates.map(normalizePollJid).filter(Boolean))];
+    let decrypted = null;
+    let voterJid = null;
+    for (const pollCreatorJid of creators) {
+      for (const candidate of voters) {
+        try {
+          decrypted = decryptPollVote(pollUpdate.vote, {
+            pollEncKey: secret,
+            pollCreatorJid,
+            pollMsgId: pollKey.id,
+            voterJid: candidate,
+          });
+          if (decrypted) { voterJid = candidate; break; }
+        } catch {}
+      }
+      if (decrypted) break;
+    }
+    if (!decrypted) {
+      logger.warn('Attendance poll vote could not be decrypted with available LID/PN identities.', { sessionId: session.id });
+      return;
+    }
+
+    const options = pollMessage.pollCreationMessage?.options
+      || pollMessage.pollCreationMessageV2?.options
+      || pollMessage.pollCreationMessageV3?.options
+      || [];
+    const selected = decrypted.selectedOptions?.[0];
+    let status = 'Alpha';
+    if (selected) {
+      const selectedHash = Buffer.from(selected).toString('hex');
+      const match = options.find((option) =>
+        createHash('sha256').update(String(option.optionName || '')).digest('hex') === selectedHash);
+      if (match && ['Hadir', 'Izin', 'Sakit', 'Alpha'].includes(match.optionName)) status = match.optionName;
+    }
+    if (!voterJid) return;
+    attendance.updateVote(session.id, voterJid, status);
+    try { await refreshAttendanceReport(socket, attendance.getSession(session.id)); }
+    catch (error) { logger.warn('Attendance live report could not be edited.', { sessionId: session.id, error: error?.message ?? String(error) }); }
+  }
+
   async function handleMessage(socket, message) {
     if (!message?.message) return;
     const chatId = message.key?.remoteJid;
@@ -700,6 +770,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     socket.ev.on('messages.upsert', ({ messages, type } = {}) => {
       if (socket !== activeSocket || (type && type !== 'notify')) return;
       for (const message of messages ?? []) {
+        if (message?.message?.pollUpdateMessage) void handleAttendancePollUpdate(socket, message).catch((error) => reportError(logger, error, { context: 'attendance-vote' }));
         if (message?.message?.pollCreationMessage || message?.message?.pollCreationMessageV2 || message?.message?.pollCreationMessageV3) socket.skyverseCacheMessage?.(message);
         // Cache group messages synchronously on receipt, before command queue work.
         // This closes the race where a fast revoke arrives before handleMessage runs.

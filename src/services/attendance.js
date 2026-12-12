@@ -80,7 +80,14 @@ export function createAttendanceService({ database, economy, repositories }) {
     });
     return true;
   }
-  function finalize(id, closeReason = 'timeout') {
+  function updateVote(id, userJid, status) {
+    const session = getSession(id);
+    if (!session || session.status !== 'active' || typeof userJid !== 'string' || !ATTENDANCE_STATUSES.includes(status)) return false;
+    const canonical = database.get('SELECT user_jid FROM attendance_member_aliases WHERE session_id = ? AND alias_jid = ?', [id, userJid])?.user_jid ?? userJid;
+    database.exec('UPDATE attendance_members SET status = ?, updated_at = ? WHERE session_id = ? AND user_jid = ?', [status, Date.now(), id, canonical]);
+    return true;
+  }
+    function finalize(id, closeReason = 'timeout') {
     const session = getSession(id);
     if (!session || session.status === 'aborted') return null;
     if (session.status === 'active') database.exec("UPDATE attendance_sessions SET status = 'closing', close_reason = ? WHERE id = ? AND status = 'active'", [closeReason, id]);
@@ -99,5 +106,5 @@ export function createAttendanceService({ database, economy, repositories }) {
     database.exec("UPDATE attendance_sessions SET status = 'closed', closed_at = COALESCE(closed_at, ?) WHERE id = ?", [Date.now(), id]);
     return { session: getSession(id), members };
   }
-  return Object.freeze({ getSession, getActive, getByPollMessage, getMembers, getPendingSessions, create, setPollMessageId, setReportMessageId, abort, updateVotes, finalize });
+  return Object.freeze({ getSession, getActive, getByPollMessage, getMembers, getPendingSessions, create, setPollMessageId, setReportMessageId, abort, updateVotes, updateVote, finalize });
 }
