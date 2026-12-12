@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { ATTENDANCE_DURATION_MS, ATTENDANCE_REWARDS, ATTENDANCE_STATUSES } from '../services/attendance.js';
+import { decryptPollVote, getAggregateVotesInPollMessage } from '@whiskeysockets/baileys';
+assert.equal(typeof decryptPollVote, 'function');
+assert.equal(typeof getAggregateVotesInPollMessage, 'function');
 assert.equal(ATTENDANCE_DURATION_MS, 15 * 60 * 1000);
 assert.deepEqual(ATTENDANCE_STATUSES, ['Hadir', 'Izin', 'Sakit', 'Alpha']);
 assert.equal(ATTENDANCE_REWARDS.Hadir, 20);

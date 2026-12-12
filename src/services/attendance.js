@@ -38,7 +38,7 @@ export function createAttendanceService({ database, economy, repositories }) {
     const active = getActive(chatId);
     if (active) return { ok: false, reason: 'active', session: active };
     const id = randomUUID();
-    const safeMembers = (Array.isArray(members) ? members : []).map((entry) => typeof entry === 'string' ? { jid: entry, aliases: [entry] } : ({ jid: entry?.jid, aliases: Array.isArray(entry?.aliases) ? entry.aliases : [entry?.jid] })).filter((entry) => typeof entry.jid === 'string' && entry.jid.includes('@');
+    const safeMembers = (Array.isArray(members) ? members : []).map((entry) => typeof entry === 'string' ? { jid: entry, aliases: [entry] } : ({ jid: entry?.jid, aliases: Array.isArray(entry?.aliases) ? entry.aliases : [entry?.jid] })).filter((entry) => typeof entry.jid === 'string' && entry.jid.includes('@'));
     const uniqueMembers = [...new Map(safeMembers.map((entry) => [entry.jid, entry])).values()];
     database.transaction(() => {
       database.exec("INSERT INTO attendance_sessions (id, chat_id, subject, started_by, started_at, ends_at, status) VALUES (?, ?, ?, ?, ?, ?, 'active')",
