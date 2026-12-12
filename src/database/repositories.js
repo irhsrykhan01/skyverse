@@ -250,6 +250,136 @@ export function createRepositories(database) {
     );
   }
 
+  function parseGameSession(row) {
+    if (!row) return null;
+    let payload = {};
+    let acceptedAnswers = [];
+    try { payload = JSON.parse(row.payload || '{}'); } catch {}
+    try { acceptedAnswers = JSON.parse(row.accepted_answers || '[]'); } catch {}
+    return {
+      chatId: row.chat_id,
+      game: row.game,
+      starterJid: row.starter_jid,
+      answer: row.answer,
+      acceptedAnswers: Array.isArray(acceptedAnswers) ? acceptedAnswers : [],
+      imageUrl: row.image_url ?? null,
+      messageId: row.message_id ?? null,
+      createdAt: Number(row.created_at),
+      expiresAt: Number(row.expires_at),
+      payload,
+      prompt: String(payload.prompt ?? ''),
+    };
+  }
+
+  function getGameSession(chatId, { includeExpired = false, now = Date.now() } = {}) {
+    if (!chatId) return null;
+    const row = database.get('SELECT * FROM game_sessions WHERE chat_id = ?', [chatId]);
+    if (!row) return null;
+    if (!includeExpired && Number(row.expires_at) <= now) {
+      database.exec('DELETE FROM game_sessions WHERE chat_id = ?', [chatId]);
+      return null;
+    }
+    return parseGameSession(row);
+  }
+
+  function startGameSession({ chatId, game, starterJid, answer, acceptedAnswers = [], payload = {}, imageUrl = null, expiresAt, now = Date.now() }) {
+    if (!chatId || !game || !starterJid || !String(answer ?? '').trim()) {
+      throw new TypeError('Data sesi game tidak lengkap.');
+    }
+    return database.transaction(() => {
+      const existing = database.get('SELECT * FROM game_sessions WHERE chat_id = ?', [chatId]);
+      if (existing && Number(existing.expires_at) > now) {
+        return { ok: false, session: parseGameSession(existing) };
+      }
+      if (existing) database.exec('DELETE FROM game_sessions WHERE chat_id = ?', [chatId]);
+      database.exec(
+        `INSERT INTO game_sessions
+         (chat_id, game, starter_jid, payload, answer, accepted_answers, image_url, message_id, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+        [chatId, game, starterJid, JSON.stringify(payload ?? {}), String(answer),
+          JSON.stringify(Array.isArray(acceptedAnswers) ? acceptedAnswers : []), imageUrl, now, expiresAt],
+      );
+      return { ok: true, session: getGameSession(chatId, { includeExpired: true, now }) };
+    });
+  }
+
+  function setGameSessionMessageId(chatId, messageId) {
+    if (!chatId || !messageId) return false;
+    database.exec('UPDATE game_sessions SET message_id = ? WHERE chat_id = ?', [String(messageId), chatId]);
+    return true;
+  }
+
+  function finishGameSession(chatId, messageId = null) {
+    if (!chatId) return null;
+    return database.transaction(() => {
+      const row = database.get('SELECT * FROM game_sessions WHERE chat_id = ?', [chatId]);
+      if (!row || (messageId && row.message_id !== messageId)) return null;
+      const session = parseGameSession(row);
+      database.exec('DELETE FROM game_sessions WHERE chat_id = ?', [chatId]);
+      return session;
+    });
+  }
+
+  function addGameScore(userJid, game, points = 10, now = Date.now()) {
+    const value = Math.floor(Number(points));
+    if (!userJid || !game || !Number.isSafeInteger(value) || value < 1) {
+      throw new TypeError('Skor game tidak valid.');
+    }
+    database.transaction(() => {
+      database.exec(
+        `INSERT INTO game_scores (user_jid, game, points, wins, updated_at)
+         VALUES (?, ?, ?, 1, ?)
+         ON CONFLICT(user_jid, game) DO UPDATE SET
+           points = points + excluded.points,
+           wins = wins + 1,
+           updated_at = excluded.updated_at`,
+        [userJid, game, value, now],
+      );
+    });
+    return database.get('SELECT user_jid, game, points, wins, updated_at FROM game_scores WHERE user_jid = ? AND game = ?', [userJid, game]);
+  }
+
+  function gameLeaderboard(game = null, limit = 10) {
+    const safeLimit = Math.max(1, Math.min(50, Math.floor(Number(limit) || 10)));
+    const sql = `SELECT s.user_jid,
+        COALESCE(NULLIF(u.push_name, ''), SUBSTR(s.user_jid, 1, INSTR(s.user_jid, '@') - 1)) AS name,
+        SUM(s.points) AS points,
+        SUM(s.wins) AS wins
+      FROM game_scores s
+      LEFT JOIN users u ON u.jid = s.user_jid`
+      + (game ? ' WHERE s.game = ?' : '')
+      + ' GROUP BY s.user_jid ORDER BY points DESC, wins DESC, s.user_jid ASC LIMIT ?';
+    return database.all(sql, game ? [game, safeLimit] : [safeLimit]);
+  }
+
+  function getGameCache(key, now = Date.now()) {
+    if (!key) return null;
+    const row = database.get('SELECT value, expires_at FROM game_cache WHERE cache_key = ?', [key]);
+    if (!row) return null;
+    if (Number(row.expires_at) <= now) {
+      database.exec('DELETE FROM game_cache WHERE cache_key = ?', [key]);
+      return null;
+    }
+    try { return JSON.parse(row.value); } catch {
+      database.exec('DELETE FROM game_cache WHERE cache_key = ?', [key]);
+      return null;
+    }
+  }
+
+  function setGameCache(key, value, expiresAt = Date.now() + 60 * 60 * 1000) {
+    if (!key || !Number.isFinite(Number(expiresAt))) return false;
+    database.exec(
+      `INSERT INTO game_cache (cache_key, value, expires_at, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(cache_key) DO UPDATE SET
+         value = excluded.value, expires_at = excluded.expires_at, updated_at = excluded.updated_at`,
+      [key, JSON.stringify(value), Number(expiresAt), Date.now()],
+    );
+    const overflow = database.all('SELECT cache_key FROM game_cache ORDER BY updated_at DESC LIMIT -1 OFFSET 500');
+    for (const row of overflow) database.exec('DELETE FROM game_cache WHERE cache_key = ?', [row.cache_key]);
+    return true;
+  }
+
   return Object.freeze({
     users: Object.freeze({ upsert: upsertUser, get: getUser, findByNumber: findUserByNumber, updateWallet }),
     groups: Object.freeze({ upsert: upsertGroup }),
@@ -263,5 +393,15 @@ export function createRepositories(database) {
       history: economyTransactions,
     }),
     settings: Object.freeze({ get: getSetting, set: setSetting }),
+    games: Object.freeze({
+      getSession: getGameSession,
+      startSession: startGameSession,
+      setSessionMessageId: setGameSessionMessageId,
+      finishSession: finishGameSession,
+      addScore: addGameScore,
+      leaderboard: gameLeaderboard,
+      getCache: getGameCache,
+      setCache: setGameCache,
+    }),
   });
 }

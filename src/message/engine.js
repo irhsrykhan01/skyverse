@@ -10,6 +10,7 @@ import { isBombReply, guessBomb, updateBombMessage } from '../games/bomb.js';
 import { isTicTacToeReply, playTicTacToe, updateTicTacToeMessage, renderBoard } from '../games/tictactoe.js';
 import { isMathQuizReply, answerMathQuiz } from '../games/mathquiz.js';
 import { formatCommandError } from '../utils/errors.js';
+import { isGameSessionReply, handleGameSessionReply } from '../games/manager.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -277,6 +278,13 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const plainText = getMessageText(message);
     const quotedContext = getContextInfo(message);
     const quotedStanzaId = quotedContext?.stanzaId ?? null;
+    const gameSessionReply = quotedStanzaId && plainText.trim() && !plainText.startsWith(config.prefix)
+      ? isGameSessionReply(repositories, chatId, quotedStanzaId)
+      : false;
+    if (gameSessionReply) {
+      await handleGameSessionReply({ repositories, socket, chatId, message, senderJid, stanzaId: quotedStanzaId, answer: plainText });
+      return;
+    }
     const mathQuizReply = isGroupChat && quotedStanzaId
       ? isMathQuizReply(senderJid, { chatId, stanzaId: quotedStanzaId })
       : false;

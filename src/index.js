@@ -9,6 +9,7 @@ import { createIdentity } from './security/identity.js';
 import { createProviderManager } from './services/providers/manager.js';
 import { EconomyManager } from './economy/manager.js';
 import { migrateEconomySchema } from './economy/schema.js';
+import { migrateGameSchema } from './games/schema.js';
 import { createLogger } from './utils/logger.js';
 import { getErrorMessage } from './utils/errors.js';
 import { installWAPProtoSoundStickerPatch } from './platform/whatsapp/sound-sticker-proto.js';
@@ -62,6 +63,7 @@ async function main() {
 
   const database = await createDatabase(config.databasePath, logger);
   migrateEconomySchema(database);
+  migrateGameSchema(database);
   const repositories = createRepositories(database);
   const economy = new EconomyManager({ repositories, database, config });
   const registry = await createCommandRegistry();
