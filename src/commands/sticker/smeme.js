@@ -37,6 +37,6 @@ export const command = {
     }
 
     const output = await toSmeme(media.buffer, { top, bottom });
-    await ctx.media.send(output, 'image', { mimetype: 'image/jpeg' });
+    await ctx.media.send(output, 'sticker');
   },
 };
