@@ -6,7 +6,6 @@ export const defaults = Object.freeze({
   authPath: './sessions/whatsapp',
   databasePath: './data/skyverse.sqlite',
   bratBaseUrl: 'https://aqul-brat.hf.space',
-  nexrayBaseUrl: 'https://api.nexray.web.id',
   removeBgBaseUrl: 'https://clearbackdrop.com/api/v1',
   downloaderBaseUrl: 'https://backend1.tioo.eu.org',
   tikwmApiUrl: 'https://www.tikwm.com/api/',
