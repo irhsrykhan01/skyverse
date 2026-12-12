@@ -35,7 +35,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { getReconnectDelay } from '../platform/whatsapp/retry.js';
 import { createProviderHttpClient } from '../services/providers/http.js';
-import { isPairingCodeEnabled, normalizePairingNumber } from '../platform/whatsapp/connection.js';
+import { isPairingCodeEnabled, isPairingModeRequested, normalizePairingNumber } from '../platform/whatsapp/connection.js';
 
 assert(isSupportedIncomingChat('120363000000000000@g.us'), 'Group message routing must be enabled.');
 assert(isSupportedIncomingChat('628123456789@s.whatsapp.net'), 'Private message routing must be enabled.');
@@ -59,9 +59,12 @@ const pairingEnvConfig = loadConfig({ USE_PAIRING_CODE: 'true', PAIRING_NUMBER: 
 assert(pairingEnvConfig.usePairingCode === true, 'Pairing Code environment flag was not parsed as true.');
 assert(pairingEnvConfig.pairingNumber === '628123456789', 'Pairing number environment value was not loaded.');
 assert(normalizePairingNumber('+62 812-3456-789') === '628123456789', 'Pairing number normalization failed.');
+assert(isPairingModeRequested(pairingEnvConfig, { registered: false }), 'Pairing mode must be requested for an unregistered session.');
 assert(isPairingCodeEnabled(pairingEnvConfig, { registered: false }), 'Pairing Code must remain active after an invalid session is cleared.');
+assert(!isPairingModeRequested(pairingEnvConfig, { registered: true }), 'Pairing mode must not be requested for a registered session.');
 assert(!isPairingCodeEnabled(pairingEnvConfig, { registered: true }), 'Pairing Code must not be requested for a registered session.');
-assert(!isPairingCodeEnabled({ ...pairingEnvConfig, pairingNumber: null }, { registered: false }), 'Pairing Code must reject a missing phone number.');
+assert(isPairingModeRequested({ ...pairingEnvConfig, pairingNumber: null }, { registered: false }), 'Pairing mode must remain selected when the phone number is invalid.');
+assert(!isPairingCodeEnabled({ ...pairingEnvConfig, pairingNumber: null }, { registered: false }), 'Pairing Code must reject a missing phone number without enabling QR fallback.');
 assert(resolveSafeAuthPath('./sessions/secondary', process.cwd()) === resolve(process.cwd(), './sessions/secondary'), 'A separate session directory under ./sessions should be accepted.');
 for (const unsafePath of ['.', '..', '../outside', './sessions', './data', './src', resolve(process.cwd(), '..', 'outside')]) {
   let rejected = false;
