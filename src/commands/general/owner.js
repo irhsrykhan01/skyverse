@@ -17,7 +17,7 @@ export const command = {
       'VERSION:3.0',
       'FN:' + contactName,
       'ORG:SkyVerse',
-      'TEL;type=CELL;type=VOICE;waid=' + number + ':+'.concat(number),
+      'TEL;type=CELL;type=VOICE;waid=' + number + ':+' + number,
       'END:VCARD',
     ].join('\n');
 

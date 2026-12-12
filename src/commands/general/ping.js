@@ -7,8 +7,7 @@ export const command = {
   async execute(ctx) {
     // Channel clients may not support editing a previously sent message.
     if (ctx.isChannel || ctx.isBroadcast) {
-      const started = Date.now();
-      await ctx.reply(`Kecepatan Latensi Bot: ${Date.now() - started} ms`);
+      await ctx.reply('Kecepatan Latensi Bot: -');
       return;
     }
 
