@@ -1,7 +1,8 @@
 export const command = {
   name: 'setwelcome',
   description: 'Mengatur template teks sambutan anggota baru.',
-  category: 'group',
+  category: 'admin',
+  access: 'admin',
   aliases: [],
   usage: 'setwelcome <teks> (gunakan @tag untuk mention asli)',
   permission: 'admin',

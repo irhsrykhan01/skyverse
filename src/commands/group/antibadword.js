@@ -4,7 +4,8 @@ import { createGroupModerationService } from '../../services/group-moderation.js
 export const command = {
   name: 'antibadword',
   description: 'Mengaktifkan atau menonaktifkan filter kata terlarang.',
-  category: 'group',
+  category: 'admin',
+  access: 'admin',
   permission: 'admin',
   usage: 'antibadword on|off',
   minArgs: 1,

@@ -3,7 +3,8 @@ import { createAntideleteService } from '../../services/antidelete.js';
 export const command = {
   name: 'antidelete',
   description: 'Aktif/nonaktifkan anti-delete dan tentukan tujuan log.',
-  category: 'group',
+  category: 'admin',
+  access: 'admin',
   aliases: [],
   usage: 'antidelete on|off [jid-log]',
   permission: 'admin',

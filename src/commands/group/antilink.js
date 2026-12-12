@@ -4,7 +4,8 @@ import { createGroupModerationService } from '../../services/group-moderation.js
 export const command = {
   name: 'antilink',
   description: 'Mengaktifkan atau menonaktifkan penghapusan tautan di group.',
-  category: 'group',
+  category: 'admin',
+  access: 'admin',
   permission: 'admin',
   usage: 'antilink on|off',
   minArgs: 1,

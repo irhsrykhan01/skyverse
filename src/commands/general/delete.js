@@ -19,7 +19,8 @@ function getQuotedStanzaId(message) {
 export const command = {
   name: 'delete',
   description: 'Menghapus pesan yang kamu reply jika WhatsApp mengizinkannya.',
-  category: 'general',
+  category: 'admin',
+  access: 'admin',
   aliases: ['del'],
   usage: 'delete (reply pesan)',
   permission: 'admin',

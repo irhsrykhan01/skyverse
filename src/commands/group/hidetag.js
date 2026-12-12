@@ -1,7 +1,8 @@
 export const command = {
   name: 'hidetag',
   description: 'Mention seluruh anggota tanpa menampilkan daftar mention.',
-  category: 'group',
+  category: 'admin',
+  access: 'admin',
   aliases: [],
   usage: 'hidetag [teks]',
   permission: 'admin',

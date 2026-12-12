@@ -4,7 +4,8 @@ import { createGroupModerationService } from '../../services/group-moderation.js
 export const command = {
   name: 'antispam',
   description: 'Mendeteksi pesan beruntun dari anggota group.',
-  category: 'group',
+  category: 'admin',
+  access: 'admin',
   permission: 'admin',
   usage: 'antispam on|off',
   minArgs: 1,
