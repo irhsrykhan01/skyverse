@@ -119,7 +119,7 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
     qrcode.generate(qr, { small: true });
   }
 
-  async function handleConnectionUpdate(currentSocket, update, pairingEnabled, pairingState) {
+  async function handleConnectionUpdate(currentSocket, update, pairingModeRequested, pairingState) {
     if (!isCurrentSocket(currentSocket)) return;
 
     const { connection, lastDisconnect, qr } = update ?? {};
