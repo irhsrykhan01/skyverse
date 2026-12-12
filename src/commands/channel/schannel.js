@@ -1,80 +1,14 @@
-import { prepareWAMessageMedia } from '@whiskeysockets/baileys';
-import { relayChannelSoundSticker } from '../../platform/whatsapp/channel-sound-sticker.js';
-
 export const command = {
   name: 'schannel',
-  description: 'Mengubah video dari PM menjadi sound sticker dan mengirimkannya ke Channel tersimpan.',
+  description: 'Command dinonaktifkan; nama tetap ditampilkan di menu.',
   category: 'sticker',
   aliases: ['sch'],
-  usage: 'schannel (reply/kirim video di PM)',
+  usage: 'schannel',
   permission: 'user',
   minArgs: 0,
   maxArgs: 0,
-  cooldown: 8000,
+  cooldown: 3000,
   async execute(ctx) {
-    if (!ctx.isPrivate) {
-      throw new Error('Gunakan .sch atau .schannel melalui PM bot. Kirim video ke PM, lalu reply videonya dengan command ini.');
-    }
-
-    const saved = ctx.newsletter.getSaved(ctx);
-    if (!saved) {
-      throw new Error(`Channel tujuan belum diatur. Gunakan ${ctx.config.prefix}setchannel <link/JID> terlebih dahulu.`);
-    }
-
-    const media = await ctx.media.download();
-    if (media.type !== 'video') {
-      throw new Error('Media harus berupa video. Kirim video langsung ke PM bot, lalu reply dengan .sch.');
-    }
-
-    const output = await ctx.media.toSoundSticker(media.buffer);
-    if (!output.audio) {
-      throw new Error('Video ini tidak menghasilkan audio. Pastikan video memiliki suara.');
-    }
-
-    const channel = await ctx.newsletter.resolve(ctx, saved.id);
-    await ctx.newsletter.assertCanPost(ctx, channel);
-
-    const upload = ctx.socket.waUploadToServer;
-    if (typeof upload !== 'function') {
-      throw new Error('Baileys media uploader tidak tersedia.');
-    }
-
-    const [stickerContent, audioContent] = await Promise.all([
-      prepareWAMessageMedia(
-        { sticker: output.sticker, mimetype: 'image/webp' },
-        { upload, jid: channel.id },
-      ),
-      prepareWAMessageMedia(
-        { audio: output.audio, mimetype: 'audio/ogg; codecs=opus', ptt: false },
-        { upload, jid: channel.id },
-      ),
-    ]);
-
-    if (!stickerContent?.stickerMessage || !audioContent?.audioMessage) {
-      throw new Error('Gagal menyiapkan media sound sticker untuk Channel.');
-    }
-
-    const stickerPayload = {
-      ...stickerContent.stickerMessage,
-      mimetype: 'image/webp',
-      isAnimated: true,
-      width: 512,
-      height: 512,
-      stickerSentTs: Date.now(),
-      audioMessage: {
-        ...audioContent.audioMessage,
-        mimetype: 'audio/ogg; codecs=opus',
-        seconds: output.seconds,
-      },
-      stickerEmoji: '🎵',
-    };
-
-    await relayChannelSoundSticker(ctx.socket, channel.id, stickerPayload);
-
-    const durationNote = output.trimmed
-      ? `\nAudio diambil dari ${output.seconds.toFixed(1)} detik pertama video.`
-      : '';
-
-    await ctx.reply(`Sound sticker sudah dikirim ke Channel *${channel.name}*. Cek Channel untuk memastikan hasilnya muncul.${durationNote}`);
+    await ctx.reply('Command .schannel sedang dinonaktifkan.');
   },
 };
