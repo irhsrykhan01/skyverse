@@ -179,7 +179,6 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
       + ', pairingActive=' + (pairingEnabled ? 'true' : 'false')
       + ', AUTH_PATH=' + formatSafeAuthPath(authPath)
     );
-    forceQrNextConnection = false;
     const pairingState = { requested: false };
 
     const currentSocket = makeWASocket({
