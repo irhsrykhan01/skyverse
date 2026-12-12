@@ -53,7 +53,7 @@ export const command = {
             'Durasi: *15 menit*',
             `Berakhir sekitar pukul *${new Date(session.ends_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })} WIB*.`,
             'Daftar status akan diperbarui bot selama absensi berlangsung.',
-          ].join('\\n'),
+          ].join('\n'),
         });
       } catch {
         await ctx.reply('Polling absensi berhasil dibuat, tetapi rekap terpisah gagal dikirim. Bot tetap akan menghitung suara dan membagikan Coin.');

@@ -340,7 +340,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     } else {
       lines.push('', `Berakhir: ${new Date(session.ends_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })} WIB`);
     }
-    return { text: lines.filter(Boolean).join('\\n'), mentions: [...new Set(mentions)] };
+    return { text: lines.filter(Boolean).join('\n'), mentions: [...new Set(mentions)] };
   }
 
   async function refreshAttendanceReport(socket, session, closed = false, interrupted = false) {
@@ -351,6 +351,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         mentions: report.mentions,
         edit: { remoteJid: session.chat_id, id: session.report_message_id, fromMe: true },
       });
+    } else if (closed) {
+      await socket.sendMessage(session.chat_id, { text: report.text, mentions: report.mentions });
     }
   }
 
