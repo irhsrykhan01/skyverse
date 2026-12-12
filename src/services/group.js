@@ -142,10 +142,13 @@ export function createGroupService() {
   async function tagAll(context, text = '') {
     const ctx = getGroupContext(context);
     const group = await metadata(ctx);
-    const participants = (group?.participants ?? []).map((item) => item.id).filter(Boolean);
+    const participantJids = (group?.participants ?? []).map((item) => item.id ?? item.lid ?? item.pn).filter(Boolean);
+    const participants = [...new Set(participantJids)];
     if (!participants.length) throw new Error('Tidak ada anggota group yang bisa di-mention.');
-    const body = String(text).trim() || 'Tag all';
-    await ctx.socket.sendMessage(ctx.chatId, { text: body, mentions: [...new Set(participants)] });
+    const visibleTags = participants.map((jid) => `@${String(jid).split('@')[0]}`).join(' ');
+    const intro = String(text).trim();
+    const body = [intro, visibleTags].filter(Boolean).join('\\n\\n');
+    await ctx.socket.sendMessage(ctx.chatId, { text: body, mentions: participants });
   }
 
   async function hideTag(context, text = '') {
