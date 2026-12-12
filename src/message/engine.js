@@ -1,4 +1,4 @@
-import { createMessageContext, resolveSenderJid, resolveSenderPhoneJid } from './context.js';
+import { createMessageContext, resolveSenderJid, resolveSenderPhoneJid, isGroupAdminParticipant } from './context.js';
 import { parseIncomingMessage } from './parser.js';
 import { setBoundedCacheEntry } from '../utils/bounded-cache.js';
 import { createAfkService } from '../services/afk.js';
@@ -11,6 +11,8 @@ import { isTicTacToeReply, playTicTacToe, playTicTacToeAI, updateTicTacToeMessag
 import { isMathQuizReply, answerMathQuiz } from '../games/mathquiz.js';
 import { formatCommandError } from '../utils/errors.js';
 import { isGameSessionReply, handleGameSessionReply } from '../games/manager.js';
+import { createGroupModerationService } from '../services/group-moderation.js';
+import { createGroupWarningService } from '../services/group-warnings.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -82,6 +84,9 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const slowCommandDelay = 900;
   const afk = createAfkService(repositories);
   const antidelete = createAntideleteService(repositories);
+  const groupModeration = createGroupModerationService(repositories);
+  const groupWarnings = createGroupWarningService(repositories);
+  const moderationNoticeAt = new Map();
 
   // Keep commands from the same group ordered while allowing independent groups
   // to progress concurrently. The bounded queue prevents memory growth during bursts.
@@ -247,6 +252,59 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (notices.length) await socket.sendMessage(chatId, { text: notices.join('\n'), mentions: [...new Set(mentioned)] });
   }
 
+  async function enforceGroupModeration(socket, message, chatId, senderJid, senderPhoneJid, text) {
+    const settings = groupModeration.get(chatId);
+    if (!settings.antilink && !settings.antispam && !settings.antibadword) return false;
+
+    let metadata;
+    try {
+      metadata = await socket.groupMetadata(chatId);
+    } catch (error) {
+      logger.warn('Group moderation skipped: metadata unavailable.', { chatId, error: error?.message ?? String(error) });
+      return false;
+    }
+
+    const participants = metadata?.participants ?? [];
+    if (isGroupAdminParticipant(participants, senderJid, senderPhoneJid)) return false;
+
+    const botIsAdmin = isGroupAdminParticipant(participants, socket.user?.id, socket.user?.pn);
+    if (!botIsAdmin) {
+      const now = Date.now();
+      if ((moderationNoticeAt.get(chatId) ?? 0) <= now) {
+        moderationNoticeAt.set(chatId, now + 10 * 60 * 1000);
+        logger.warn('Group moderation is enabled but SkyVerse is not a group admin.', { chatId });
+      }
+      return false;
+    }
+
+    const violation = groupModeration.checkMessage(chatId, senderJid, text);
+    if (!violation) return false;
+
+    try {
+      await socket.sendMessage(chatId, { delete: message.key });
+    } catch (error) {
+      logger.warn('Group moderation could not delete a violating message.', {
+        chatId, reason: violation.reason, error: error?.message ?? String(error),
+      });
+      return false;
+    }
+
+    const warningCount = groupWarnings.add(chatId, [senderJid, senderPhoneJid].filter(Boolean));
+    const reason = violation.reason === 'link' ? 'tautan tidak diizinkan'
+      : violation.reason === 'badword' ? 'kata terlarang'
+        : 'spam pesan beruntun';
+    const mention = senderJid ? '@' + String(senderJid).split('@')[0] : 'anggota';
+    try {
+      await socket.sendMessage(chatId, {
+        text: '🛡️ *SKYVERSE GROUP SECURITY*\nPesan ' + reason + ' dihapus.\nAnggota: ' + mention + '\nWarning: ' + warningCount + '/3',
+        mentions: senderJid ? [senderJid] : [],
+      });
+    } catch (error) {
+      logger.warn('Group moderation notice failed.', { chatId, error: error?.message ?? String(error) });
+    }
+    return true;
+  }
+
   async function handleMessage(socket, message) {
     if (!message?.message) return;
     const chatId = message.key?.remoteJid;
@@ -276,6 +334,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (config.autoRead) try { await socket.readMessages([message.key]); } catch (error) { logger.debug('Read receipt failed', { error: error?.message ?? String(error) }); }
 
     const plainText = getMessageText(message);
+    if (isGroupChat && await enforceGroupModeration(socket, message, chatId, senderJid, senderPhoneJid, plainText)) return;
     const quotedContext = getContextInfo(message);
     const quotedStanzaId = quotedContext?.stanzaId ?? null;
     const gameSessionReply = quotedStanzaId && plainText.trim() && !plainText.startsWith(config.prefix)
