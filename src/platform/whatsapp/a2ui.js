@@ -99,9 +99,9 @@ async function prepareMenuBanner(socket) {
   return prepared.imageMessage;
 }
 
-export async function sendA2UIMenu(socket, jid, { config, registry, chatType = 'group', body = null }) {
+export async function sendA2UIMenu(socket, jid, { config, registry, chatType = 'group', permissionLevel = 'user', body = null }) {
   const groups = new Map();
-  for (const command of registry.availableForChat(chatType)) {
+  for (const command of registry.availableForChat(chatType, permissionLevel)) {
     if (!groups.has(command.category)) groups.set(command.category, []);
     groups.get(command.category).push(command);
   }
@@ -130,14 +130,14 @@ export async function sendA2UIMenu(socket, jid, { config, registry, chatType = '
 
   return sendInteractive(socket, jid, {
     title: config.botName || 'SKYVERSE BOT',
-    body: body ?? ('SkyVerse Online\nPrefix: ' + config.prefix + '\nCommands: ' + registry.availableForChat(chatType).length + '\n\nPilih kategori untuk melihat command yang tersedia.'),
+    body: body ?? ('SkyVerse Online\nPrefix: ' + config.prefix + '\nCommands: ' + registry.availableForChat(chatType, permissionLevel).length + '\n\nPilih kategori untuk melihat command yang tersedia.'),
     footer: 'SkyLabs • SkyVerse',
     buttons,
     imageMessage,
   });
 }
 
-export async function sendA2UICategoryMenu(socket, jid, { config, registry, chatType = 'group', category, page = 1 }) {
+export async function sendA2UICategoryMenu(socket, jid, { config, registry, chatType = 'group', permissionLevel = 'user', category, page = 1 }) {
   const normalizedCategory = resolveMenuCategory(category);
   const groups = new Map();
   for (const command of registry.availableForChat(chatType)) {

@@ -117,8 +117,9 @@ export async function createCommandRegistry() {
   // Menu data is derived from the live registry and the chat type. Group-only
   // commands are not advertised in private chats; channel messages only expose
   // the delete action currently supported by the message engine.
-  function availableForChat(chatType = 'group') {
-    const commands = all({ includeHidden: false });
+  function availableForChat(chatType = 'group', permissionLevel = 'user') {
+    const level = PERMISSION_ORDER[permissionLevel] ?? PERMISSION_ORDER.user;
+    const commands = all({ includeHidden: false }).filter((command) => (PERMISSION_ORDER[command.permission] ?? 0) <= level);
     if (chatType === 'private') return commands.filter((command) => command.category !== 'group');
     if (chatType === 'channel') return commands.filter((command) => command.name === 'delete');
     return commands;

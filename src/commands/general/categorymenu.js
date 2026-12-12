@@ -22,7 +22,9 @@ export const command = {
       await ctx.reply('Nomor halaman harus berupa bilangan bulat positif.');
       return;
     }
+    const permissionLevel = await ctx.permissionLevel('admin');
     await sendA2UICategoryMenu(ctx.socket, ctx.chatId, {
+      permissionLevel,
       config: ctx.config,
       registry: ctx.registry,
       chatType: ctx.chatType,

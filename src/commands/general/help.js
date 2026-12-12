@@ -10,7 +10,9 @@ export const command = {
     const requested = ctx.parsed.args[0];
     if (requested) {
       const target = ctx.registry.resolve(requested);
-      if (!target || target.hidden) {
+      const permissionLevel = await ctx.permissionLevel('admin');
+      const accessRank = { user: 0, admin: 1, owner: 2 };
+      if (!target || target.hidden || (accessRank[target.permission] ?? 0) > (accessRank[permissionLevel] ?? 0)) {
         const suggestions = ctx.registry.suggest(requested);
         await ctx.reply(
           suggestions.length
@@ -36,7 +38,8 @@ export const command = {
       return;
     }
 
-    const visible = ctx.registry.availableForChat(ctx.chatType);
+    const permissionLevel = await ctx.permissionLevel('admin');
+    const visible = ctx.registry.availableForChat(ctx.chatType, permissionLevel);
     await ctx.reply([
       `*SKYVERSE HELP*`,
       '',

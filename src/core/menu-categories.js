@@ -1,4 +1,6 @@
 export const MENU_CATEGORY_DEFINITIONS = Object.freeze([
+  { key: 'owner', label: 'Owner' },
+  { key: 'admin', label: 'Admin' },
   { key: 'downloader', label: 'Downloader' },
   { key: 'general', label: 'General Menu' },
   { key: 'sticker', label: 'Sticker Maker' },

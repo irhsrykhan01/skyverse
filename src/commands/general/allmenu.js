@@ -5,8 +5,9 @@ import { getMenuCategoryLabel, orderMenuCategories } from '../../core/menu-categ
 const SUPPORT_URL = 'https://saweria.co/irhsrykhan';
 const SUPPORT_THUMBNAIL = new URL('../../../assets/link-preview/skylabs-banner.jpg.b64', import.meta.url);
 
-function buildAllMenu(ctx) {
-  const commands = ctx.registry.availableForChat(ctx.chatType);
+async function buildAllMenu(ctx) {
+  const permissionLevel = await ctx.permissionLevel('admin');
+  const commands = ctx.registry.availableForChat(ctx.chatType, permissionLevel);
   const groups = new Map();
 
   for (const command of commands) {
@@ -90,7 +91,7 @@ export const command = {
     const quote = ctx.isChannel || ctx.isBroadcast ? {} : { quoted: ctx.message };
     const sent = await ctx.socket.sendMessage(
       ctx.chatId,
-      { text: buildAllMenu(ctx), linkPreview },
+      { text: await buildAllMenu(ctx), linkPreview },
       quote,
     );
 
