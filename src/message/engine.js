@@ -517,7 +517,12 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
     socket.ev.on('messages.upsert', ({ messages, type } = {}) => {
       if (socket !== activeSocket || (type && type !== 'notify')) return;
-      for (const message of messages ?? []) enqueueMessage(socket, message);
+      for (const message of messages ?? []) {
+        // Cache group messages synchronously on receipt, before command queue work.
+        // This closes the race where a fast revoke arrives before handleMessage runs.
+        if (message?.key?.remoteJid?.endsWith('@g.us')) rememberGroupMessage(message);
+        enqueueMessage(socket, message);
+      }
     });
 
     socket.ev.on('messages.delete', async (event) => {
@@ -538,7 +543,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         const keys = [];
         for (const item of updates) {
           const protocol = item?.update?.message?.protocolMessage;
-          if (protocol?.type === proto.Message.ProtocolMessage.Type.REVOKE && protocol.key) keys.push(protocol.key);
+          if (protocol?.key && (protocol.type === proto.Message.ProtocolMessage.Type.REVOKE || protocol.type === 0 || protocol.type === 'REVOKE')) keys.push(protocol.key);
         }
         if (keys.length) await handleDeletedMessages(socket, keys);
       } catch (error) { logger.error('Error anti-delete update = ' + (error?.message ?? String(error))); }
