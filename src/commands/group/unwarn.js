@@ -4,7 +4,8 @@ import { findGroupParticipant, getGroupTarget } from '../../services/group-targe
 export const command = {
   name: 'unwarn',
   description: 'Mengurangi satu peringatan anggota group.',
-  category: 'group',
+  category: 'admin',
+  access: 'admin',
   aliases: [],
   usage: 'unwarn @member',
   permission: 'admin',

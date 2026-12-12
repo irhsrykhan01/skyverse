@@ -1,7 +1,8 @@
 export const command = {
   name: 'goodbye',
   description: 'Mengaktifkan atau menonaktifkan pesan anggota keluar.',
-  category: 'group',
+  category: 'admin',
+  access: 'admin',
   aliases: [],
   usage: 'goodbye on|off',
   permission: 'admin',

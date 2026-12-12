@@ -3,7 +3,8 @@ import { createGroupModerationService } from '../../services/group-moderation.js
 export const command = {
   name: 'badword',
   description: 'Mengelola daftar kata yang difilter di group.',
-  category: 'group',
+  category: 'admin',
+  access: 'admin',
   permission: 'admin',
   usage: 'badword add|remove|list <kata>',
   minArgs: 1,

@@ -4,7 +4,8 @@ import { findGroupParticipant, getGroupTarget, participantMatchesAny } from '../
 export const command = {
   name: 'warn',
   description: 'Memberi peringatan kepada anggota group dan menyimpannya secara persisten.',
-  category: 'group',
+  category: 'admin',
+  access: 'admin',
   aliases: [],
   usage: 'warn @member [alasan]',
   permission: 'admin',

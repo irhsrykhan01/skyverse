@@ -1,7 +1,8 @@
 export const command = {
   name: 'absen',
   description: 'Membuka polling absensi grup selama 15 menit dan membagikan Coin setelah ditutup.',
-  category: 'group',
+  category: 'admin',
+  access: 'admin',
   permission: 'admin',
   usage: 'absen',
   async execute(ctx) {

@@ -1,7 +1,8 @@
 export const command = {
   name: 'link',
   description: 'Mendapatkan link undangan group.',
-  category: 'group',
+  category: 'admin',
+  access: 'admin',
   aliases: [],
   usage: 'link',
   permission: 'admin',

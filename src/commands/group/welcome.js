@@ -1,7 +1,8 @@
 export const command = {
   name: 'welcome',
   description: 'Mengaktifkan atau menonaktifkan sambutan anggota baru.',
-  category: 'group',
+  category: 'admin',
+  access: 'admin',
   aliases: [],
   usage: 'welcome on|off',
   permission: 'admin',

@@ -1,7 +1,8 @@
 export const command = {
   name: 'tagall',
   description: 'Mention seluruh anggota group dengan teks.',
-  category: 'group',
+  category: 'admin',
+  access: 'admin',
   aliases: [],
   usage: 'tagall [teks]',
   permission: 'admin',

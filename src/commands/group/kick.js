@@ -1,7 +1,8 @@
 export const command = {
   name: 'kick',
   description: 'Mengeluarkan anggota dari group.',
-  category: 'group',
+  category: 'admin',
+  access: 'admin',
   aliases: [],
   usage: 'kick <nomor> / tag member',
   permission: 'admin',
