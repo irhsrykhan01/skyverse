@@ -5,7 +5,6 @@ import { createPublicDownloaderProvider } from './public-downloader.js';
 export function createProviderManager(config) {
   const makers = createMakerProvider({
     bratBaseUrl: config.bratBaseUrl,
-    nexrayBaseUrl: config.nexrayBaseUrl,
   });
 
   const downloader = createPublicDownloaderProvider({
