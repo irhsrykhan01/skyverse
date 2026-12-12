@@ -4,6 +4,8 @@ import { setBoundedCacheEntry } from '../utils/bounded-cache.js';
 import { createAfkService } from '../services/afk.js';
 import { createAntideleteService } from '../services/antidelete.js';
 import { getMessageText } from './parser.js';
+import { proto } from '@whiskeysockets/baileys';
+import { renderGroupGreetingCard } from '../platform/whatsapp/group-greeting-canvas.js';
 import { isBombReply, guessBomb, updateBombMessage } from '../games/bomb.js';
 import { isTicTacToeReply, playTicTacToe, updateTicTacToeMessage, renderBoard } from '../games/tictactoe.js';
 import { isMathQuizReply, answerMathQuiz } from '../games/mathquiz.js';
@@ -70,6 +72,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const cooldowns = new Map();
   const newsletterMessages = new Map();
   const groupMessages = new Map();
+  const handledDeletes = new Map();
   const lidToPn = new Map();
   const seenTtl = 60_000;
   let lastCachePruneAt = 0;
@@ -157,6 +160,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     for (const [id, timestamp] of seen) if (now - timestamp > seenTtl) seen.delete(id);
     for (const [key, until] of cooldowns) if (until <= now) cooldowns.delete(key);
     for (const [key, value] of newsletterMessages) if (value.expiresAt <= now) newsletterMessages.delete(key);
+    for (const [key, expiresAt] of handledDeletes) if (expiresAt <= now) handledDeletes.delete(key);
     for (const [groupJid, messages] of groupMessages) {
       for (const [id, value] of messages) if (value.expiresAt <= now) messages.delete(id);
       while (messages.size > MAX_GROUP_CACHED_MESSAGES) messages.delete(messages.keys().next().value);
@@ -185,7 +189,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   function rememberGroupMessage(message) {
     const chatId = message.key?.remoteJid;
     const messageId = message.key?.id;
-    if (!chatId?.endsWith('@g.us') || !messageId) return;
+    if (!chatId?.endsWith('@g.us') || !messageId || message.key?.fromMe || !message.message) return;
     const settings = antidelete.get(chatId);
     if (!settings.enabled) return;
     let cache = groupMessages.get(chatId);
@@ -416,33 +420,81 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   async function handleDeletedMessages(socket, keys) {
     for (const key of keys ?? []) {
       const jid = key?.remoteJid;
-      if (!jid?.endsWith('@g.us')) continue;
+      const id = key?.id;
+      if (!jid?.endsWith('@g.us') || !id) continue;
+      const dedupKey = `${jid}:${id}`;
+      if (handledDeletes.has(dedupKey)) continue;
       const settings = antidelete.get(jid);
       if (!settings.enabled) continue;
       const original = resolveGroupMessage(key);
       if (!original) continue;
+      handledDeletes.set(dedupKey, Date.now() + 120_000);
       const destination = settings.destination || jid;
       const sender = original.key?.participant ?? key.participant ?? 'unknown';
-      const info = ['🗑️ *ANTI-DELETE*', `Pengirim: @${String(sender).split('@')[0]}`, `ID Pesan: ${key.id ?? 'unknown'}`, `Waktu: ${new Date().toLocaleString('id-ID')}`].join('\n');
-      try { await socket.sendMessage(destination, { text: info, mentions: sender && sender.includes('@') ? [sender] : [] }); await socket.sendMessage(destination, { forward: original, force: true }); }
-      catch (error) { logger.error(`Error anti-delete = ${error?.message ?? String(error)}`); }
+      const senderTag = sender && sender.includes('@') ? `@${String(sender).split('@')[0]}` : 'anggota grup';
+      const info = [
+        '🛡️ *SKYVERSE ANTI-DELETE*',
+        `Pesan dari ${senderTag} telah dihapus untuk semua orang.`,
+        'Fitur Anti-Delete aktif: salinan pesan yang diterima bot akan diteruskan kembali ke sini, termasuk teks dan media yang masih tersedia.',
+        `Waktu terdeteksi: ${new Date().toLocaleString('id-ID')}`,
+      ].join('\\n');
+      try {
+        await socket.sendMessage(destination, { text: info, mentions: sender && sender.includes('@') ? [sender] : [] });
+        await socket.sendMessage(destination, { forward: original, force: true });
+      } catch (error) {
+        logger.error(`Error anti-delete = ${error?.message ?? String(error)}`);
+        try { await socket.sendMessage(destination, { text: '⚠️ Pesan terhapus terdeteksi, tetapi salinannya gagal diteruskan. Media mungkin sudah tidak tersedia.' }); } catch {}
+      }
+      groupMessages.get(jid)?.delete(id);
     }
   }
 
   async function handleParticipantsUpdate(socket, event) {
     if (!event?.id?.endsWith('@g.us') || !Array.isArray(event.participants) || !event.participants.length) return;
-    const subject = await socket.groupMetadata(event.id).then((m) => m.subject).catch(() => 'Group');
     const action = event.action;
     if (action !== 'add' && action !== 'remove') return;
-    const settingKey = action === 'add' ? 'group.welcome' : 'group.left';
+    const isWelcome = action === 'add';
+    const settingKey = isWelcome ? 'group.welcome' : 'group.left';
     const raw = repositories.settings.get('group', event.id, settingKey, null);
     let settings = null; try { settings = raw ? JSON.parse(raw) : null; } catch {}
     if (!settings?.enabled) return;
+    const metadata = await socket.groupMetadata(event.id).catch(() => null);
+    const subject = metadata?.subject ?? 'Group';
+    const memberCount = metadata?.participants?.length ?? 0;
     for (const participant of event.participants) {
-      const jid = participant?.id ?? participant; if (!jid) continue;
-      const template = settings.text || (action === 'add' ? 'Selamat datang di *{group}*, @user!' : 'Sampai jumpa dari *{group}*, @user!');
-      const text = template.replaceAll('{group}', subject).replaceAll('{user}', `@${String(jid).split('@')[0]}`);
-      try { await socket.sendMessage(event.id, { text, mentions: [jid] }); } catch (error) { logger.error(`Error ${action === 'add' ? 'welcome' : 'left'} = ${error?.message ?? String(error)}`); }
+      const jid = participant?.id ?? participant;
+      if (!jid) continue;
+      const user = repositories.users.get(jid);
+      const displayName = user?.push_name || String(jid).split('@')[0];
+      const mention = `@${String(jid).split('@')[0]}`;
+      const template = settings.text || (isWelcome ? 'Selamat datang di *{group}*, @tag!' : 'Sampai jumpa dari *{group}*, @tag!');
+      const text = template
+        .replaceAll('{group}', subject)
+        .replaceAll('{member_count}', String(memberCount))
+        .replaceAll('{username}', displayName)
+        .replaceAll('{user}', mention)
+        .replaceAll('@tag', mention);
+      try {
+        let image;
+        try {
+          const avatarUrl = await socket.profilePictureUrl(jid, 'image').catch(() => null);
+          image = await renderGroupGreetingCard({
+            kind: isWelcome ? 'welcome' : 'goodbye',
+            groupName: subject,
+            memberName: displayName,
+            memberCount,
+            avatarUrl,
+          });
+        } catch (error) {
+          logger.warn(`Greeting card render failed = ${error?.message ?? String(error)}`);
+        }
+        const payload = image
+          ? { image, mimetype: 'image/png', caption: text, mentions: [jid] }
+          : { text, mentions: [jid] };
+        await socket.sendMessage(event.id, payload);
+      } catch (error) {
+        logger.error(`Error ${isWelcome ? 'welcome' : 'goodbye'} = ${error?.message ?? String(error)}`);
+      }
     }
   }
 
@@ -480,7 +532,17 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       catch (error) { logger.error('Error group participants = ' + (error?.message ?? String(error))); }
     });
 
-    socket.ev.on('messages.update', () => {});
+    socket.ev.on('messages.update', async (updates = []) => {
+      if (socket !== activeSocket) return;
+      try {
+        const keys = [];
+        for (const item of updates) {
+          const protocol = item?.update?.message?.protocolMessage;
+          if (protocol?.type === proto.Message.ProtocolMessage.Type.REVOKE && protocol.key) keys.push(protocol.key);
+        }
+        if (keys.length) await handleDeletedMessages(socket, keys);
+      } catch (error) { logger.error('Error anti-delete update = ' + (error?.message ?? String(error))); }
+    });
     socket.ev.on('messages.reaction', () => {});
     socket.ev.on('message-receipt.update', () => {});
     socket.ev.on('presence.update', () => {});
