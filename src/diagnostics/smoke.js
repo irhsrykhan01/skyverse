@@ -5,7 +5,7 @@ import { isLikelyProviderMediaBuffer, downloadMediaSource, replyWithProviderMedi
 import { extractInviteCode } from '../services/newsletter.js';
 import { findGroupParticipant, participantMatchesAny, getGroupTarget } from '../services/group-target.js';
 import { resolveGroupTargetJids } from '../services/group.js';
-import { classifyDownloaderMedia, fetchPublicMedia, isPrivateAddress, createPinnedLookup } from '../services/providers/downloader-response.js';
+import { classifyDownloaderMedia, fetchPublicMedia, isPrivateAddress, createPinnedLookup, uniqueDownloaderMediaItems } from '../services/providers/downloader-response.js';
 import { getIncomingChatKind, isSupportedIncomingChat, shouldQueueIncomingMessage } from '../message/engine.js';
 import { createMessageContext, resolveSenderJid, resolveSenderPhoneJid, isGroupAdminParticipant } from '../message/context.js';
 import { loadConfig } from '../config/env.js';
@@ -125,6 +125,13 @@ assert(classifyDownloaderMedia({}, 'https://cdn.example/photo.jpg?x=1') === 'ima
 assert(classifyDownloaderMedia({}, 'https://cdn.example/audio.mp3?token=1') === 'audio', 'Downloader audio extension detection failed.');
 assert(classifyDownloaderMedia({ mimeType: 'audio/ogg' }, 'https://cdn.example/media') === 'audio', 'Downloader audio MIME classification failed.');
 assert(classifyDownloaderMedia({}, 'https://cdn.example/video.mp4') === 'video', 'Downloader video extension classification failed.');
+const repeatedVideoUrl = 'https://cdn.example/tiktok-video.mp4';
+const uniqueDownloaderItems = uniqueDownloaderMediaItems([
+  { type: 'video', url: repeatedVideoUrl },
+  { type: 'video', url: repeatedVideoUrl },
+  { type: 'video', url: 'https://cdn.example/tiktok-photo-video.mp4' },
+]);
+assert(uniqueDownloaderItems.length === 2, 'Downloader must deduplicate repeated media URLs but preserve distinct carousel items.');
 const douyinVideoFixture = normalizeDouyinResponse({
   status: true,
   data: { title: 'Video', thumbnail: 'https://cdn.example/thumb.jpg', links: [{ quality: '720p', url: 'https://cdn.example/video' }] },

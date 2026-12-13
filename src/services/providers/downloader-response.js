@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import http from 'node:http';
@@ -197,6 +198,18 @@ function collectUrls(value, path = [], output = [], seen = new Set()) {
   return output;
 }
 
+export function uniqueDownloaderMediaItems(items) {
+  const seen = new Set();
+  const unique = [];
+  for (const item of Array.isArray(items) ? items : []) {
+    const url = findDownloaderUrl(item, { kind: 'auto' });
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    unique.push(item);
+  }
+  return unique;
+}
+
 export function classifyDownloaderMedia(item, url) {
   const mime = String(item?.mimeType ?? item?.mimetype ?? item?.type ?? '').toLowerCase();
   if (mime.includes('image') || /\.(?:jpe?g|png|webp|gif)(?:$|\?)/i.test(String(url))) return 'image';
@@ -309,7 +322,8 @@ export async function replyWithDownloaderMedia(ctx, response, { kind = 'video', 
     : [result?.medias, result?.items, result?.data].find(Array.isArray) ?? [];
   if (mediaItems.length) {
     let sent = 0;
-    for (const item of mediaItems.slice(0, 10)) {
+    const sentContent = new Set();
+    for (const item of uniqueDownloaderMediaItems(mediaItems).slice(0, 10)) {
       const url = findDownloaderUrl(item, { kind: 'auto' });
       if (!url) continue;
       const mediaKind = classifyDownloaderMedia(item, url);
@@ -318,6 +332,12 @@ export async function replyWithDownloaderMedia(ctx, response, { kind = 'video', 
       if (kind === 'image' && mediaKind !== 'image') continue;
       const maxBytes = mediaKind === 'image' ? 15 * 1024 * 1024 : mediaKind === 'audio' ? 50 * 1024 * 1024 : 30 * 1024 * 1024;
       const media = await downloadUrl(url, { kind: mediaKind, maxBytes });
+      // Different provider URLs can still point to identical bytes. Avoid
+      // sending the same file more than once while preserving real carousels.
+      const contentHash = createHash('sha256').update(media).digest('hex');
+      const contentKey = mediaKind + ':' + contentHash;
+      if (sentContent.has(contentKey)) continue;
+      sentContent.add(contentKey);
       const sendOptions = mediaKind === 'audio'
         ? { mimetype: item?.mimeType ?? item?.mimetype ?? 'audio/mpeg', ptt: false, caption }
         : mediaKind === 'image'
@@ -329,10 +349,14 @@ export async function replyWithDownloaderMedia(ctx, response, { kind = 'video', 
     if (!sent) throw new Error('Provider tidak mengembalikan media yang cocok dengan jenis permintaan.');
     return;
   }
-  const slideImages = Array.isArray(result?.images) ? result.images.filter(isMediaUrl) : [];
+  const slideImages = Array.isArray(result?.images) ? [...new Set(result.images.filter(isMediaUrl))] : [];
   if (slideImages.length) {
+    const sentImages = new Set();
     for (const url of slideImages) {
       const media = await downloadUrl(url, { kind: 'image', maxBytes: 15 * 1024 * 1024 });
+      const contentHash = createHash('sha256').update(media).digest('hex');
+      if (sentImages.has(contentHash)) continue;
+      sentImages.add(contentHash);
       await ctx.media.send(media, 'image', { caption });
     }
     return;
