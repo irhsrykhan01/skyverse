@@ -1,7 +1,10 @@
 const WIN_LINES = Object.freeze([[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]]);
 const games = new Map();
+const challenges = new Map();
 const playerGames = new Map();
-const SESSION_TIMEOUT_MS = 15 * 60 * 1000;
+export const TICTACTOE_CHALLENGE_TIMEOUT_MS = 60 * 1000;
+export const TICTACTOE_TURN_TIMEOUT_MS = 5 * 60 * 1000;
+const SESSION_TIMEOUT_MS = TICTACTOE_TURN_TIMEOUT_MS;
 
 function checkWinner(board) {
   for (const [a, b, c] of WIN_LINES) {
@@ -11,13 +14,73 @@ function checkWinner(board) {
 }
 
 function snapshot(game) {
-  return Object.freeze({ chatId: game.chatId, player1: game.player1, player2: game.player2, player2Bot: Boolean(game.player2Bot), board: [...game.board], turn: game.turn, status: game.status, gameMessageId: game.gameMessageId, startedAt: game.startedAt });
+  return Object.freeze({ chatId: game.chatId, player1: game.player1, player2: game.player2, player2Bot: Boolean(game.player2Bot), board: [...game.board], turn: game.turn, status: game.status, gameMessageId: game.gameMessageId, startedAt: game.startedAt, lastActionAt: game.lastActionAt });
 }
 
 function removeGame(game) {
   games.delete(game.chatId);
   playerGames.delete(game.player1);
   if (!game.player2Bot) playerGames.delete(game.player2);
+}
+
+function releaseChallenge(challenge) {
+  if (!challenge) return;
+  challenges.delete(challenge.chatId);
+  if (playerGames.get(challenge.player1) === challenge.chatId) playerGames.delete(challenge.player1);
+  if (playerGames.get(challenge.player2) === challenge.chatId) playerGames.delete(challenge.player2);
+}
+
+export function createTicTacToeChallenge(chatId, { player1, player2, now = Date.now() } = {}) {
+  if (!chatId || !player1 || !player2 || player1 === player2 || games.has(chatId) || challenges.has(chatId)) return null;
+  for (const player of [player1, player2]) {
+    const existingChat = playerGames.get(player);
+    const existingGame = existingChat ? games.get(existingChat) : null;
+    if (existingGame) expireGame(existingGame, now);
+    else if (existingChat && challenges.has(existingChat)) {
+      const existingChallenge = challenges.get(existingChat);
+      if (now >= existingChallenge.expiresAt) releaseChallenge(existingChallenge);
+    } else if (existingChat) playerGames.delete(player);
+  }
+  if (playerGames.has(player1) || playerGames.has(player2)) return null;
+  const challenge = { chatId, player1, player2, inviteMessageId: null, createdAt: now, expiresAt: now + TICTACTOE_CHALLENGE_TIMEOUT_MS };
+  challenges.set(chatId, challenge);
+  playerGames.set(player1, chatId);
+  playerGames.set(player2, chatId);
+  return Object.freeze({ ...challenge });
+}
+
+export function setTicTacToeInviteMessage(chatId, messageId) {
+  const challenge = challenges.get(chatId);
+  if (challenge) challenge.inviteMessageId = messageId;
+}
+
+export function isTicTacToeInviteReply(chatId, jid, stanzaId, now = Date.now()) {
+  const challenge = challenges.get(chatId);
+  if (!challenge || now >= challenge.expiresAt) return false;
+  return Boolean(challenge.player2 === jid && challenge.inviteMessageId && challenge.inviteMessageId === stanzaId);
+}
+
+export function expireTicTacToeChallenge(chatId, expectedCreatedAt, now = Date.now()) {
+  const challenge = challenges.get(chatId);
+  if (!challenge || (expectedCreatedAt !== undefined && challenge.createdAt !== expectedCreatedAt) || now < challenge.expiresAt) return null;
+  const result = Object.freeze({ ...challenge });
+  releaseChallenge(challenge);
+  return result;
+}
+
+export function respondTicTacToeChallenge(chatId, jid, stanzaId, accepted, now = Date.now()) {
+  const challenge = challenges.get(chatId);
+  if (!challenge || now >= challenge.expiresAt) {
+    if (challenge) releaseChallenge(challenge);
+    return { ok: false, reason: 'expired' };
+  }
+  if (!challenge.inviteMessageId || challenge.inviteMessageId !== stanzaId) return { ok: false, reason: 'not_invite' };
+  if (jid !== challenge.player2) return { ok: false, reason: 'not_target' };
+  const details = Object.freeze({ ...challenge });
+  releaseChallenge(challenge);
+  if (!accepted) return { ok: true, accepted: false, challenge: details };
+  const game = startTicTacToe(chatId, { player1: details.player1, player2: details.player2, now });
+  return game ? { ok: true, accepted: true, game, challenge: details } : { ok: false, reason: 'busy' };
 }
 
 export function startTicTacToe(chatId, { player1, player2, player2Bot = false, gameMessageId = null, now = Date.now() } = {}) {
@@ -48,6 +111,15 @@ export function getTicTacToe(chatId) {
   const game = games.get(chatId);
   if (!game || expireGame(game)) return null;
   return snapshot(game);
+}
+
+export function expireTicTacToe(chatId, expectedLastActionAt, now = Date.now()) {
+  const game = games.get(chatId);
+  if (!game || (expectedLastActionAt !== undefined && game.lastActionAt !== expectedLastActionAt)) return null;
+  if (now - game.lastActionAt < SESSION_TIMEOUT_MS) return null;
+  const result = snapshot(game);
+  removeGame(game);
+  return result;
 }
 
 export function updateTicTacToeMessage(chatIdOrPlayer, gameMessageId) {

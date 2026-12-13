@@ -8,7 +8,11 @@ import { proto, decryptPollVote, getAggregateVotesInPollMessage } from '@whiskey
 import { createHash } from 'node:crypto';
 import { renderGroupGreetingCard } from '../platform/whatsapp/group-greeting-canvas.js';
 import { isBombReply, guessBomb, updateBombMessage } from '../games/bomb.js';
-import { isTicTacToeReply, playTicTacToe, playTicTacToeAI, updateTicTacToeMessage, renderBoard } from '../games/tictactoe.js';
+import {
+  isTicTacToeReply, isTicTacToeInviteReply, playTicTacToe, playTicTacToeAI,
+  updateTicTacToeMessage, renderBoard, respondTicTacToeChallenge, expireTicTacToe,
+  getTicTacToe,
+} from '../games/tictactoe.js';
 import { isMathQuizReply, answerMathQuiz } from '../games/mathquiz.js';
 import { formatCommandError } from '../utils/errors.js';
 import { reportError } from '../utils/error-handler.js';
@@ -91,6 +95,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const groupWarnings = createGroupWarningService(repositories);
   const moderationNoticeAt = new Map();
   const attendanceTimers = new Map();
+  const ticTacToeTimers = new Map();
 
   // Keep commands from the same group ordered while allowing independent groups
   // to progress concurrently. The bounded queue prevents memory growth during bursts.
@@ -454,6 +459,25 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     catch (error) { logger.warn('Attendance live report could not be edited.', { sessionId: session.id, error: error?.message ?? String(error) }); }
   }
 
+  function scheduleTicTacToeTimeout(chatId, expectedLastActionAt) {
+    const previous = ticTacToeTimers.get(chatId);
+    if (previous) clearTimeout(previous);
+    const timer = setTimeout(async () => {
+      ticTacToeTimers.delete(chatId);
+      const expired = expireTicTacToe(chatId, expectedLastActionAt);
+      if (!expired) return;
+      try {
+        await activeSocket?.sendMessage(chatId, {
+          text: '⏰ *SESI TIC-TAC-TOE DIHENTIKAN*\\nTidak ada langkah selama 5 menit. Game berakhir otomatis karena tidak ada aktivitas.',
+        });
+      } catch (error) {
+        logger.warn('Tic-Tac-Toe timeout notice failed.', { chatId, error: error?.message ?? String(error) });
+      }
+    }, 5 * 60 * 1000);
+    timer.unref?.();
+    ticTacToeTimers.set(chatId, timer);
+  }
+
   async function handleMessage(socket, message) {
     if (!message?.message) return;
     const chatId = message.key?.remoteJid;
@@ -483,6 +507,51 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (isGroupChat && await enforceGroupModeration(socket, message, chatId, senderJid, senderPhoneJid, plainText)) return;
     const quotedContext = getContextInfo(message);
     const quotedStanzaId = quotedContext?.stanzaId ?? null;
+    const inviteReply = quotedStanzaId && isGroupChat
+      && isTicTacToeInviteReply(chatId, senderJid, quotedStanzaId);
+    if (inviteReply) {
+      const response = plainText.trim().toUpperCase();
+      if (!['TERIMA', 'ACCEPT', 'YA', 'TOLAK', 'REJECT', 'TIDAK'].includes(response)) {
+        await socket.sendMessage(chatId, { text: 'Balas undangan dengan TERIMA atau TOLAK.' }, { quoted: message });
+        return;
+      }
+      const result = respondTicTacToeChallenge(chatId, senderJid, quotedStanzaId, ['TERIMA', 'ACCEPT', 'YA'].includes(response));
+      if (!result.ok) {
+        await socket.sendMessage(chatId, { text: 'Undangan Tic-Tac-Toe sudah kedaluwarsa atau tidak aktif.' }, { quoted: message });
+        return;
+      }
+      if (!result.accepted) {
+        await socket.sendMessage(chatId, {
+          text: `❎ @${result.challenge.player2.split('@')[0]} menolak undangan Tic-Tac-Toe. Game dibatalkan.`,
+          mentions: [result.challenge.player1, result.challenge.player2],
+        }, { quoted: message });
+        return;
+      }
+      const game = result.game;
+      const sent = await socket.sendMessage(chatId, {
+        text: [
+          '🎮 *TIC-TAC-TOE DIMULAI!*',
+          `❌ @${game.player1.split('@')[0]}`,
+          `⭕ @${game.player2.split('@')[0]}`,
+          '',
+          renderBoard(game.board),
+          '',
+          `Giliran: @${game.player1.split('@')[0]}`,
+          'Pilih kotak dengan membalas pesan ini memakai angka 1–9.',
+          '⏳ Jika tidak ada langkah selama 5 menit, sesi otomatis dihentikan.',
+        ].join('\\n'),
+        mentions: [game.player1, game.player2],
+      }, { quoted: message });
+      if (!sent?.key?.id) {
+        const { stopTicTacToe } = await import('../games/tictactoe.js');
+        stopTicTacToe(chatId);
+        await socket.sendMessage(chatId, { text: 'Game gagal dimulai karena pesan papan tidak mendapatkan ID.' });
+        return;
+      }
+      updateTicTacToeMessage(chatId, sent.key.id);
+      scheduleTicTacToeTimeout(chatId, game.lastActionAt);
+      return;
+    }
     const gameSessionReply = quotedStanzaId && plainText.trim() && !plainText.startsWith(config.prefix)
       ? isGameSessionReply(repositories, chatId, quotedStanzaId)
       : false;
@@ -565,6 +634,12 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         humanWinner ? (coinCredit?.ok ? `🏆 Reward pemenang: +${coinReward} 🪙 Coin` : 'Reward Coin tidak dapat ditambahkan karena saldo mencapai batas aman.') : '',
         ...(finalResult.result ? [] : ['', 'Pilih kotak: reply pesan ini dengan angka 1–9.']),
       ].filter(Boolean).join('\n');
+      if (!finalResult.result) scheduleTicTacToeTimeout(chatId, finalResult.game.lastActionAt);
+      else {
+        const timer = ticTacToeTimers.get(chatId);
+        if (timer) clearTimeout(timer);
+        ticTacToeTimers.delete(chatId);
+      }
       const sent = await socket.sendMessage(chatId, {
         text,
         mentions: [winnerJid, finalResult.game.turn]
@@ -653,6 +728,10 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       repositories.commands.increment(command.name, senderJid);
       slowReactionTimer = setTimeout(async () => { slowReactionShown = true; await safeReact(context, '⏳'); }, slowCommandDelay);
       await command.execute(context);
+      if (command.name === 'tictactoe') {
+        const game = getTicTacToe(chatId);
+        if (game) scheduleTicTacToeTimeout(chatId, game.lastActionAt);
+      }
       if (slowReactionShown) await safeReact(context, '✅');
       logger.info(`Bot = ${command.name} selesai`);
     } catch (error) {

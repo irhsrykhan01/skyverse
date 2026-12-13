@@ -18,7 +18,12 @@ import { injectStickerExif } from '../services/media/sticker-exif.js';
 import { downloadResolvedMedia, resolveMediaTarget } from '../services/media/resolver.js';
 import { startBombGame, getBombGame, guessBomb, stopBombGame } from '../games/bomb.js';
 import { startMathQuiz, getMathQuiz, answerMathQuiz, stopMathQuiz, formatMathQuestion, updateMathQuizMessage, isMathQuizReply } from '../games/mathquiz.js';
-import { startTicTacToe, getTicTacToe, playTicTacToe, surrenderTicTacToe, renderBoard } from '../games/tictactoe.js';
+import {
+  startTicTacToe, getTicTacToe, playTicTacToe, surrenderTicTacToe, renderBoard,
+  createTicTacToeChallenge, setTicTacToeInviteMessage, respondTicTacToeChallenge,
+  expireTicTacToeChallenge, expireTicTacToe, TICTACTOE_CHALLENGE_TIMEOUT_MS,
+  TICTACTOE_TURN_TIMEOUT_MS,
+} from '../games/tictactoe.js';
 import { renderTicTacToe } from '../platform/whatsapp/tictactoe-canvas.js';
 import { economyDefaults, EconomyManager } from '../economy/manager.js';
 import { normalizePhoneNumber, createIdentity } from '../security/identity.js';
@@ -646,15 +651,31 @@ stopMathQuiz('smoke');
 
 const p1 = '111111111111111@s.whatsapp.net';
 const p2 = '222222222222222@s.whatsapp.net';
-const ttt = startTicTacToe('smoke-ttt', { player1: p1, player2: p2, gameMessageId: 'TTT-MSG' });
-assert(ttt?.turn === p1 && ttt.board.length === 9, 'Tic-Tac-Toe session contract failed.');
-assert(renderBoard(ttt.board).split('\n').length === 3, 'Tic-Tac-Toe board rendering contract failed.');
-assert(playTicTacToe('smoke-ttt', p1, 1).ok, 'Tic-Tac-Toe first move contract failed.');
-assert(playTicTacToe('smoke-ttt', p1, 2).reason === 'not_your_turn', 'Tic-Tac-Toe turn contract failed.');
-assert(playTicTacToe('smoke-ttt', p2, 5).ok, 'Tic-Tac-Toe second move contract failed.');
+assert(TICTACTOE_CHALLENGE_TIMEOUT_MS === 60_000 && TICTACTOE_TURN_TIMEOUT_MS === 5 * 60_000, 'Tic-Tac-Toe timeout policy regression.');
+const challenge = createTicTacToeChallenge('smoke-ttt-invite', { player1: p1, player2: p2, now: 10_000 });
+assert(challenge?.expiresAt === 70_000, 'Tic-Tac-Toe challenge expiry was not created.');
+assert(getTicTacToe('smoke-ttt-invite') === null, 'Tic-Tac-Toe must not start before opponent acceptance.');
+setTicTacToeInviteMessage('smoke-ttt-invite', 'INVITE-MSG');
+assert(respondTicTacToeChallenge('smoke-ttt-invite', p1, 'INVITE-MSG', true, 10_100).reason === 'not_target', 'Only the invited opponent may accept a challenge.');
+const accepted = respondTicTacToeChallenge('smoke-ttt-invite', p2, 'INVITE-MSG', true, 10_100);
+assert(accepted.ok && accepted.accepted && accepted.game?.turn === p1, 'Tic-Tac-Toe challenge acceptance did not start the game.');
+assert(renderBoard(accepted.game.board).split('\\n').length === 3, 'Tic-Tac-Toe board rendering contract failed.');
+const firstMove = playTicTacToe('smoke-ttt-invite', p1, 1);
+assert(firstMove.ok && firstMove.game.lastActionAt >= 10_100, 'Tic-Tac-Toe first move contract failed.');
+assert(playTicTacToe('smoke-ttt-invite', p1, 2).reason === 'not_your_turn', 'Tic-Tac-Toe turn contract failed.');
+assert(playTicTacToe('smoke-ttt-invite', p2, 5).ok, 'Tic-Tac-Toe second move contract failed.');
 assert(renderTicTacToe(['X', null, null, null, 'O', null, null, null, null]).length > 100, 'Tic-Tac-Toe Canvas render contract failed.');
-assert(surrenderTicTacToe('smoke-ttt', p1).result === 'surrender', 'Tic-Tac-Toe surrender contract failed.');
-assert(getTicTacToe('smoke-ttt') === null, 'Tic-Tac-Toe cleanup contract failed.');
+assert(surrenderTicTacToe('smoke-ttt-invite', p1).result === 'surrender', 'Tic-Tac-Toe surrender contract failed.');
+assert(getTicTacToe('smoke-ttt-invite') === null, 'Tic-Tac-Toe cleanup contract failed.');
+const rejectedChallenge = createTicTacToeChallenge('smoke-ttt-reject', { player1: p1, player2: p2, now: 20_000 });
+setTicTacToeInviteMessage('smoke-ttt-reject', 'REJECT-MSG');
+assert(respondTicTacToeChallenge('smoke-ttt-reject', p2, 'REJECT-MSG', false, 20_100).accepted === false, 'Tic-Tac-Toe rejection did not cancel the challenge.');
+assert(getTicTacToe('smoke-ttt-reject') === null, 'Rejected challenge incorrectly started a game.');
+const expiredChallenge = createTicTacToeChallenge('smoke-ttt-expire', { player1: p1, player2: p2, now: 30_000 });
+assert(expireTicTacToeChallenge('smoke-ttt-expire', expiredChallenge.createdAt, expiredChallenge.expiresAt)?.chatId === 'smoke-ttt-expire', 'Unanswered challenge did not expire.');
+const timeoutGame = startTicTacToe('smoke-ttt-timeout', { player1: p1, player2: p2, now: 40_000 });
+assert(expireTicTacToe('smoke-ttt-timeout', timeoutGame.lastActionAt, 40_000 + TICTACTOE_TURN_TIMEOUT_MS)?.chatId === 'smoke-ttt-timeout', 'Inactive game did not expire.');
+assert(getTicTacToe('smoke-ttt-timeout') === null, 'Timed-out game was not cleaned up.');
 
 const rich = createRichMessage({ htmlPayload: '<h1>SkyVerse</h1><p>Hello <b>World</b></p>', actions: [{ text: 'Play', id: 'rich:play' }], trustedSources: ['https://github.com/irhsrykhan01/skyverse'] });
 assert(rich.htmlPayload.includes('<h1>SkyVerse</h1>'), 'Rich htmlPayload contract failed.');
