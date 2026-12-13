@@ -84,16 +84,19 @@ export function respondTicTacToeChallenge(chatId, jid, stanzaId, accepted, now =
 }
 
 export function startTicTacToe(chatId, { player1, player2, player2Bot = false, gameMessageId = null, now = Date.now() } = {}) {
-  if (!chatId || !player1 || !player2 || player1 === player2) return null;
+  if (!chatId || !player1 || !player2 || player1 === player2 || challenges.has(chatId)) return null;
   for (const player of (player2Bot ? [player1] : [player1, player2])) {
     const existingChat = playerGames.get(player);
     const existingGame = existingChat ? games.get(existingChat) : null;
     if (existingGame) expireGame(existingGame, now);
-    else if (existingChat) playerGames.delete(player);
+    else if (existingChat && challenges.has(existingChat)) {
+      const existingChallenge = challenges.get(existingChat);
+      if (now >= existingChallenge.expiresAt) releaseChallenge(existingChallenge);
+    } else if (existingChat) playerGames.delete(player);
   }
   const existingInChat = games.get(chatId);
   if (existingInChat) expireGame(existingInChat, now);
-  if (games.has(chatId) || playerGames.has(player1) || (!player2Bot && playerGames.has(player2))) return null;
+  if (games.has(chatId) || challenges.has(chatId) || playerGames.has(player1) || (!player2Bot && playerGames.has(player2))) return null;
   const game = { chatId, player1, player2, player2Bot: Boolean(player2Bot), board: Array(9).fill(null), turn: player1, status: 'active', gameMessageId, startedAt: now, lastActionAt: now };
   games.set(chatId, game);
   playerGames.set(player1, chatId);
