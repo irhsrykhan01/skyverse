@@ -292,8 +292,10 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       return false;
     }
 
-    const violation = groupModeration.checkMessage(chatId, senderJid, text);
-    if (!violation || (isPrivilegedSender && violation.reason !== 'badword')) return false;
+    const violation = isPrivilegedSender
+      ? groupModeration.checkBadword(chatId, text)
+      : groupModeration.checkMessage(chatId, senderJid, text);
+    if (!violation) return false;
 
     let deleted = true;
     const offendingMessageId = message.key?.id;

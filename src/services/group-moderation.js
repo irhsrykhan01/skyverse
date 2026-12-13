@@ -67,19 +67,25 @@ export function createGroupModerationService(repositories, { now = () => Date.no
     settings.badwords = next;
     return { removed, settings: removed ? save(groupJid, settings) : get(groupJid) };
   }
+  function checkBadword(groupJid, text) {
+    const settings = get(groupJid);
+    if (!settings.antibadword) return null;
+    const body = String(text ?? '').trim();
+    if (!body) return null;
+    const normalizedBody = ' ' + normalizeWord(body).replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ';
+    const matched = settings.badwords.find((word) => {
+      const normalizedWord = normalizeWord(word).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      return normalizedWord && normalizedBody.includes(' ' + normalizedWord + ' ');
+    });
+    return matched ? { reason: 'badword', matched } : null;
+  }
   function checkMessage(groupJid, senderJid, text) {
     const settings = get(groupJid);
     const body = String(text ?? '').trim();
     if (!body) return null;
     if (settings.antilink && LINK_PATTERN.test(body)) return { reason: 'link' };
-    if (settings.antibadword) {
-      const normalizedBody = ' ' + normalizeWord(body).replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ';
-      const matched = settings.badwords.find((word) => {
-        const normalizedWord = normalizeWord(word).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-        return normalizedWord && normalizedBody.includes(' ' + normalizedWord + ' ');
-      });
-      if (matched) return { reason: 'badword', matched };
-    }
+    const badword = checkBadword(groupJid, body);
+    if (badword) return badword;
     if (settings.antispam && senderJid) {
       const key = groupJid + ':' + senderJid;
       const timestamp = now();
@@ -98,6 +104,6 @@ export function createGroupModerationService(repositories, { now = () => Date.no
     }
     return null;
   }
-  return Object.freeze({ get, setFeature, addBadword, removeBadword, checkMessage });
+  return Object.freeze({ get, setFeature, addBadword, removeBadword, checkBadword, checkMessage });
 }
 export const groupModerationDefaults = Object.freeze({ badwords: DEFAULT_BADWORDS, spamWindowMs: SPAM_WINDOW_MS, spamThreshold: SPAM_THRESHOLD });

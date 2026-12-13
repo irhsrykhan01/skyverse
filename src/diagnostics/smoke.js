@@ -123,6 +123,7 @@ moderation.setFeature(moderationGroup, 'antibadword', true);
 assert(moderation.checkMessage(moderationGroup, '628123456789@s.whatsapp.net', 'anjing')?.reason === 'badword', 'Enabled AntiBadword must detect the built-in word anjing.');
 assert(moderation.checkMessage(moderationGroup, '628123456789@s.whatsapp.net', 'ANJING!!!')?.reason === 'badword', 'AntiBadword must detect case and punctuation variations.');
 assert(moderation.checkMessage(moderationGroup, '628123456789@s.whatsapp.net', 'anjingnya') === null, 'AntiBadword must not match a blocked word embedded inside a different word.');
+assert(moderation.checkBadword(moderationGroup, 'anjing')?.reason === 'badword', 'Privileged senders must still be checked by the dedicated badword filter.');
 const pinnedLookup = createPinnedLookup('cdn.example', [{ address: '93.184.216.34', family: 4 }]);
 let pinnedSingle = null;
 pinnedLookup('cdn.example', { family: 4 }, (error, address, family) => {
