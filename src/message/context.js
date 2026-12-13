@@ -49,9 +49,11 @@ function normalizeAccountJid(value) {
   return `${raw.slice(0, separator).split(':')[0]}@${raw.slice(separator + 1).toLowerCase()}`;
 }
 
-export function isGroupAdminParticipant(participants, senderJid, senderPhoneJid = null) {
+export function isGroupAdminParticipant(participants, ...senderAliases) {
+  // Baileys may expose one account as PN, LID, or a device-qualified JID.
+  // Check every supplied alias so socket.user.lid is not silently discarded.
   const senderAccounts = new Set(
-    [senderJid, senderPhoneJid].filter(Boolean).map(normalizeAccountJid),
+    senderAliases.flat(Infinity).filter(Boolean).map(normalizeAccountJid),
   );
   if (!senderAccounts.size) return false;
   const participant = (Array.isArray(participants) ? participants : []).find((item) =>

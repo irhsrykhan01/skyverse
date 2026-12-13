@@ -124,6 +124,19 @@ assert(moderation.checkMessage(moderationGroup, '628123456789@s.whatsapp.net', '
 assert(moderation.checkMessage(moderationGroup, '628123456789@s.whatsapp.net', 'ANJING!!!')?.reason === 'badword', 'AntiBadword must detect case and punctuation variations.');
 assert(moderation.checkMessage(moderationGroup, '628123456789@s.whatsapp.net', 'anjingnya') === null, 'AntiBadword must not match a blocked word embedded inside a different word.');
 assert(moderation.checkBadword(moderationGroup, 'anjing')?.reason === 'badword', 'Privileged senders must still be checked by the dedicated badword filter.');
+assert(isGroupAdminParticipant(
+  [{ id: '100000@lid', pn: '628123456789@s.whatsapp.net', admin: 'admin' }],
+  '999999@lid', '628999999999@s.whatsapp.net', '100000@lid',
+), 'Group admin detection must check every supplied socket identity alias, including LID.');
+assert(isGroupAdminParticipant(
+  [{ id: '628123456789:4@s.whatsapp.net', admin: 'superadmin' }],
+  '628123456789@s.whatsapp.net',
+), 'Group admin detection must normalize device-qualified PN JIDs.');
+assert(!isGroupAdminParticipant(
+  [{ id: '100000@lid', pn: '628123456789@s.whatsapp.net', admin: 'admin' }],
+  '628000000000@s.whatsapp.net',
+), 'Group admin detection must not match an unrelated account.');
+
 const pinnedLookup = createPinnedLookup('cdn.example', [{ address: '93.184.216.34', family: 4 }]);
 let pinnedSingle = null;
 pinnedLookup('cdn.example', { family: 4 }, (error, address, family) => {
