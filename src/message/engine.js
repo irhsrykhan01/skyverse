@@ -335,7 +335,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
           : '';
     try {
       await socket.sendMessage(chatId, {
-        text: '🛡️ *SKYVERSE GROUP SECURITY*\nPesan ' + reason + (deleted ? ' dihapus.' : ' terdeteksi, tetapi gagal dihapus.') + '\nAnggota: ' + mention + '\nWarning: ' + warningCount + '/' + GROUP_WARNING_LIMIT + actionText,
+        text: '🛡️ *SKYVERSE GROUP SECURITY*\nPesan ' + reason + (deleted ? ' dihapus.' : ' terdeteksi, tetapi gagal dihapus.') + '\nAnggota: ' + mention + (isPrivilegedSender ? '' : '\nWarning: ' + warningCount + '/' + GROUP_WARNING_LIMIT) + actionText,
         mentions: senderJid ? [senderJid] : [],
       });
     } catch (error) {
