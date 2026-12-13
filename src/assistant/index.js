@@ -7,6 +7,8 @@ const REQUEST_TIMEOUT_MS = 8000;
 const MAX_OUTPUT_TOKENS = 300;
 const HELP_INTENT = /(?:gimana|bagaimana|cara|tolong|bantu|bingung|nggak ngerti|tidak mengerti|kok|kenapa|error|gagal|help|tutorial)/i;
 const FEATURE_CONTEXT = /(?:skyverse|bot|command|fitur|menu|download|downloader|stiker|sticker|brat|game|permainan|coin|koin|absen|attendance|antilink|anti.?spam|anti.?badword|antidelete|welcome|goodbye|translate|cuaca|weather|kalkulator|remind|qr|base64|shortlink|tiktok|instagram|youtube|facebook|pinterest|threads|twitter|douyin|kuaishou)/i;
+// Catch natural, context-light how-to questions from ordinary group members.
+const GENERIC_HOW_TO = /(?:\\b(?:gimana|bagaimana)\\b.{0,50}\\b(?:cara|pake|pakai|gunakan|menggunakan)\\b|\\b(?:cara|tutorial)\\b.{0,50}\\b(?:pake|pakai|gunakan|menggunakan)\\b|\\b(?:ini|itu)\\b.{0,20}\\b(?:gimana|bagaimana)\\b)/i;
 
 const clean = (value, limit = 1000) => String(value ?? '').replace(/[\u0000-\u001F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, limit);
 const redact = (value) => clean(value, 400).replace(/https?:\/\/\S+/gi, '[URL disamarkan]').replace(/\b(?:Bearer|Basic)\s+\S+/gi, '[kredensial disamarkan]').replace(/(?:api[_-]?key|token|secret|password)\s*[:=]\s*\S+/gi, '[rahasia disamarkan]');
@@ -18,7 +20,7 @@ export function detectAssistantIntent({ text, commands = [], mentionedBot = fals
   const hasCommand = names.some((name) => new RegExp('(?:^|\\s)\\.?' + String(name).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&') + '(?:$|\\s)', 'i').test(value));
   const help = HELP_INTENT.test(value);
   if ((mentionedBot || replyToBot) && help) return true;
-  return help && (FEATURE_CONTEXT.test(value) || hasCommand);
+  return help && (FEATURE_CONTEXT.test(value) || hasCommand || GENERIC_HOW_TO.test(value));
 }
 
 export function buildAssistantKnowledge(registry, prefix = '.') {
