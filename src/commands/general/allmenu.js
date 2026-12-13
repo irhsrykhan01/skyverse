@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { prepareWAMessageMedia } from '@whiskeysockets/baileys';
 import { getMenuCategoryLabel, orderMenuCategories } from '../../core/menu-categories.js';
 
-const SUPPORT_URL = 'https://saweria.co/irhsrykhan';
+const SUPPORT_URL = 'https://saweria.co/skyverse';
 const SUPPORT_THUMBNAIL = new URL('../../../assets/link-preview/skylabs-banner.jpg.b64', import.meta.url);
 
 async function buildAllMenu(ctx) {

@@ -7,7 +7,7 @@ import {
 } from '@whiskeysockets/baileys';
 import { getMenuCategoryLabel, orderMenuCategories, resolveMenuCategory } from '../../core/menu-categories.js';
 
-const SUPPORT_URL = 'https://saweria.co/irhsrykhan';
+const SUPPORT_URL = 'https://saweria.co/skyverse';
 
 function buildBizNode() {
   const privacyModeTs = (Math.floor(Date.now() / 1000) - 77980457).toString();
