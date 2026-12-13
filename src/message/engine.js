@@ -420,7 +420,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (!socket) { scheduleReminder(reminderId, 30_000); return; }
     try {
       await socket.sendMessage(reminder.chat_id, {
-        text: `⏰ *PENGINGAT SKYVERSE*\\n@\\${reminder.user_jid.split('@')[0]}\\n\\n${reminder.message}`,
+        text: `⏰ *PENGINGAT SKYVERSE*\n@${reminder.user_jid.split('@')[0]}\n\n${reminder.message}`,
         mentions: [reminder.user_jid],
       });
       reminders.markDelivered(reminderId);
@@ -442,7 +442,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (previous) clearTimeout(previous);
     const delay = overrideDelay ?? Math.max(0, reminder.due_at - Date.now());
     const timer = setTimeout(() => {
-      void deliverReminder(reminderId).catch((error) => reportError(logger, error, { context: 'reminder-delivery', details: { reminderId } }));
+      if (reminder.due_at > Date.now()) scheduleReminder(reminderId);
+      else void deliverReminder(reminderId).catch((error) => reportError(logger, error, { context: 'reminder-delivery', details: { reminderId } }));
     }, Math.min(delay, 2_147_000_000));
     timer.unref?.();
     reminderTimers.set(reminderId, timer);
