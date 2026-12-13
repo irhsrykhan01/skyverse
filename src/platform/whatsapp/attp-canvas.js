@@ -1,31 +1,73 @@
-import { toCompress } from '../../services/media/ffmpeg.js';
+import { createCanvas } from 'canvas';
 
-export const command = {
-  name: 'compress',
-  description: 'Mengecilkan ukuran gambar atau video secara lokal.',
-  category: 'sticker-media',
-  aliases: ['kompres'],
-  usage: 'compress (reply/kirim gambar atau video)',
-  permission: 'user',
-  minArgs: 0,
-  maxArgs: 0,
-  cooldown: 5000,
-  async execute(ctx) {
-    const media = await ctx.media.download();
-    const sourceType = media.type === 'image' || (media.type === 'document' && /^image\//i.test(media.mimetype ?? ''))
-      ? 'image'
-      : media.type === 'video' || (media.type === 'document' && /^video\//i.test(media.mimetype ?? ''))
-        ? 'video'
-        : null;
-    if (!sourceType) throw new Error('compress hanya menerima gambar atau video.');
-    const output = await toCompress(media.buffer, { sourceType });
-    if (!Buffer.isBuffer(output) || output.length < 1024) throw new Error('Hasil kompresi kosong atau tidak valid.');
-    const before = (media.buffer.length / 1024 / 1024).toFixed(2);
-    const after = (output.length / 1024 / 1024).toFixed(2);
-    if (sourceType === 'image') {
-      await ctx.media.send(output, 'image', { mimetype: 'image/jpeg', caption: `Kompresi SkyVerse: ${before} MB → ${after} MB` });
-    } else {
-      await ctx.media.send(output, 'video', { mimetype: 'video/mp4', caption: `Kompresi SkyVerse: ${before} MB → ${after} MB` });
-    }
-  },
-};
+export const ATTP_MAX_TEXT_LENGTH = 120;
+export const ATTP_FRAME_COUNT = 12;
+
+function wrapText(context, text, maxWidth) {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines = [];
+  let line = '';
+  for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (line && context.measureText(candidate).width > maxWidth) {
+      lines.push(line);
+      line = word;
+    } else line = candidate;
+  }
+  if (line) lines.push(line);
+  return lines.slice(0, 4);
+}
+
+export function attpFrameCount() {
+  return ATTP_FRAME_COUNT;
+}
+
+export function renderAttpFrames(value) {
+  const text = String(value ?? '').trim().replace(/\s+/g, ' ');
+  if (!text) throw new Error('Masukkan teks untuk membuat stiker animasi.');
+  if (text.length > ATTP_MAX_TEXT_LENGTH) throw new Error(`Teks ATTP maksimal ${ATTP_MAX_TEXT_LENGTH} karakter.`);
+
+  const frames = [];
+  for (let frame = 0; frame < ATTP_FRAME_COUNT; frame += 1) {
+    const canvas = createCanvas(512, 512);
+    const ctx = canvas.getContext('2d');
+    const phase = (frame / ATTP_FRAME_COUNT) * Math.PI * 2;
+    const scale = 1 + Math.sin(phase) * 0.045;
+    const gradient = ctx.createLinearGradient(70, 80, 440, 430);
+    gradient.addColorStop(0, '#65e7ff');
+    gradient.addColorStop(0.5, '#a78bfa');
+    gradient.addColorStop(1, '#ff79c6');
+
+    ctx.save();
+    ctx.translate(256, 256 + Math.sin(phase) * 5);
+    ctx.scale(scale, scale);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    let fontSize = 76;
+    let lines;
+    do {
+      ctx.font = `900 ${fontSize}px Sans`;
+      lines = wrapText(ctx, text, 420);
+      if (lines.every((line) => ctx.measureText(line).width <= 420) && lines.length <= 4) break;
+      fontSize -= 4;
+    } while (fontSize >= 32);
+
+    const lineHeight = fontSize * 1.12;
+    const startY = -((lines.length - 1) * lineHeight) / 2;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(10, fontSize * 0.18);
+    ctx.strokeStyle = '#24143f';
+    ctx.shadowColor = 'rgba(0,0,0,.35)';
+    ctx.shadowBlur = 18;
+    lines.forEach((line, index) => {
+      const y = startY + index * lineHeight;
+      ctx.strokeText(line, 0, y);
+      ctx.fillStyle = gradient;
+      ctx.fillText(line, 0, y);
+    });
+    ctx.restore();
+    frames.push(canvas.toBuffer('image/png'));
+  }
+  return frames;
+}
