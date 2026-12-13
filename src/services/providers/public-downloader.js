@@ -96,9 +96,9 @@ function normalizeGenericSocial(data, label) {
   const rows = collectDownloadCandidates(data).slice(0, 10);
   const medias = rows.map(({ url, path }) => {
     const image = /image|photo|picture|images/.test(path)
-      || /\\.(?:jpe?g|png|webp|gif)(?:[?#]|$)/i.test(url);
+      || /\.(?:jpe?g|png|webp|gif)(?:[?#]|$)/i.test(url);
     const audio = /audio|music|mp3|m4a/.test(path)
-      || /\\.(?:mp3|m4a|aac|ogg|opus)(?:[?#]|$)/i.test(url);
+      || /\.(?:mp3|m4a|aac|ogg|opus)(?:[?#]|$)/i.test(url);
     return mediaItem(url, image ? 'image' : audio ? 'audio' : 'video');
   });
   return buildResponse({ title: data?.title ?? label, author: data?.author ?? data?.creator ?? null, medias });
