@@ -905,7 +905,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const raw = repositories.settings.get('group', event.id, settingKey, null);
     let settings = null; try { settings = raw ? JSON.parse(raw) : null; } catch {}
     if (!settings?.enabled) return;
-    invalidateGroupMetadata(event.id);\n    const metadata = await getCachedGroupMetadata(socket, event.id).catch(() => null);
+    invalidateGroupMetadata(event.id);
+    const metadata = await getCachedGroupMetadata(socket, event.id).catch(() => null);
     const subject = metadata?.subject ?? 'Group';
     const memberCount = metadata?.participants?.length ?? 0;
     for (const participant of event.participants) {
@@ -1033,7 +1034,10 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     socket.ev.on('message-receipt.update', () => {});
     socket.ev.on('presence.update', () => {});
     socket.ev.on('groups.upsert', () => {});
-    socket.ev.on('groups.update', (updates = []) => {\n      if (socket !== activeSocket) return;\n      for (const update of updates) invalidateGroupMetadata(update?.id);\n    });
+    socket.ev.on('groups.update', (updates = []) => {
+      if (socket !== activeSocket) return;
+      for (const update of updates) invalidateGroupMetadata(update?.id);
+    });
 
     socket.ev.on('connection.update', async ({ connection } = {}) => {
       if (socket !== activeSocket) return;
