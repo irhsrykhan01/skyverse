@@ -1,6 +1,8 @@
 export {
   toMp3,
   toMp4,
+  toGif,
+  toCompress,
   toImage,
   toVideo,
   toSticker,

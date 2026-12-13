@@ -410,6 +410,54 @@ export function toMp4(buffer, { sourceType = 'video', maxDuration = 60, imageDur
   if (sourceType === 'video') return videoToMp4(buffer, { maxDuration });
   throw new Error('toMp4 hanya mendukung input gambar atau video.');
 }
+
+export function gifSettings({ fps = 12, width = 480, maxDuration = 10 } = {}) {
+  const safeFps = Math.max(5, Math.min(15, Math.floor(Number(fps) || 12)));
+  const safeWidth = Math.max(160, Math.min(640, Math.floor(Number(width) || 480)));
+  const safeDuration = Math.max(1, Math.min(10, Number(maxDuration) || 10));
+  return { fps: safeFps, width: safeWidth, maxDuration: safeDuration };
+}
+
+export function compressionSettings({ maxDuration = 90, maxWidth = 1280, crf = 30 } = {}) {
+  return {
+    maxDuration: Math.max(1, Math.min(90, Number(maxDuration) || 90)),
+    maxWidth: Math.max(320, Math.min(1920, Math.floor(Number(maxWidth) || 1280))),
+    crf: Math.max(24, Math.min(36, Math.floor(Number(crf) || 30))),
+  };
+}
+
+export function toGif(buffer, options = {}) {
+  const settings = gifSettings(options);
+  return withTempMedia(buffer, '.gif', (input, output) => [
+    '-i', input, '-t', String(settings.maxDuration),
+    '-filter_complex',
+    `[0:v]fps=${settings.fps},scale=${settings.width}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a[out]`,
+    '-map', '[out]', '-an', '-loop', '0', '-f', 'gif', output,
+  ], 12 * 1024 * 1024);
+}
+
+export function toCompress(buffer, { sourceType = 'video', ...options } = {}) {
+  const settings = compressionSettings(options);
+  if (sourceType === 'image') {
+    return withTempMedia(buffer, '.jpg', (input, output) => [
+      '-i', input,
+      '-vf', `scale='min(${settings.maxWidth},iw)':-2:flags=lanczos`,
+      '-frames:v', '1', '-map_metadata', '-1',
+      '-c:v', 'mjpeg', '-q:v', '5', '-f', 'image2', output,
+    ], 20 * 1024 * 1024);
+  }
+  if (sourceType === 'video') {
+    return withTempMedia(buffer, '.mp4', (input, output) => [
+      '-i', input, '-t', String(settings.maxDuration),
+      '-map', '0:v:0', '-map', '0:a:0?',
+      '-vf', `scale='min(${settings.maxWidth},iw)':-2:flags=lanczos,setsar=1,format=yuv420p`,
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(settings.crf),
+      '-c:a', 'aac', '-b:a', '96k', '-ar', '44100', '-ac', '2',
+      '-movflags', '+faststart', '-pix_fmt', 'yuv420p', '-f', 'mp4', output,
+    ], 20 * 1024 * 1024);
+  }
+  throw new Error('compress hanya mendukung gambar atau video.');
+}
 export function toMp3(buffer) { return withTempMedia(buffer, '.mp3', (input, output) => ['-i', input, '-map', '0:a:0', '-vn', '-map_metadata', '-1', '-c:a', 'libmp3lame', '-ar', '44100', '-ac', '2', '-b:a', '192k', '-id3v2_version', '3', '-write_xing', '0', '-f', 'mp3', output]); }
 export async function toImage(buffer) { const source = isAnimatedWebp(buffer) ? await animatedWebpToFirstFrame(buffer) : buffer; return withTempMedia(source, '.jpg', (input, output) => ['-i', input, '-frames:v', '1', '-map_metadata', '-1', '-c:v', 'mjpeg', '-q:v', '3', '-f', 'image2', output]); }
 export async function toVideo(buffer, { sourceType = 'sticker', animated = false, videoNote = false, maxDuration = 60 } = {}) { if (videoNote) return videoToVideoNote(buffer, { maxDuration }); if (sourceType !== 'sticker') throw new Error('tovideo hanya mendukung sticker bergerak.'); if (!isAnimatedWebp(buffer)) { if (!animated) throw new Error('tovideo hanya menerima sticker bergerak.'); throw new Error('Sticker ditandai bergerak tetapi WebP tidak berisi frame animasi yang valid.'); } return animatedWebpToVideo(buffer); }
