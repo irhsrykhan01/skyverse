@@ -610,7 +610,10 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (isGroupChat) {
       try { await handleAfkState(socket, message, chatId, senderJid, senderPhoneJid); } catch (error) { logger.debug('AFK handler failed', { error: error?.message ?? String(error) }); }
     }
-    if (config.autoRead) {\n      // Read receipts are non-critical; don't wait for their network round-trip.\n      void socket.readMessages([message.key]).catch((error) => logger.debug('Read receipt failed', { error: error?.message ?? String(error) }));\n    }
+    if (config.autoRead) {
+      // Read receipts are non-critical; don't wait for their network round-trip.
+      void socket.readMessages([message.key]).catch((error) => logger.debug('Read receipt failed', { error: error?.message ?? String(error) }));
+    }
 
     const plainText = getMessageText(message);
     if (isGroupChat && await enforceGroupModeration(socket, message, chatId, senderJid, senderPhoneJid, plainText)) return;
