@@ -12,6 +12,10 @@ function format(value) {
 }
 
 function convertTemperature(value, from, to) {
+  const minimum = from === 'c' ? -273.15 : from === 'f' ? -459.67 : 0;
+  if (!Number.isFinite(value) || value < minimum) {
+    throw new Error('Suhu tidak boleh lebih rendah dari nol mutlak (-273,15°C / -459,67°F / 0 K).');
+  }
   const celsius = from === 'c' ? value : from === 'f' ? (value - 32) * 5 / 9 : value - 273.15;
   const result = to === 'c' ? celsius : to === 'f' ? celsius * 9 / 5 + 32 : celsius + 273.15;
   return result;

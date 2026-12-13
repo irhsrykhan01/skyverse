@@ -20,8 +20,10 @@ async function getJson(url, label) {
   return response.json();
 }
 
-function formatNumber(value, digits = 0) {
-  return Number.isFinite(Number(value)) ? Number(value).toFixed(digits) : '-';
+export function formatWeatherNumber(value, digits = 0) {
+  if (value === null || value === undefined || value === '') return '-';
+  const number = Number(value);
+  return Number.isFinite(number) ? number.toFixed(digits) : '-';
 }
 
 export const command = {
@@ -69,14 +71,14 @@ export const command = {
       '*Cuaca Sekarang*',
       `Lokasi: ${location}`,
       `Kondisi: ${description}`,
-      `Suhu: ${formatNumber(current.temperature_2m, 1)}°C (terasa ${formatNumber(current.apparent_temperature, 1)}°C)`,
-      `Kelembapan: ${formatNumber(current.relative_humidity_2m)}%`,
-      `Angin: ${formatNumber(current.wind_speed_10m, 1)} km/jam`,
-      `Curah hujan saat ini: ${formatNumber(current.precipitation, 1)} mm`,
+      `Suhu: ${formatWeatherNumber(current.temperature_2m, 1)}°C (terasa ${formatWeatherNumber(current.apparent_temperature, 1)}°C)`,
+      `Kelembapan: ${formatWeatherNumber(current.relative_humidity_2m)}%`,
+      `Angin: ${formatWeatherNumber(current.wind_speed_10m, 1)} km/jam`,
+      `Curah hujan saat ini: ${formatWeatherNumber(current.precipitation, 1)} mm`,
       '',
       '*Prakiraan Hari Ini*',
-      `Suhu: ${formatNumber(daily.temperature_2m_min?.[0], 1)}–${formatNumber(daily.temperature_2m_max?.[0], 1)}°C`,
-      `Peluang hujan maksimum: ${formatNumber(daily.precipitation_probability_max?.[0])}%`,
+      `Suhu: ${formatWeatherNumber(daily.temperature_2m_min?.[0], 1)}–${formatWeatherNumber(daily.temperature_2m_max?.[0], 1)}°C`,
+      `Peluang hujan maksimum: ${formatWeatherNumber(daily.precipitation_probability_max?.[0])}%`,
       '',
       `Waktu data: ${current.time ?? '-'} (${data.timezone ?? 'waktu lokal'})`,
       'Sumber: Open-Meteo',

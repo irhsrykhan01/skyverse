@@ -415,7 +415,10 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
   async function deliverReminder(reminderId) {
     const reminder = databaseReminder(reminderId);
-    if (!reminder || reminder.status !== 'pending') return;
+    if (!reminder) {
+      cancelScheduledReminder(reminderId);
+      return;
+    }
     const socket = activeSocket;
     if (!socket) { scheduleReminder(reminderId, 30_000); return; }
     try {
@@ -424,7 +427,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         mentions: [reminder.user_jid],
       });
       reminders.markDelivered(reminderId);
-      reminderTimers.delete(reminderId);
+      cancelScheduledReminder(reminderId);
     } catch (error) {
       logger.warn('Reminder delivery failed; retrying shortly.', { reminderId, error: error?.message ?? String(error) });
       scheduleReminder(reminderId, 30_000);
@@ -432,16 +435,26 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   }
 
   function databaseReminder(reminderId) {
-    return reminders.getPending().find((item) => item.id === reminderId) ?? null;
+    return reminders.getPendingById(reminderId);
+  }
+
+  function cancelScheduledReminder(reminderId) {
+    const timer = reminderTimers.get(reminderId);
+    if (timer) clearTimeout(timer);
+    reminderTimers.delete(reminderId);
   }
 
   function scheduleReminder(reminderId, overrideDelay = null) {
     const reminder = databaseReminder(reminderId);
-    if (!reminder) return;
-    const previous = reminderTimers.get(reminderId);
-    if (previous) clearTimeout(previous);
+    if (!reminder) {
+      cancelScheduledReminder(reminderId);
+      return;
+    }
+    cancelScheduledReminder(reminderId);
     const delay = overrideDelay ?? Math.max(0, reminder.due_at - Date.now());
     const timer = setTimeout(() => {
+      if (reminderTimers.get(reminderId) !== timer) return;
+      reminderTimers.delete(reminderId);
       if (reminder.due_at > Date.now()) scheduleReminder(reminderId);
       else void deliverReminder(reminderId).catch((error) => reportError(logger, error, { context: 'reminder-delivery', details: { reminderId } }));
     }, Math.min(delay, 2_147_000_000));
@@ -757,7 +770,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       return;
     }
 
-    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null });
+    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null });
     const permission = await context.permissionLevel(command.permission);
     if ((PERMISSION_ORDER[permission] ?? 0) < (PERMISSION_ORDER[command.permission] ?? 0)) { await context.reply('Kamu tidak memiliki izin untuk menggunakan command ini.'); return; }
     if (command.cost > 0 && !context.isOwner) {

@@ -1,15 +1,20 @@
-function validatePublicUrl(value) {
+import { isIP } from 'node:net';
+import { isPrivateAddress } from '../../services/providers/downloader-response.js';
+
+export function validatePublicUrl(value) {
   let url;
   try { url = new URL(value); } catch { throw new Error('URL tidak valid. Sertakan https:// atau http://.'); }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
     throw new Error('Hanya URL HTTP(S) publik tanpa kredensial yang didukung.');
   }
-  const host = url.hostname.toLowerCase();
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')
-    || /^(127\.|10\.|192\.168\.|169\.254\.)/.test(host)
-    || /^172\.(1[6-9]|2\d|3[01])\./.test(host)
-    || host === '::1' || host.startsWith('[::1]')) {
-    throw new Error('URL jaringan lokal tidak dapat dipendekkan.');
+
+  // WHATWG URL normalizes shorthand/octal/hex IPv4 forms before this check.
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  const localSuffixes = ['.localhost', '.local', '.lan', '.internal', '.test', '.invalid', '.example', '.home.arpa'];
+  if (!host || host === 'localhost' || !host.includes('.') && isIP(host) === 0
+    || localSuffixes.some((suffix) => host.endsWith(suffix))
+    || (isIP(host) !== 0 && isPrivateAddress(host))) {
+    throw new Error('URL jaringan lokal, privat, atau khusus tidak dapat dipendekkan.');
   }
   return url;
 }

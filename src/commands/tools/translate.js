@@ -1,4 +1,14 @@
-const MAX_TEXT_LENGTH = 500;
+const MAX_TEXT_BYTES = 500;
+
+export function validateTranslationText(value) {
+  const text = String(value ?? '').trim();
+  if (!text) throw new Error('Masukkan teks yang ingin diterjemahkan.');
+  const byteLength = Buffer.byteLength(text, 'utf8');
+  if (byteLength > MAX_TEXT_BYTES) {
+    throw new Error(`Teks terlalu panjang. Batas MyMemory adalah ${MAX_TEXT_BYTES} byte UTF-8 per permintaan (saat ini ${byteLength} byte).`);
+  }
+  return text;
+}
 
 function decodeHtml(value) {
   return String(value)
@@ -22,12 +32,10 @@ export const command = {
   cooldown: 5000,
   async execute(ctx) {
     const [source, target, ...parts] = ctx.parsed.args;
-    const text = parts.join(' ').trim();
+    const text = validateTranslationText(parts.join(' '));
     if (!/^[a-z]{2,3}$/i.test(source) || !/^[a-z]{2,3}$/i.test(target)) {
       throw new Error('Kode bahasa harus 2–3 huruf, misalnya id, en, ja, atau ko.');
     }
-    if (!text) throw new Error('Masukkan teks yang ingin diterjemahkan.');
-    if (text.length > MAX_TEXT_LENGTH) throw new Error(`Teks terlalu panjang. Maksimal ${MAX_TEXT_LENGTH} karakter.`);
     if (source.toLowerCase() === target.toLowerCase()) throw new Error('Bahasa asal dan tujuan tidak boleh sama.');
 
     const url = new URL('https://api.mymemory.translated.net/get');

@@ -47,6 +47,11 @@ import { resolveTimeZone, formatZonedTime } from '../commands/tools/time.js';
 import { parseReminderDelay } from '../commands/tools/remind.js';
 import { convertUnit } from '../commands/tools/konversi.js';
 import { encodeBase64, decodeBase64 } from '../commands/tools/base64.js';
+import { validateQrImage } from '../commands/tools/readqr.js';
+import { validatePublicUrl } from '../commands/tools/shortlink.js';
+import { validateTranslationText } from '../commands/tools/translate.js';
+import { formatWeatherNumber } from '../commands/tools/weather.js';
+import { migrateReminderSchema, createReminderService } from '../services/reminders.js';
 
 const typoSuggestions = suggestNameMatches('calculatr', ['calculator', 'calculation', 'menu', 'ping'], 3);
 assert(typoSuggestions[0]?.name === 'calculator' && typoSuggestions[0]?.score > 80, 'Typo helper must rank the closest command and expose a high similarity percentage.');
@@ -457,7 +462,38 @@ assert(registry.resolve('b64')?.name === 'base64', 'Base64 alias must resolve.')
 assert(registry.resolve('qrread')?.name === 'readqr', 'QR reader alias must resolve.');
 assert(convertUnit(10, 'km', 'm').value === 10000, 'Length conversion failed.');
 assert(convertUnit(0, 'C', 'F') === 32, 'Temperature conversion failed.');
+let belowAbsoluteZeroRejected = false;
+try { convertUnit(-274, 'C', 'K'); } catch { belowAbsoluteZeroRejected = true; }
+assert(belowAbsoluteZeroRejected, 'Temperature conversion accepted a value below absolute zero.');
 assert(decodeBase64(encodeBase64('SkyVerse ✓')) === 'SkyVerse ✓', 'Base64 UTF-8 roundtrip failed.');
+const qrJpeg = Buffer.alloc(24); qrJpeg.set([0xff, 0xd8, 0xff]);
+assert(validateQrImage(qrJpeg) === 'image/jpeg', 'QR reader did not recognize JPEG image data.');
+const qrPng = Buffer.alloc(24); qrPng.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+assert(validateQrImage(qrPng) === 'image/png', 'QR reader did not recognize PNG image data.');
+let oversizedQrRejected = false;
+try { const oversized = Buffer.alloc(1024 * 1024); oversized.set([0xff, 0xd8, 0xff]); validateQrImage(oversized); } catch { oversizedQrRejected = true; }
+assert(oversizedQrRejected, 'QR reader accepted an upload at the API size limit.');
+let webpQrRejected = false;
+try { const webp = Buffer.alloc(24); webp.write('RIFF', 0); webp.write('WEBP', 8); validateQrImage(webp); } catch { webpQrRejected = true; }
+assert(webpQrRejected, 'QR reader accepted an unsupported WebP upload.');
+assert(validateTranslationText('a'.repeat(500)).length === 500, 'MyMemory input validator rejected 500 ASCII bytes.');
+for (const text of ['a'.repeat(501), 'é'.repeat(251)]) {
+  let oversizedTranslationRejected = false;
+  try { validateTranslationText(text); } catch { oversizedTranslationRejected = true; }
+  assert(oversizedTranslationRejected, 'MyMemory input validator did not enforce its UTF-8 byte limit.');
+}
+assert(validatePublicUrl('https://example.com/path').hostname === 'example.com', 'Public URL validation rejected a normal HTTPS URL.');
+for (const url of ['http://127.0.0.1', 'http://10.0.0.1', 'http://172.16.0.1', 'http://192.168.1.1', 'http://[::1]', 'http://[::ffff:127.0.0.1]', 'http://2130706433', 'http://service.internal', 'https://user:pass@example.com', 'ftp://example.com']) {
+  let privateUrlRejected = false;
+  try { validatePublicUrl(url); } catch { privateUrlRejected = true; }
+  assert(privateUrlRejected, 'Shortlink URL validation accepted an unsafe URL: ' + url);
+}
+assert(formatWeatherNumber(null) === '-' && formatWeatherNumber(undefined) === '-', 'Weather formatter converted missing values to zero.');
+assert(formatWeatherNumber(0, 1) === '0.0', 'Weather formatter lost a legitimate zero value.');
+let groupReminderBlocked = false;
+try { await registry.resolve('remind').execute({ senderJid: 'smoke@s.whatsapp.net', isPrivate: false }); }
+catch (error) { groupReminderBlocked = /chat pribadi/i.test(error?.message ?? ''); }
+assert(groupReminderBlocked, 'Personal reminders must be restricted to private chats.');
 const reminderTestNow = 1_800_000_000_000;
 assert(parseReminderDelay('10m', reminderTestNow) === reminderTestNow + 600_000, 'Reminder duration parsing failed.');
 let invalidReminderRejected = false;
@@ -623,6 +659,40 @@ const economyDirectory = await mkdtemp(join(tmpdir(), 'skyverse-economy-smoke-')
 const economyDatabase = await createDatabase(join(economyDirectory, 'economy.sqlite'), { info() {}, debug() {}, warn() {}, error() {} });
 try {
   migrateEconomySchema(economyDatabase);
+  migrateReminderSchema(economyDatabase);
+  const reminderService = createReminderService(economyDatabase);
+  const reminderNow = Date.now();
+  const reminder = reminderService.create({
+    userJid: 'reminder-smoke@s.whatsapp.net',
+    chatId: 'reminder-smoke@s.whatsapp.net',
+    message: 'Smoke reminder',
+    dueAt: reminderNow + 60_000,
+    now: reminderNow,
+  });
+  assert(reminderService.getPendingById(reminder.id)?.message === 'Smoke reminder', 'Reminder indexed lookup failed.');
+  assert(reminderService.list('reminder-smoke@s.whatsapp.net').length === 1, 'Reminder list failed.');
+  assert(reminderService.cancel(reminder.id.slice(0, 8), 'reminder-smoke@s.whatsapp.net') === reminder.id, 'Reminder cancellation did not return the exact cancelled ID.');
+  assert(reminderService.getPendingById(reminder.id) === null, 'Cancelled reminder remained pending.');
+  for (let index = 0; index < 10; index += 1) {
+    reminderService.create({
+      userJid: 'reminder-cap@s.whatsapp.net',
+      chatId: 'reminder-cap@s.whatsapp.net',
+      message: 'Reminder ' + index,
+      dueAt: reminderNow + 120_000 + index,
+      now: reminderNow,
+    });
+  }
+  let reminderCapRejected = false;
+  try {
+    reminderService.create({
+      userJid: 'reminder-cap@s.whatsapp.net',
+      chatId: 'reminder-cap@s.whatsapp.net',
+      message: 'Too many reminders',
+      dueAt: reminderNow + 180_000,
+      now: reminderNow,
+    });
+  } catch (error) { reminderCapRejected = /maksimal 10/i.test(error?.message ?? ''); }
+  assert(reminderCapRejected, 'Reminder service did not enforce the per-user active reminder cap.');
   const economyRepositories = createRepositories(economyDatabase);
   const economy = new EconomyManager({ repositories: economyRepositories, database: economyDatabase });
   const afkLid = '12345@lid';

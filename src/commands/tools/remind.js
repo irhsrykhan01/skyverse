@@ -27,6 +27,7 @@ export const command = {
   cooldown: 2000,
   async execute(ctx) {
     if (!ctx.senderJid) throw new Error('Identitas pengirim tidak tersedia.');
+    if (!ctx.isPrivate) throw new Error('Untuk menjaga privasi, gunakan .remind melalui chat pribadi dengan bot.');
     const [action, ...parts] = ctx.parsed.args;
     if (action.toLowerCase() === 'list') {
       const items = ctx.reminders.list(ctx.senderJid);
@@ -39,8 +40,9 @@ export const command = {
     if (action.toLowerCase() === 'cancel') {
       const id = parts[0]?.toLowerCase();
       if (!id || !/^[a-f0-9]{8}$/.test(id)) throw new Error('Format: remind cancel <8 karakter ID>. Cek ID dengan remind list.');
-      const cancelled = ctx.reminders.cancel(id, ctx.senderJid);
-      await ctx.reply(cancelled ? `Pengingat ${id} berhasil dibatalkan.` : 'Pengingat tidak ditemukan, sudah terkirim, atau bukan milikmu.');
+      const cancelledId = ctx.reminders.cancel(id, ctx.senderJid);
+      if (cancelledId) ctx.cancelScheduledReminder?.(cancelledId);
+      await ctx.reply(cancelledId ? `Pengingat ${id} berhasil dibatalkan.` : 'Pengingat tidak ditemukan, sudah terkirim, atau bukan milikmu.');
       return;
     }
     if (parts.length < 1) throw new Error('Masukkan pesan pengingat setelah durasi. Contoh: remind 10m Kerjakan PR.');

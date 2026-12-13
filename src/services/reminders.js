@@ -17,13 +17,29 @@ export function migrateReminderSchema(database) {
   database.exec('CREATE INDEX IF NOT EXISTS idx_reminders_user ON reminders(user_jid, status, due_at)');
 }
 
+const MAX_PENDING_REMINDERS_PER_USER = 10;
+
 export function createReminderService(database) {
   const getPending = () => database.all("SELECT * FROM reminders WHERE status = 'pending' ORDER BY due_at ASC");
+  const getPendingById = (id) => database.get("SELECT * FROM reminders WHERE id = ? AND status = 'pending'", [id]) ?? null;
+
   function create({ userJid, chatId, message, dueAt, now = Date.now() }) {
-    if (!userJid || !chatId || !Number.isFinite(dueAt) || dueAt <= now) throw new Error('Data pengingat tidak valid.');
+    const normalizedMessage = String(message ?? '').trim();
+    if (typeof userJid !== 'string' || !userJid || typeof chatId !== 'string' || !chatId
+      || !Number.isSafeInteger(dueAt) || dueAt <= now
+      || !normalizedMessage || normalizedMessage.length > 300) {
+      throw new Error('Data pengingat tidak valid.');
+    }
+    const pendingCount = database.get(
+      "SELECT COUNT(*) AS total FROM reminders WHERE user_jid = ? AND status = 'pending'",
+      [userJid],
+    )?.total ?? 0;
+    if (pendingCount >= MAX_PENDING_REMINDERS_PER_USER) {
+      throw new Error(`Maksimal ${MAX_PENDING_REMINDERS_PER_USER} pengingat aktif per pengguna. Batalkan salah satu sebelum membuat yang baru.`);
+    }
     const id = randomUUID();
     database.exec("INSERT INTO reminders (id, user_jid, chat_id, message, due_at, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?)",
-      [id, userJid, chatId, String(message).slice(0, 300), dueAt, now]);
+      [id, userJid, chatId, normalizedMessage, dueAt, now]);
     return database.get('SELECT * FROM reminders WHERE id = ?', [id]);
   }
   function list(userJid, limit = 10) {
@@ -32,13 +48,13 @@ export function createReminderService(database) {
   }
   function cancel(id, userJid) {
     const reminder = database.get("SELECT id FROM reminders WHERE substr(id, 1, 8) = ? AND user_jid = ? AND status = 'pending'", [id, userJid]);
-    if (!reminder) return false;
+    if (!reminder) return null;
     database.exec("UPDATE reminders SET status = 'cancelled' WHERE id = ? AND status = 'pending'", [reminder.id]);
-    return true;
+    return reminder.id;
   }
   function markDelivered(id, now = Date.now()) {
     database.exec("UPDATE reminders SET status = 'delivered', delivered_at = ? WHERE id = ? AND status = 'pending'", [now, id]);
     return database.get('SELECT status FROM reminders WHERE id = ?', [id])?.status === 'delivered';
   }
-  return Object.freeze({ getPending, create, list, cancel, markDelivered });
+  return Object.freeze({ getPending, getPendingById, create, list, cancel, markDelivered });
 }
