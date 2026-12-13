@@ -1,4 +1,5 @@
 import { normalizeMessageContent } from '@whiskeysockets/baileys';
+import { markBotInitiatedDelete, clearBotInitiatedDelete } from '../../utils/bot-delete-tracker.js';
 
 function getContextInfo(message) {
   const content = normalizeMessageContent(message?.message ?? message);
@@ -52,14 +53,20 @@ export const command = {
       const normalize = (value) => String(value ?? '').split(':')[0].split('@')[0];
       const fromMe = Boolean(quotedParticipant && ownUser && normalize(quotedParticipant) === normalize(ownUser));
 
-      await ctx.socket.sendMessage(ctx.chatId, {
-        delete: {
-          remoteJid: ctx.chatId,
-          id: stanzaId,
-          participant: quotedParticipant,
-          fromMe,
-        },
-      });
+      markBotInitiatedDelete(ctx.chatId, stanzaId);
+      try {
+        await ctx.socket.sendMessage(ctx.chatId, {
+          delete: {
+            remoteJid: ctx.chatId,
+            id: stanzaId,
+            participant: quotedParticipant,
+            fromMe,
+          },
+        });
+      } catch (error) {
+        clearBotInitiatedDelete(ctx.chatId, stanzaId);
+        throw error;
+      }
       await ctx.react('✅');
     } catch (error) {
       const where = ctx.isChannel ? 'channel' : ctx.isGroup ? 'grup' : 'chat';

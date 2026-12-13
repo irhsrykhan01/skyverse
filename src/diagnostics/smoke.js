@@ -52,6 +52,8 @@ import { validatePublicUrl } from '../commands/tools/shortlink.js';
 import { validateTranslationText } from '../commands/tools/translate.js';
 import { formatWeatherNumber } from '../commands/tools/weather.js';
 import { migrateReminderSchema, createReminderService, getReminderDeliveryTarget } from '../services/reminders.js';
+import { createGroupModerationService } from '../services/group-moderation.js';
+import { markBotInitiatedDelete, clearBotInitiatedDelete, isBotInitiatedDelete } from '../utils/bot-delete-tracker.js';
 
 const typoSuggestions = suggestNameMatches('calculatr', ['calculator', 'calculation', 'menu', 'ping'], 3);
 assert(typoSuggestions[0]?.name === 'calculator' && typoSuggestions[0]?.score > 80, 'Typo helper must rank the closest command and expose a high similarity percentage.');
@@ -105,6 +107,22 @@ for (const address of [
 ]) assert(isPrivateAddress(address), 'A non-public network address was not blocked: ' + address);
 assert(!isPrivateAddress('8.8.8.8'), 'A public IPv4 resolver was incorrectly blocked.');
 assert(!isPrivateAddress('2001:4860:4860::8888'), 'A public IPv6 resolver was incorrectly blocked.');
+const deleteTrackerChat = '120363000000000000@g.us';
+markBotInitiatedDelete(deleteTrackerChat, 'BOT-DELETE-SMOKE');
+assert(isBotInitiatedDelete(deleteTrackerChat, 'BOT-DELETE-SMOKE'), 'Bot-initiated deletes must be suppressed from Anti-Delete.');
+clearBotInitiatedDelete(deleteTrackerChat, 'BOT-DELETE-SMOKE');
+assert(!isBotInitiatedDelete(deleteTrackerChat, 'BOT-DELETE-SMOKE'), 'Cleared bot-delete suppression must no longer match.');
+const moderationSettings = new Map();
+const moderationRepo = { settings: {
+  get: (_scope, jid, key, fallback) => moderationSettings.get(jid + ':' + key) ?? fallback,
+  set: (_scope, jid, key, value) => moderationSettings.set(jid + ':' + key, value),
+} };
+const moderation = createGroupModerationService(moderationRepo);
+const moderationGroup = '120363000000000000@g.us';
+moderation.setFeature(moderationGroup, 'antibadword', true);
+assert(moderation.checkMessage(moderationGroup, '628123456789@s.whatsapp.net', 'anjing')?.reason === 'badword', 'Enabled AntiBadword must detect the built-in word anjing.');
+assert(moderation.checkMessage(moderationGroup, '628123456789@s.whatsapp.net', 'ANJING!!!')?.reason === 'badword', 'AntiBadword must detect case and punctuation variations.');
+assert(moderation.checkMessage(moderationGroup, '628123456789@s.whatsapp.net', 'anjingnya') === null, 'AntiBadword must not match a blocked word embedded inside a different word.');
 const pinnedLookup = createPinnedLookup('cdn.example', [{ address: '93.184.216.34', family: 4 }]);
 let pinnedSingle = null;
 pinnedLookup('cdn.example', { family: 4 }, (error, address, family) => {

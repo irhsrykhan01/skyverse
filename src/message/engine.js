@@ -22,6 +22,7 @@ import { createGroupModerationService } from '../services/group-moderation.js';
 import { createGroupWarningService, kickAfterWarningLimit, GROUP_WARNING_LIMIT } from '../services/group-warnings.js';
 import { findGroupParticipant } from '../services/group-target.js';
 import { getReminderDeliveryTarget } from '../services/reminders.js';
+import { markBotInitiatedDelete, clearBotInitiatedDelete, isBotInitiatedDelete } from '../utils/bot-delete-tracker.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -278,8 +279,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     }
 
     const participants = metadata?.participants ?? [];
-    if (identity.isOwner(senderPhoneJid || senderJid)) return false;
-    if (isGroupAdminParticipant(participants, senderJid, senderPhoneJid)) return false;
+    const isPrivilegedSender = identity.isOwner(senderPhoneJid || senderJid)
+      || isGroupAdminParticipant(participants, senderJid, senderPhoneJid);
 
     const botIsAdmin = isGroupAdminParticipant(participants, socket.user?.id, socket.user?.pn);
     if (!botIsAdmin) {
@@ -292,23 +293,26 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     }
 
     const violation = groupModeration.checkMessage(chatId, senderJid, text);
-    if (!violation) return false;
+    if (!violation || (isPrivilegedSender && violation.reason !== 'badword')) return false;
 
     let deleted = true;
+    const offendingMessageId = message.key?.id;
+    markBotInitiatedDelete(chatId, offendingMessageId);
     try {
       await socket.sendMessage(chatId, { delete: message.key });
     } catch (error) {
+      clearBotInitiatedDelete(chatId, offendingMessageId);
       deleted = false;
       logger.warn('Group moderation could not delete a violating message.', {
         chatId, reason: violation.reason, error: error?.message ?? String(error),
       });
     }
 
-    const warningCount = groupWarnings.add(chatId, [senderJid, senderPhoneJid].filter(Boolean));
-    const targetParticipant = findGroupParticipant(participants, senderJid)
-      ?? findGroupParticipant(participants, senderPhoneJid);
+    const warningCount = isPrivilegedSender ? null : groupWarnings.add(chatId, [senderJid, senderPhoneJid].filter(Boolean));
+    const targetParticipant = isPrivilegedSender ? null : (findGroupParticipant(participants, senderJid)
+      ?? findGroupParticipant(participants, senderPhoneJid));
     let escalation = null;
-    if (warningCount > GROUP_WARNING_LIMIT) {
+    if (!isPrivilegedSender && warningCount > GROUP_WARNING_LIMIT) {
       try {
         escalation = await kickAfterWarningLimit({ socket, groupJid: chatId, participant: targetParticipant, warningCount });
       } catch (error) {
@@ -320,9 +324,11 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       : violation.reason === 'badword' ? 'kata terlarang'
         : 'spam pesan beruntun';
     const mention = senderJid ? '@' + String(senderJid).split('@')[0] : 'anggota';
-    const actionText = escalation?.kicked
-      ? '\n🚫 Warning melewati batas 5. Anggota otomatis dikeluarkan dari grup.'
-      : escalation?.reason === 'kick_failed'
+    const actionText = isPrivilegedSender
+      ? '\nℹ️ Filter kata berlaku untuk admin/owner, tetapi warning dan auto-kick tidak diterapkan.'
+      : escalation?.kicked
+        ? '\n🚫 Warning melewati batas 5. Anggota otomatis dikeluarkan dari grup.'
+        : escalation?.reason === 'kick_failed'
         ? '\n⚠️ Batas warning terlampaui, tetapi bot gagal mengeluarkan anggota. Pastikan bot masih admin.'
         : escalation?.reason === 'admin_exempt'
           ? '\nℹ️ Target admin grup tidak dikenai auto-kick.'
@@ -828,6 +834,11 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       if (!jid?.endsWith('@g.us') || !id) continue;
       const dedupKey = `${jid}:${id}`;
       if (handledDeletes.has(dedupKey)) continue;
+      if (isBotInitiatedDelete(jid, id)) {
+        handledDeletes.set(dedupKey, Date.now() + 120_000);
+        groupMessages.get(jid)?.delete(id);
+        continue;
+      }
       const settings = antidelete.get(jid);
       if (!settings.enabled) continue;
       const original = resolveGroupMessage(key);
