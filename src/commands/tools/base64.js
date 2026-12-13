@@ -1,3 +1,5 @@
+import { TextDecoder } from 'node:util';
+
 const MAX_INPUT_LENGTH = 6000;
 
 export function encodeBase64(value) {
@@ -11,9 +13,11 @@ export function decodeBase64(value) {
   }
   const decoded = Buffer.from(input, 'base64');
   if (decoded.toString('base64') !== input) throw new Error('Format Base64 tidak valid.');
-  const text = decoded.toString('utf8');
-  if (text.includes('\uFFFD')) throw new Error('Hasil bukan teks UTF-8 yang valid.');
-  return text;
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(decoded);
+  } catch {
+    throw new Error('Hasil bukan teks UTF-8 yang valid.');
+  }
 }
 
 export const command = {

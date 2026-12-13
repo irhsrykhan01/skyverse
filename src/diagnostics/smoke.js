@@ -466,6 +466,7 @@ let belowAbsoluteZeroRejected = false;
 try { convertUnit(-274, 'C', 'K'); } catch { belowAbsoluteZeroRejected = true; }
 assert(belowAbsoluteZeroRejected, 'Temperature conversion accepted a value below absolute zero.');
 assert(decodeBase64(encodeBase64('SkyVerse ✓')) === 'SkyVerse ✓', 'Base64 UTF-8 roundtrip failed.');
+assert(decodeBase64(encodeBase64('Teks dengan karakter pengganti �')) === 'Teks dengan karakter pengganti �', 'Valid UTF-8 replacement character must be preserved by Base64 decode.');
 const qrJpeg = Buffer.alloc(24); qrJpeg.set([0xff, 0xd8, 0xff]);
 assert(validateQrImage(qrJpeg) === 'image/jpeg', 'QR reader did not recognize JPEG image data.');
 const qrPng = Buffer.alloc(24); qrPng.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
