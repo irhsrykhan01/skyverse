@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { detectAssistantIntent, buildAssistantKnowledge, createSkyVerseAssistant } from '../assistant/index.js';
+import { detectAssistantIntent, buildAssistantKnowledge, createSkyVerseAssistant, formatAssistantAnswer } from '../assistant/index.js';
 
 const commands = [{ name: 'tiktok' }, { name: 'menu' }, { name: 'sticker' }];
 assert.equal(detectAssistantIntent({ text: 'Besok sekolah libur nggak?', commands }), false);
@@ -19,6 +19,11 @@ const registry = {
   }],
 };
 assert.match(buildAssistantKnowledge(registry, '.'), /"name":"menu"/);
+const formatted = formatAssistantAnswer('*Cara pakai*\n1. Reply gambar\n2. Ketik *.smeme teks atas | teks bawah*\n\nContoh: *.smeme halo | dunia*');
+assert.match(formatted, /\n1\. Reply gambar/);
+assert.match(formatted, /\n\nContoh:/);
+assert.match(formatted, /\*Cara pakai\*/);
+assert.equal(formatAssistantAnswer('Baris satu\nBaris dua'), 'Baris satu\nBaris dua');
 
 const baseConfig = {
   assistantEnabled: true, geminiApiKey: 'test-key', geminiModel: 'test-model',
