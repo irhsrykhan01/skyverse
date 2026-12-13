@@ -9,6 +9,8 @@ const GAME_REWARDS = Object.freeze([{ value: 5, weight: 40 }, { value: 8, weight
 const todayWIB = (timestamp = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(timestamp);
 const validInt = (value) => Number.isSafeInteger(Number(value)) ? Math.floor(Number(value)) : 0;
 const MAX_COIN_BALANCE = Number.MAX_SAFE_INTEGER;
+const GROUP_MEMBER_TOUCH_INTERVAL_MS = 60_000;
+const MAX_GROUP_MEMBER_TOUCH_CACHE = 20_000;
 
 export class EconomyManager {
   constructor({ repositories, database, config = {} }) {
@@ -17,6 +19,7 @@ export class EconomyManager {
     this.database = database;
     this.dailyLimit = Math.max(1, validInt(config.economyDailyLimit ?? DAILY_LIMIT));
     this.limitReceipts = new WeakSet();
+    this.groupMemberTouches = new Map();
   }
   ensureUser(id, options = {}) {
     if (!id) throw new Error('Economy user ID wajib diisi.');
@@ -229,8 +232,19 @@ export class EconomyManager {
     return this.database.all('SELECT u.jid,u.push_name,u.coins FROM economy_group_members gm JOIN users u ON u.jid=gm.user_jid WHERE gm.group_jid=? ORDER BY u.coins DESC LIMIT ?', [groupId, Math.max(1, Math.min(10, validInt(limit) || 10))]);
   }
   touchGroupMember(groupId, userId) {
-    if (!groupId?.endsWith('@g.us') || !userId) return;
-    this.database.exec('INSERT INTO economy_group_members(group_jid,user_jid,last_seen_at) VALUES(?,?,?) ON CONFLICT(group_jid,user_jid) DO UPDATE SET last_seen_at=excluded.last_seen_at', [groupId,userId,Date.now()]);
+    if (!groupId?.endsWith('@g.us') || !userId) return false;
+    const key = `${groupId}:${userId}`;
+    const now = Date.now();
+    const previous = this.groupMemberTouches.get(key);
+    if (previous !== undefined && now - previous < GROUP_MEMBER_TOUCH_INTERVAL_MS) return false;
+
+    this.database.exec('INSERT INTO economy_group_members(group_jid,user_jid,last_seen_at) VALUES(?,?,?) ON CONFLICT(group_jid,user_jid) DO UPDATE SET last_seen_at=excluded.last_seen_at', [groupId,userId,now]);
+    this.groupMemberTouches.delete(key);
+    this.groupMemberTouches.set(key, now);
+    while (this.groupMemberTouches.size > MAX_GROUP_MEMBER_TOUCH_CACHE) {
+      this.groupMemberTouches.delete(this.groupMemberTouches.keys().next().value);
+    }
+    return true;
   }
   addLimit(id, amount) {
     this.ensureUser(id);

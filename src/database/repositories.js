@@ -16,30 +16,45 @@ export function createRepositories(database) {
     const now = Date.now();
     const incomingNumber = phoneFromJid(phoneJid);
     const number = incomingNumber ?? existing?.number ?? null;
+    const nextPushName = pushName ?? existing?.push_name ?? null;
+    const nextIsBot = isBot ? 1 : 0;
 
     if (existing) {
+      const unchanged = (existing.number ?? null) === number
+        && (existing.push_name ?? null) === nextPushName
+        && Number(existing.is_bot) === nextIsBot;
+      if (unchanged) return { created: false, user: existing };
+
       database.exec(
         `UPDATE users SET number = ?, push_name = ?, is_bot = ?, updated_at = ? WHERE jid = ?`,
-        [number, pushName ?? existing.push_name ?? null, isBot ? 1 : 0, now, jid],
+        [number, nextPushName, nextIsBot, now, jid],
       );
-      return { created: false, user: getUser(jid) };
+      return {
+        created: false,
+        user: { ...existing, number, push_name: nextPushName, is_bot: nextIsBot, updated_at: now },
+      };
     }
 
     database.exec(
       `INSERT INTO users (jid, number, push_name, is_bot, created_at, updated_at, coins)
        VALUES (?, ?, ?, ?, ?, ?, 100)`,
-      [jid, number, pushName, isBot ? 1 : 0, now, now],
+      [jid, number, nextPushName, nextIsBot, now, now],
     );
     return { created: true, user: getUser(jid) };
   }
 
   function upsertGroup({ jid, subject = null }) {
     if (!jid) return;
+    const existing = database.get('SELECT subject FROM groups WHERE jid = ?', [jid]);
     const now = Date.now();
+    if (existing) {
+      const nextSubject = subject ?? existing.subject ?? null;
+      if ((existing.subject ?? null) === nextSubject) return;
+      database.exec('UPDATE groups SET subject = ?, updated_at = ? WHERE jid = ?', [nextSubject, now, jid]);
+      return;
+    }
     database.exec(
-      `INSERT INTO groups (jid, subject, created_at, updated_at)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(jid) DO UPDATE SET subject = excluded.subject, updated_at = excluded.updated_at`,
+      `INSERT INTO groups (jid, subject, created_at, updated_at) VALUES (?, ?, ?, ?)`,
       [jid, subject, now, now],
     );
   }

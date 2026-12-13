@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { redactErrorText, reportError } from '../utils/error-handler.js';
 import { createMessageDeduplicator } from '../utils/idempotency.js';
 import { createProviderHttpClient } from '../services/providers/http.js';
+import { EconomyManager } from '../economy/manager.js';
 
 const redacted = redactErrorText('Request https://api.example.test/path?token=abc123 failed Authorization: Bearer supersecret');
 assert(!redacted.includes('abc123') && !redacted.includes('supersecret'), 'Error redaction leaked URL query or bearer credentials.');
@@ -49,4 +50,17 @@ const getClient = createProviderHttpClient({
 });
 assert.deepEqual(await getClient.requestJson('get-retry', 'https://example.invalid/read'), { ok: true });
 assert.equal(getCalls, 2, 'Idempotent GET did not retry a transient failure.');
+const touchWrites = [];
+const touchEconomy = new EconomyManager({
+  repositories: { users: {}, economy: {} },
+  database: { exec: (...args) => touchWrites.push(args) },
+});
+const touchGroup = '120363000000000000@g.us';
+const touchUser = '628123456789@s.whatsapp.net';
+assert.equal(touchEconomy.touchGroupMember(touchGroup, touchUser), true, 'First group activity must be persisted.');
+assert.equal(touchEconomy.touchGroupMember(touchGroup, touchUser), false, 'Repeated activity inside the throttle window must be skipped.');
+assert.equal(touchWrites.length, 1, 'Group activity throttle must eliminate repeated writes.');
+assert.equal(touchEconomy.touchGroupMember('120363000000000001@g.us', touchUser), true, 'The same member must be tracked independently in another group.');
+assert.equal(touchWrites.length, 2, 'Different group memberships must each be persisted.');
+
 console.log('Reliability hardening tests passed: redaction, central error reporting, deduplication, and safe retry policy.');
