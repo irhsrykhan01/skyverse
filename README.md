@@ -49,6 +49,38 @@ The phone number is normalized to digits by SkyVerse. Keep the country code and 
 
 If the pairing-code request cannot be generated or the number is invalid, SkyVerse falls back to printing the QR code instead of stopping startup.
 
+### Optional AI support assistant
+
+SkyVerse can use the Gemini API to answer detected questions about bot commands and features, in private chats and groups. It is opt-in and remains disabled by default.
+
+Configure these variables in your hosting panel (for example, Pterodactyl) or local environment:
+
+```env
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_MODEL=gemini-3.5-flash-lite
+ASSISTANT_ENABLED=true
+ASSISTANT_GROUP_ENABLED=true
+ASSISTANT_PRIVATE_ENABLED=true
+ASSISTANT_EXPLAIN_ERRORS=true
+```
+
+- `GEMINI_API_KEY`: required. Keep it private; never commit it or send it in chat.
+- `GEMINI_MODEL`: optional model override.
+- `ASSISTANT_ENABLED`: master switch. Must be `true` and a valid API key must be configured.
+- `ASSISTANT_GROUP_ENABLED` / `ASSISTANT_PRIVATE_ENABLED`: independently enable responses in groups and private chats.
+- `ASSISTANT_EXPLAIN_ERRORS`: allow the assistant to explain command failures. If the AI service is unavailable or rate-limited locally, SkyVerse falls back to the normal command error message.
+
+The assistant uses local intent detection; ordinary conversation is not sent to Gemini. It builds its command reference from the visible command registry. It does not execute commands on a user's behalf.
+
+### Assistant behavior and limits
+
+- Replies are generated only when a help-related message is detected, or when a user mentions/replies to the bot with a help request.
+- Command messages beginning with the configured prefix are left to the normal command handler.
+- Group moderation runs before assistant handling.
+- Responses may be cached briefly and per-user cooldowns limit repeated API calls.
+- AI explanations are informational; they do not diagnose or repair runtime problems automatically.
+- Do not share passwords, OTPs, private account data, or API keys with the assistant.
+
 ## Verification
 
 Run the syntax check and smoke test before deploying:
