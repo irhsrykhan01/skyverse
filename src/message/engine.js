@@ -86,6 +86,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const cooldowns = new Map();
   const newsletterMessages = new Map();
   const groupMessages = new Map();
+  const rememberedGroupMessages = new WeakSet();
   const handledDeletes = new Map();
   const lidToPn = new Map();
   const seenTtl = 60_000;
@@ -235,9 +236,11 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     return value;
   }
   function rememberGroupMessage(message) {
+    if (!message || typeof message !== 'object' || rememberedGroupMessages.has(message)) return;
     const chatId = message.key?.remoteJid;
     const messageId = message.key?.id;
     if (!chatId?.endsWith('@g.us') || !messageId || message.key?.fromMe || !message.message) return;
+    rememberedGroupMessages.add(message);
     const settings = antidelete.get(chatId);
     if (!settings.enabled) return;
     let cache = groupMessages.get(chatId);
@@ -898,6 +901,9 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
   async function handleParticipantsUpdate(socket, event) {
     if (!event?.id?.endsWith('@g.us') || !Array.isArray(event.participants) || !event.participants.length) return;
+    // Invalidate for every participant change, including admin promotion/demotion,
+    // even when welcome/goodbye messages are disabled.
+    invalidateGroupMetadata(event.id);
     const action = event.action;
     if (action !== 'add' && action !== 'remove') return;
     const isWelcome = action === 'add';
@@ -905,7 +911,6 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const raw = repositories.settings.get('group', event.id, settingKey, null);
     let settings = null; try { settings = raw ? JSON.parse(raw) : null; } catch {}
     if (!settings?.enabled) return;
-    invalidateGroupMetadata(event.id);
     const metadata = await getCachedGroupMetadata(socket, event.id).catch(() => null);
     const subject = metadata?.subject ?? 'Group';
     const memberCount = metadata?.participants?.length ?? 0;
