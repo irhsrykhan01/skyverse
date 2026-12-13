@@ -98,6 +98,33 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const groupModeration = createGroupModerationService(repositories);
   const groupWarnings = createGroupWarningService(repositories);
   const moderationNoticeAt = new Map();
+  // Short-lived metadata cache avoids a WhatsApp network lookup on every group message.
+  const GROUP_METADATA_TTL = 15_000;
+  const MAX_GROUP_METADATA_CACHE = 500;
+  const groupMetadataCache = new Map();
+
+  async function getCachedGroupMetadata(socket, groupJid) {
+    const now = Date.now();
+    const cached = groupMetadataCache.get(groupJid);
+    if (cached && cached.expiresAt > now && cached.socket === socket) {
+      groupMetadataCache.delete(groupJid);
+      groupMetadataCache.set(groupJid, cached);
+      return cached.promise;
+    }
+    const entry = { socket, expiresAt: now + GROUP_METADATA_TTL, promise: null };
+    entry.promise = Promise.resolve().then(() => socket.groupMetadata(groupJid)).catch((error) => {
+      if (groupMetadataCache.get(groupJid) === entry) groupMetadataCache.delete(groupJid);
+      throw error;
+    });
+    groupMetadataCache.delete(groupJid);
+    groupMetadataCache.set(groupJid, entry);
+    while (groupMetadataCache.size > MAX_GROUP_METADATA_CACHE) groupMetadataCache.delete(groupMetadataCache.keys().next().value);
+    return entry.promise;
+  }
+
+  function invalidateGroupMetadata(groupJid) {
+    if (groupJid) groupMetadataCache.delete(groupJid);
+  }
   const attendanceTimers = new Map();
   const reminderTimers = new Map();
   const ticTacToeTimers = new Map();
@@ -272,7 +299,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
     let metadata;
     try {
-      metadata = await socket.groupMetadata(chatId);
+      metadata = await getCachedGroupMetadata(socket, chatId);
     } catch (error) {
       logger.warn('Group moderation skipped: metadata unavailable.', { chatId, error: error?.message ?? String(error) });
       return false;
@@ -583,7 +610,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (isGroupChat) {
       try { await handleAfkState(socket, message, chatId, senderJid, senderPhoneJid); } catch (error) { logger.debug('AFK handler failed', { error: error?.message ?? String(error) }); }
     }
-    if (config.autoRead) try { await socket.readMessages([message.key]); } catch (error) { logger.debug('Read receipt failed', { error: error?.message ?? String(error) }); }
+    if (config.autoRead) {\n      // Read receipts are non-critical; don't wait for their network round-trip.\n      void socket.readMessages([message.key]).catch((error) => logger.debug('Read receipt failed', { error: error?.message ?? String(error) }));\n    }
 
     const plainText = getMessageText(message);
     if (isGroupChat && await enforceGroupModeration(socket, message, chatId, senderJid, senderPhoneJid, plainText)) return;
@@ -875,7 +902,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const raw = repositories.settings.get('group', event.id, settingKey, null);
     let settings = null; try { settings = raw ? JSON.parse(raw) : null; } catch {}
     if (!settings?.enabled) return;
-    const metadata = await socket.groupMetadata(event.id).catch(() => null);
+    invalidateGroupMetadata(event.id);\n    const metadata = await getCachedGroupMetadata(socket, event.id).catch(() => null);
     const subject = metadata?.subject ?? 'Group';
     const memberCount = metadata?.participants?.length ?? 0;
     for (const participant of event.participants) {
@@ -1003,7 +1030,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     socket.ev.on('message-receipt.update', () => {});
     socket.ev.on('presence.update', () => {});
     socket.ev.on('groups.upsert', () => {});
-    socket.ev.on('groups.update', () => {});
+    socket.ev.on('groups.update', (updates = []) => {\n      if (socket !== activeSocket) return;\n      for (const update of updates) invalidateGroupMetadata(update?.id);\n    });
 
     socket.ev.on('connection.update', async ({ connection } = {}) => {
       if (socket !== activeSocket) return;

@@ -14,7 +14,7 @@ export const command = {
     const started = Date.now();
     const sent = await ctx.reply('Mengukur latensi...');
     const latency = Date.now() - started;
-    const response = `Kecepatan Latensi Bot: ${latency} ms`;
+    const response = `Pong!\nLatensi respons WhatsApp: ${latency} ms\nStatus: aktif`;
 
     if (sent?.key) {
       try {

@@ -29,17 +29,33 @@ function normalizeSettings(value) {
 
 export function createGroupModerationService(repositories, { now = () => Date.now() } = {}) {
   const spamTrackers = new Map();
+  const settingsCache = new Map();
+  const SETTINGS_CACHE_TTL_MS = 15_000;
+  const MAX_SETTINGS_CACHE = 1_000;
+
   function getStored(groupJid) {
     if (!groupJid?.endsWith('@g.us')) return normalizeSettings(null);
-    return normalizeSettings(repositories.settings.get('group', groupJid, SETTINGS_KEY, null));
+    const timestamp = now();
+    const cached = settingsCache.get(groupJid);
+    if (cached && cached.expiresAt > timestamp) return { ...cached.settings, badwords: [...cached.settings.badwords] };
+    const settings = normalizeSettings(repositories.settings.get('group', groupJid, SETTINGS_KEY, null));
+    settingsCache.delete(groupJid);
+    settingsCache.set(groupJid, { settings, expiresAt: timestamp + SETTINGS_CACHE_TTL_MS });
+    while (settingsCache.size > MAX_SETTINGS_CACHE) settingsCache.delete(settingsCache.keys().next().value);
+    return { ...settings, badwords: [...settings.badwords] };
   }
+
   function get(groupJid) {
     const settings = getStored(groupJid);
     return Object.freeze({ ...settings, badwords: [...DEFAULT_BADWORDS, ...settings.badwords], defaultBadwordCount: DEFAULT_BADWORDS.length });
   }
   function save(groupJid, settings) {
     if (!groupJid?.endsWith('@g.us')) throw new TypeError('Group JID tidak valid.');
-    repositories.settings.set('group', groupJid, SETTINGS_KEY, JSON.stringify(normalizeSettings(JSON.stringify(settings))));
+    const normalized = normalizeSettings(JSON.stringify(settings));
+    repositories.settings.set('group', groupJid, SETTINGS_KEY, JSON.stringify(normalized));
+    settingsCache.delete(groupJid);
+    settingsCache.set(groupJid, { settings: normalized, expiresAt: now() + SETTINGS_CACHE_TTL_MS });
+    while (settingsCache.size > MAX_SETTINGS_CACHE) settingsCache.delete(settingsCache.keys().next().value);
     return get(groupJid);
   }
   function setFeature(groupJid, feature, enabled) {
