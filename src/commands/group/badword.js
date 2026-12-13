@@ -24,12 +24,12 @@ export const command = {
     if (!word) throw new Error('Gunakan .badword add <kata> atau .badword remove <kata>.');
     if (action === 'add') {
       const result = service.addBadword(ctx.chatId, word);
-      await ctx.reply(result.added ? 'Kata berhasil ditambahkan ke filter.' : 'Kata tersebut sudah ada di daftar.');
+      await ctx.reply(result.builtIn ? 'Kata tersebut sudah termasuk daftar bawaan SkyVerse.' : result.added ? 'Kata berhasil ditambahkan ke filter.' : 'Kata tersebut sudah ada di daftar.');
       return;
     }
     if (action === 'remove') {
       const result = service.removeBadword(ctx.chatId, word);
-      await ctx.reply(result.removed ? 'Kata berhasil dihapus dari filter.' : 'Kata tidak ditemukan.');
+      await ctx.reply(result.builtIn ? 'Kata tersebut termasuk daftar bawaan dan tidak bisa dihapus dari konfigurasi grup.' : result.removed ? 'Kata berhasil dihapus dari filter.' : 'Kata tidak ditemukan.');
       return;
     }
     throw new Error('Gunakan .badword add|remove|list <kata>.');

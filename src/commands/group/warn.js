@@ -35,13 +35,13 @@ export const command = {
       }
     }
     const actionText = escalation?.kicked
-      ? '\\n🚫 Batas 5 warning terlampaui. Target otomatis dikeluarkan dari grup.'
+      ? '\n🚫 Batas 5 warning terlampaui. Target otomatis dikeluarkan dari grup.'
       : escalation?.reason === 'kick_failed'
-        ? '\\n⚠️ Auto-kick gagal. Pastikan bot adalah admin grup.'
+        ? '\n⚠️ Auto-kick gagal. Pastikan bot adalah admin grup.'
         : escalation?.reason === 'admin_exempt'
-          ? '\\nℹ️ Target adalah admin grup, sehingga tidak terkena auto-kick.'
+          ? '\nℹ️ Target adalah admin grup, sehingga tidak terkena auto-kick.'
           : '';
-    await ctx.reply(`⚠️ Warning diberikan.\\nTarget: @${mentionTarget.split('@')[0]}\\nJumlah: ${count}/${GROUP_WARNING_LIMIT}${actionText}\\nAlasan: ${reason}`, {
+    await ctx.reply(`⚠️ Warning diberikan.\nTarget: @${mentionTarget.split('@')[0]}\nJumlah: ${count}/${GROUP_WARNING_LIMIT}${actionText}\nAlasan: ${reason}`, {
       sendOptions: { mentions: [mentionTarget] },
     });
   },

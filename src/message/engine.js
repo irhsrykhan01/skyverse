@@ -20,6 +20,7 @@ import { createMessageDeduplicator } from '../utils/idempotency.js';
 import { isGameSessionReply, handleGameSessionReply } from '../games/manager.js';
 import { createGroupModerationService } from '../services/group-moderation.js';
 import { createGroupWarningService, kickAfterWarningLimit, GROUP_WARNING_LIMIT } from '../services/group-warnings.js';
+import { findGroupParticipant } from '../services/group-target.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -300,11 +301,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     }
 
     const warningCount = groupWarnings.add(chatId, [senderJid, senderPhoneJid].filter(Boolean));
-    const targetParticipant = participants.find((item) =>
-      [item?.id, item?.pn, item?.lid].filter(Boolean).some((jid) =>
-        [senderJid, senderPhoneJid].filter(Boolean).includes(jid),
-      ),
-    );
+    const targetParticipant = findGroupParticipant(participants, senderJid)
+      ?? findGroupParticipant(participants, senderPhoneJid);
     let escalation = null;
     if (warningCount > GROUP_WARNING_LIMIT) {
       try {
@@ -319,15 +317,15 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         : 'spam pesan beruntun';
     const mention = senderJid ? '@' + String(senderJid).split('@')[0] : 'anggota';
     const actionText = escalation?.kicked
-      ? '\\n🚫 Warning melewati batas 5. Anggota otomatis dikeluarkan dari grup.'
+      ? '\n🚫 Warning melewati batas 5. Anggota otomatis dikeluarkan dari grup.'
       : escalation?.reason === 'kick_failed'
-        ? '\\n⚠️ Batas warning terlampaui, tetapi bot gagal mengeluarkan anggota. Pastikan bot masih admin.'
+        ? '\n⚠️ Batas warning terlampaui, tetapi bot gagal mengeluarkan anggota. Pastikan bot masih admin.'
         : escalation?.reason === 'admin_exempt'
-          ? '\\nℹ️ Target admin grup tidak dikenai auto-kick.'
+          ? '\nℹ️ Target admin grup tidak dikenai auto-kick.'
           : '';
     try {
       await socket.sendMessage(chatId, {
-        text: '🛡️ *SKYVERSE GROUP SECURITY*\\nPesan ' + reason + (deleted ? ' dihapus.' : ' terdeteksi, tetapi gagal dihapus.') + '\\nAnggota: ' + mention + '\\nWarning: ' + warningCount + '/' + GROUP_WARNING_LIMIT + actionText,
+        text: '🛡️ *SKYVERSE GROUP SECURITY*\nPesan ' + reason + (deleted ? ' dihapus.' : ' terdeteksi, tetapi gagal dihapus.') + '\nAnggota: ' + mention + '\nWarning: ' + warningCount + '/' + GROUP_WARNING_LIMIT + actionText,
         mentions: senderJid ? [senderJid] : [],
       });
     } catch (error) {
