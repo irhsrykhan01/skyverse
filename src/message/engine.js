@@ -275,6 +275,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     }
 
     const participants = metadata?.participants ?? [];
+    if (identity.isOwner(senderPhoneJid || senderJid)) return false;
     if (isGroupAdminParticipant(participants, senderJid, senderPhoneJid)) return false;
 
     const botIsAdmin = isGroupAdminParticipant(participants, socket.user?.id, socket.user?.pn);
