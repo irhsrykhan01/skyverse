@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
+import { createCommandRegistry } from '../commands/registry.js';
+import { renderAttpFrames, ATTP_MAX_TEXT_LENGTH, ATTP_FRAME_COUNT } from '../platform/whatsapp/attp-canvas.js';
 import {
   animatedStickerProfiles,
   bratVidFrameRate,
   staticStickerQualityProfiles,
   gifSettings,
   compressionSettings,
+  toGif,
+  toCompress,
 } from '../services/media/ffmpeg.js';
 
 assert.deepEqual(staticStickerQualityProfiles(), [90, 85, 80, 75, 70, 65, 60, 55]);
@@ -23,5 +27,17 @@ assert.deepEqual(gifSettings({ fps: 99, width: 9999, maxDuration: 60 }), { fps: 
 assert.deepEqual(compressionSettings(), { maxDuration: 90, maxWidth: 1280, crf: 30 });
 assert.deepEqual(compressionSettings({ maxWidth: 100, crf: 50 }), { maxDuration: 90, maxWidth: 320, crf: 36 });
 
+
+
+assert.equal(typeof toGif, 'function');
+assert.equal(typeof toCompress, 'function');
+const registry = await createCommandRegistry();
+for (const name of ['attp', 'togif', 'compress']) {
+  assert.ok(registry.resolve(name), `New media command .${name} must be registered.`);
+}
+assert.equal(ATTP_FRAME_COUNT, 12);
+assert.equal(renderAttpFrames('SkyVerse').length, ATTP_FRAME_COUNT);
+assert.throws(() => renderAttpFrames(' '), /teks/i);
+assert.throws(() => renderAttpFrames('x'.repeat(ATTP_MAX_TEXT_LENGTH + 1)), /maksimal/i);
 
 console.log('Media quality smoke tests passed: 512px-first encoding, quality-first fallback, and WhatsApp animation duration.');
