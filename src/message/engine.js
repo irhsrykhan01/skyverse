@@ -282,7 +282,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const isPrivilegedSender = identity.isOwner(senderPhoneJid || senderJid)
       || isGroupAdminParticipant(participants, senderJid, senderPhoneJid);
 
-    const botIsAdmin = isGroupAdminParticipant(participants, socket.user?.id, socket.user?.pn);
+    const botIsAdmin = isGroupAdminParticipant(participants, socket.user?.id, socket.user?.pn, socket.user?.lid);
     if (!botIsAdmin) {
       const now = Date.now();
       if ((moderationNoticeAt.get(chatId) ?? 0) <= now) {

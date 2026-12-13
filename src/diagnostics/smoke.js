@@ -198,6 +198,7 @@ const collisionGroup = [{ id: '628123456789@lid', pn: '628987654321@s.whatsapp.n
 assert(resolveGroupTargetJids(collisionGroup, ['628123456789'])[0] === '628123456789@s.whatsapp.net', 'A numeric collision incorrectly resolved to a different LID participant.');
 assert(resolveGroupTargetJids(collisionGroup, ['628123456789@lid'])[0] === '628123456789@lid', 'An exact LID target did not resolve to the intended participant.');
 assert(!participantMatchesAny(lidParticipant, ['628987654321@s.whatsapp.net']), 'Unrelated group participant identity matched.');
+assert(isGroupAdminParticipant([{ id: '100000@lid', pn: '628123456789@s.whatsapp.net', admin: 'admin' }], '999999@lid', null, '100000@lid'), 'Bot admin detection must match the socket LID alias.');
 assert(getIncomingChatKind('120363000000000000@g.us') === 'group', 'Group chat classification failed.');
 assert(getIncomingChatKind('628123456789@s.whatsapp.net') === 'private', 'Private chat classification failed.');
 assert(getIncomingChatKind('628123456789@lid') === 'private', 'LID chat classification failed.');
