@@ -43,6 +43,7 @@ import { join, resolve } from 'node:path';
 import { getReconnectDelay } from '../platform/whatsapp/retry.js';
 import { createProviderHttpClient } from '../services/providers/http.js';
 import { isPairingCodeEnabled, isPairingModeRequested, normalizePairingNumber } from '../platform/whatsapp/connection.js';
+import { resolveTimeZone, formatZonedTime } from '../commands/tools/time.js';
 
 const typoSuggestions = suggestNameMatches('calculatr', ['calculator', 'calculation', 'menu', 'ping'], 3);
 assert(typoSuggestions[0]?.name === 'calculator' && typoSuggestions[0]?.score > 80, 'Typo helper must rank the closest command and expose a high similarity percentage.');
@@ -448,6 +449,17 @@ assert(registry.resolve('kick')?.permission === 'admin', 'Kick command must requ
 assert(registry.resolve('reseteco')?.permission === 'owner', 'Economy reset command must require owner permission.');
 assert(registry.resolve('createcode')?.permission === 'owner', 'Redeem code creation must require owner permission.');
 const visibleNames = new Set(visibleCommands.map((command) => command.name));
+assert(registry.resolve('cuaca')?.name === 'weather', 'Weather command alias must resolve.');
+assert(registry.resolve('waktu')?.name === 'time', 'Time command alias must resolve.');
+assert(registry.resolve('tr')?.name === 'translate', 'Translate command alias must resolve.');
+assert(['weather', 'time', 'translate'].every((name) => visibleNames.has(name)), 'Daily tools must be visible in the command registry.');
+assert(resolveTimeZone('WIB') === 'Asia/Jakarta', 'WIB timezone alias resolution failed.');
+assert(resolveTimeZone('WITA') === 'Asia/Makassar', 'WITA timezone alias resolution failed.');
+assert(resolveTimeZone('Asia/Tokyo') === 'Asia/Tokyo', 'IANA timezone validation failed.');
+assert(formatZonedTime(new Date('2026-01-01T00:00:00.000Z'), 'Asia/Jakarta').includes('2026'), 'Timezone formatter did not include the expected year.');
+let invalidTimeZoneRejected = false;
+try { resolveTimeZone('Not/A_Real_Zone'); } catch { invalidTimeZoneRejected = true; }
+assert(invalidTimeZoneRejected, 'Invalid timezone must be rejected.');
 const privateCommands = registry.availableForChat('private');
 const groupCommands = registry.availableForChat('group', 'admin');
 const channelCommands = registry.availableForChat('channel', 'admin');
