@@ -288,15 +288,21 @@ function isSupportedImageBuffer(buffer) {
     || ['GIF87a', 'GIF89a'].includes(buffer.subarray(0, 6).toString('ascii'));
 }
 
+export function bratVidFrameRate(frameCount) {
+  const count = Number(frameCount);
+  if (!Number.isInteger(count) || count < 2 || count > MAX_ANIMATED_FRAMES) {
+    throw new Error(`Jumlah frame BratVid harus antara 2 dan ${MAX_ANIMATED_FRAMES}.`);
+  }
+  // Keep the full progressive sequence while ensuring the animation stays within WhatsApp's 10-second limit.
+  return Math.max(12, Math.min(30, Math.ceil(count / 10)));
+}
+
 async function framesToAnimatedWebp(frames) {
   if (!Array.isArray(frames) || frames.length < 2) throw new Error('Minimal 2 frame diperlukan untuk BratVid.');
   if (frames.length > MAX_ANIMATED_FRAMES) throw new Error(`Frame animasi terlalu banyak (maksimal ${MAX_ANIMATED_FRAMES}).`);
 
   const dir = await mkdtemp(join(tmpdir(), 'skyverse-bratvid-'));
   try {
-    // Brat APIs may return PNG/JPEG/WebP depending on the provider response.
-    // Normalize every frame to PNG before feeding the image sequence to FFmpeg;
-    // never label arbitrary provider bytes as .webp.
     for (let index = 0; index < frames.length; index += 1) {
       const frame = frames[index];
       if (!isSupportedImageBuffer(frame)) {
@@ -319,21 +325,38 @@ async function framesToAnimatedWebp(frames) {
     }
 
     const outputPath = join(dir, 'bratvid.webp');
-    const args = [
-      '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
-      '-framerate', '3',
-      '-i', join(dir, 'frame-%04d.png'),
-      '-vf', 'format=rgba',
-      '-c:v', 'libwebp', '-lossless', '0', '-q:v', '55',
-      '-compression_level', '6', '-loop', '0', '-an', '-f', 'webp', outputPath,
-    ];
-    addOutputFileLimit(args, outputPath, MAX_ANIMATED_STICKER_BYTES);
-    await runProcess('ffmpeg', args);
+    const fps = bratVidFrameRate(frames.length);
+    const qualities = [85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35];
+    let lastOversizeBytes = 0;
 
-    const output = await readFileBounded(outputPath, MAX_ANIMATED_STICKER_BYTES, 'BratVid');
-    if (output.length < 16 || !isAnimatedWebp(output)) throw new Error('FFmpeg tidak menghasilkan WebP animasi yang valid.');
-    await validateMediaOutput(outputPath, 'Sticker animasi');
-    return throwOversize(output, MAX_ANIMATED_STICKER_BYTES, 'Sticker animasi');
+    for (const quality of qualities) {
+      await rm(outputPath, { force: true }).catch(() => {});
+      const args = [
+        '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+        '-framerate', String(fps),
+        '-i', join(dir, 'frame-%04d.png'),
+        '-t', '10',
+        '-frames:v', String(frames.length),
+        '-vf', 'format=rgba',
+        '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(quality),
+        '-compression_level', '6', '-loop', '0', '-an', '-f', 'webp',
+        outputPath,
+      ];
+      addOutputFileLimit(args, outputPath, MAX_ANIMATED_STICKER_BYTES);
+      await runProcess('ffmpeg', args);
+      const size = await stat(outputPath).then((item) => item.size).catch(() => 0);
+      if (!size) throw new Error('FFmpeg tidak menghasilkan file BratVid.');
+      if (size > MAX_ANIMATED_STICKER_BYTES) {
+        lastOversizeBytes = size;
+        continue;
+      }
+      const output = await readFileBounded(outputPath, MAX_ANIMATED_STICKER_BYTES, 'BratVid');
+      if (output.length < 16 || !isAnimatedWebp(output)) throw new Error('FFmpeg tidak menghasilkan WebP animasi yang valid.');
+      await validateMediaOutput(outputPath, 'Sticker animasi');
+      return output;
+    }
+
+    throw new Error(`BratVid tidak muat dalam batas 500 KB pada resolusi 512x512 dan ${fps} FPS (hasil terakhir ${Math.ceil(lastOversizeBytes / 1024)} KB). Coba teks lebih singkat.`);
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
@@ -396,8 +419,54 @@ function wrapMemeText(value, maxChars = 20) { const words = String(value).trim()
 function memeTextFilter(text, position) { const wrapped = escapeDrawtext(wrapMemeText(text)); const y = position === 'top' ? '24' : 'h-text_h-24'; return `drawtext=font='DejaVu Sans\\:style=Bold':text='${wrapped}':fontcolor=white:fontsize=56:borderw=7:bordercolor=black:x=(w-text_w)/2:y=${y}:line_spacing=4`; }
 export function toSmeme(buffer, { top = '', bottom = '' } = {}) { const filters = []; if (top) filters.push(memeTextFilter(top, 'top')); if (bottom) filters.push(memeTextFilter(bottom, 'bottom')); if (!filters.length) throw new Error('Teks meme tidak boleh kosong.'); return withTempMedia(buffer, '.webp', (input, output) => ['-i', input, '-vf', `${stickerSquareFilter()},${filters.join(',')}`, '-frames:v', '1', '-map_metadata', '-1', '-c:v', 'libwebp', '-lossless', '0', '-q:v', '70', '-compression_level', '4', '-preset', 'picture', '-an', '-f', 'webp', output], MAX_STATIC_STICKER_BYTES).then((output) => throwOversize(output, MAX_STATIC_STICKER_BYTES, 'Smeme sticker')); }
 export async function toStickerWatermark(buffer, { pack = 'SkyVerse', author = 'SkyVerse Bot' } = {}) { return withTempMedia(buffer, '.webp', (input, output) => ['-i', input, '-vf', `${scaleFilter()},format=rgba`, '-frames:v', '1', '-c:v', 'libwebp', '-lossless', '0', '-q:v', '75', '-preset', 'picture', '-metadata', `comment=${pack} | ${author}`, '-f', 'webp', output]); }
-export function toSticker(buffer) { return withTempMedia(buffer, '.webp', (input, output) => ['-i', input, '-frames:v', '1', '-vf', stickerSquareFilter(), '-c:v', 'libwebp', '-lossless', '0', '-q:v', '55', '-compression_level', '3', '-preset', 'picture', '-an', '-f', 'webp', output], MAX_STATIC_STICKER_BYTES).then((output) => throwOversize(output, MAX_STATIC_STICKER_BYTES, 'Sticker')); }
-export function toAnimatedSticker(buffer) { return withTempMedia(buffer, '.webp', (input, output) => ['-t', '6', '-i', input, '-vf', `fps=8,${stickerSquareFilter()}`, '-c:v', 'libwebp', '-lossless', '0', '-q:v', '55', '-compression_level', '6', '-loop', '0', '-an', '-f', 'webp', output], MAX_ANIMATED_STICKER_BYTES).then((output) => throwOversize(output, MAX_ANIMATED_STICKER_BYTES, 'Sticker animasi')); }
+export function staticStickerQualityProfiles() { return [90, 85, 80, 75, 70, 65, 60, 55]; }
+
+export async function toSticker(buffer) {
+  let lastOversizeError = null;
+  for (const quality of staticStickerQualityProfiles()) {
+    try {
+      const output = await withTempMedia(buffer, '.webp', (input, path) => [
+        '-i', input, '-frames:v', '1', '-vf', stickerSquareFilter(),
+        '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(quality),
+        '-compression_level', '6', '-preset', 'picture', '-an', '-f', 'webp', path,
+      ], MAX_STATIC_STICKER_BYTES);
+      return throwOversize(output, MAX_STATIC_STICKER_BYTES, 'Sticker');
+    } catch (error) {
+      if (!/melewati batas ukuran 100 KB/i.test(error.message)) throw error;
+      lastOversizeError = error;
+    }
+  }
+  throw new Error(`Sticker tidak dapat memenuhi batas 100 KB pada resolusi 512x512 setelah kompresi adaptif. ${lastOversizeError?.message ?? ''}`.trim());
+}
+export function animatedStickerProfiles() {
+  const profiles = [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35]
+    .map((quality) => ({ fps: 15, quality }));
+  profiles.push(
+    { fps: 12, quality: 35 },
+    { fps: 10, quality: 35 },
+    { fps: 8, quality: 35 },
+  );
+  return profiles;
+}
+
+export async function toAnimatedSticker(buffer) {
+  let lastOversizeError = null;
+  for (const profile of animatedStickerProfiles()) {
+    try {
+      const output = await withTempMedia(buffer, '.webp', (input, path) => [
+        '-i', input, '-t', '6',
+        '-vf', `fps=${profile.fps},${stickerSquareFilter()}`,
+        '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(profile.quality),
+        '-compression_level', '6', '-loop', '0', '-an', '-f', 'webp', path,
+      ], MAX_ANIMATED_STICKER_BYTES);
+      return throwOversize(output, MAX_ANIMATED_STICKER_BYTES, 'Sticker animasi');
+    } catch (error) {
+      if (!/melewati batas ukuran 500 KB/i.test(error.message)) throw error;
+      lastOversizeError = error;
+    }
+  }
+  throw new Error(`Sticker animasi tidak dapat memenuhi batas 500 KB pada resolusi 512x512 setelah kompresi adaptif. ${lastOversizeError?.message ?? ''}`.trim());
+}
 const SOUND_STICKER_MAX_FRAMES = 450;
 const SOUND_STICKER_MAX_BYTES = 500 * 1024;
 
