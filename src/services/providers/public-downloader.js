@@ -168,7 +168,7 @@ function collectDouyinImageUrls(value, output = [], seen = new Set(), inImageCol
 
 export function normalizeDouyinResponse(response, sourceUrl) {
   const data = response?.data ?? response?.result ?? response;
-  const isPhotoPost = /\\/note\\//i.test(new URL(sourceUrl).pathname);
+  const isPhotoPost = new URL(sourceUrl).pathname.split('/').includes('note');
   const title = data?.title ?? response?.title ?? 'Douyin';
   const author = data?.author?.nickname ?? data?.author?.name ?? data?.author ?? null;
   const imageUrls = [...new Set(collectDouyinImageUrls(data))];
