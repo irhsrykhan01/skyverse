@@ -23,6 +23,7 @@ import { createGroupWarningService, kickAfterWarningLimit, GROUP_WARNING_LIMIT }
 import { findGroupParticipant } from '../services/group-target.js';
 import { getReminderDeliveryTarget } from '../services/reminders.js';
 import { markBotInitiatedDelete, clearBotInitiatedDelete, isBotInitiatedDelete } from '../utils/bot-delete-tracker.js';
+import { createSkyVerseAssistant } from '../assistant/index.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -82,6 +83,7 @@ function userInputMessage(error) {
 }
 
 export function createMessageEngine({ config, logger, identity, registry, repositories, economy, providers, attendance, reminders }) {
+  const assistant = createSkyVerseAssistant({ config, logger, registry });
   const seen = createMessageDeduplicator({ ttlMs: 60_000, maxEntries: MAX_SEEN_MESSAGES });
   const cooldowns = new Map();
   const newsletterMessages = new Map();
@@ -621,6 +623,17 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const plainText = getMessageText(message);
     if (isGroupChat && await enforceGroupModeration(socket, message, chatId, senderJid, senderPhoneJid, plainText)) return;
     const quotedContext = getContextInfo(message);
+    const botIds = [socket.user?.id, socket.user?.lid, socket.user?.pn].filter(Boolean).map((jid) => String(jid).split(':')[0]);
+    const quotedParticipant = String(quotedContext?.participant ?? '').split(':')[0];
+    const mentionedBot = getMentionedJids(message).some((jid) => botIds.includes(String(jid).split(':')[0]));
+    const replyToBot = Boolean(quotedContext?.stanzaId && botIds.includes(quotedParticipant));
+    if (plainText && !plainText.startsWith(config.prefix)) {
+      const handled = await assistant.handleIncoming({
+        text: plainText, chatId, senderJid, mentionedBot, replyToBot,
+        send: (text) => socket.sendMessage(chatId, { text }, { quoted: message }),
+      }).catch((error) => { logger.warn('SkyVerse Assistant handler failed.', { error: error?.message ?? String(error) }); return false; });
+      if (handled) return;
+    }
     const quotedStanzaId = quotedContext?.stanzaId ?? null;
     const inviteReply = quotedStanzaId && isGroupChat
       && isTicTacToeInviteReply(chatId, senderJid, quotedStanzaId);
@@ -858,7 +871,12 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       if (cooldownKey) cooldowns.delete(cooldownKey);
       reportError(logger, error, { context: 'command-execution', details: { command: command.name, code } });
       if (slowReactionShown) await safeReact(context, '❌');
-      try { await context.reply(friendly || formatCommandError(error)); } catch {}
+      const safeError = friendly || formatCommandError(error);
+      const explained = await assistant.explainCommandError({
+        commandName: command.name, safeMessage: safeError, chatId, senderJid,
+        send: (text) => context.reply(text),
+      }).catch((assistantError) => { logger.warn('Assistant error explanation failed.', { error: assistantError?.message ?? String(assistantError) }); return false; });
+      if (!explained) { try { await context.reply(safeError); } catch {} }
     } finally { if (slowReactionTimer) clearTimeout(slowReactionTimer); }
   }
 

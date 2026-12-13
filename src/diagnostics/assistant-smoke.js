@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { detectAssistantIntent, buildAssistantKnowledge, createSkyVerseAssistant } from '../assistant/index.js';
+const commands = [{ name: 'tiktok' }, { name: 'menu' }, { name: 'sticker' }];
+assert.equal(detectAssistantIntent({ text: 'Besok sekolah libur nggak?', commands }), false);
+assert.equal(detectAssistantIntent({ text: 'Cara pakai .tiktok gimana?', commands }), true);
+assert.equal(detectAssistantIntent({ text: 'Aku bingung cara menggunakan fitur downloader', commands }), true);
+assert.equal(detectAssistantIntent({ text: 'Halo semua, gimana kabar?', commands }), false);
+assert.equal(detectAssistantIntent({ text: 'Tolong bantu aku dong', commands, mentionedBot: true }), true);
+assert.equal(detectAssistantIntent({ text: '.menu', commands }), false);
+const registry = { all: () => [{ name: 'menu', aliases: [], description: 'Menu', usage: 'menu', examples: [], category: 'general', permission: 'user' }] };
+assert.match(buildAssistantKnowledge(registry, '.'), /"name":"menu"/);
+const assistant = createSkyVerseAssistant({ config: { assistantEnabled: true, geminiApiKey: '', prefix: '.' }, logger: { warn() {} }, registry });
+assert.equal(assistant.enabled, false);
+console.log('SkyVerse Assistant smoke tests passed.');

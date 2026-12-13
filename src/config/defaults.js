@@ -14,4 +14,8 @@ export const defaults = Object.freeze({
   autoOnline: true,
   usePairingCode: false,
   pairingNumber: null,
+  assistantEnabled: false,
+  assistantGroupEnabled: true,
+  assistantPrivateEnabled: true,
+  assistantExplainErrors: true,
 });

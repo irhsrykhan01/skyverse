@@ -31,5 +31,11 @@ export function loadConfig(env = process.env) {
     autoOnline: toBoolean(env.AUTO_ONLINE, defaults.autoOnline),
     usePairingCode: toBoolean(env.USE_PAIRING_CODE, defaults.usePairingCode),
     pairingNumber: clean(env.PAIRING_NUMBER) ?? defaults.pairingNumber,
+    geminiApiKey: clean(env.GEMINI_API_KEY) ?? null,
+    geminiModel: clean(env.GEMINI_MODEL) ?? 'gemini-3.5-flash-lite',
+    assistantEnabled: toBoolean(env.ASSISTANT_ENABLED, false),
+    assistantGroupEnabled: toBoolean(env.ASSISTANT_GROUP_ENABLED, true),
+    assistantPrivateEnabled: toBoolean(env.ASSISTANT_PRIVATE_ENABLED, true),
+    assistantExplainErrors: toBoolean(env.ASSISTANT_EXPLAIN_ERRORS, true),
   });
 }
