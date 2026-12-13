@@ -89,6 +89,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const seenTtl = 60_000;
   let lastCachePruneAt = 0;
   let activeSocket = null;
+  const attachedSockets = new WeakSet();
   const slowCommandDelay = 900;
   const afk = createAfkService(repositories);
   const antidelete = createAntideleteService(repositories);
@@ -850,6 +851,11 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   }
 
   function attach(socket) {
+    if (!socket || attachedSockets.has(socket)) {
+      if (socket) logger.warn('WhatsApp socket listener attachment skipped: socket already attached.');
+      return;
+    }
+    attachedSockets.add(socket);
     activeSocket = socket;
     for (const pending of attendance.getPendingSessions()) {
       void closeAttendance(pending.id, true).catch((error) => reportError(logger, error, { context: 'attendance-recovery', details: { sessionId: pending.id } }));
