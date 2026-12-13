@@ -5,26 +5,32 @@ export const ATTENDANCE_STATUSES = Object.freeze(Object.keys(ATTENDANCE_REWARDS)
 export const ATTENDANCE_DURATION_MS = 15 * 60 * 1000;
 
 export function migrateAttendanceSchema(database) {
+  // The database adapter's exec() prepares one SQL statement at a time.
+  // Keep each DDL statement separate so every table and index is actually created.
   database.exec(`
     CREATE TABLE IF NOT EXISTS attendance_sessions (
       id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, subject TEXT, started_by TEXT NOT NULL,
       poll_message_id TEXT, report_message_id TEXT, started_at INTEGER NOT NULL,
       ends_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'active',
       closed_at INTEGER, close_reason TEXT
-    );
-    CREATE INDEX IF NOT EXISTS idx_attendance_chat_status ON attendance_sessions(chat_id, status);
+    )
+  `);
+  database.exec('CREATE INDEX IF NOT EXISTS idx_attendance_chat_status ON attendance_sessions(chat_id, status)');
+  database.exec(`
     CREATE TABLE IF NOT EXISTS attendance_members (
       session_id TEXT NOT NULL, user_jid TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Alpha',
       updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, user_jid),
       FOREIGN KEY (session_id) REFERENCES attendance_sessions(id) ON DELETE CASCADE
-    );
+    )
+  `);
+  database.exec(`
     CREATE TABLE IF NOT EXISTS attendance_member_aliases (
       session_id TEXT NOT NULL, alias_jid TEXT NOT NULL, user_jid TEXT NOT NULL,
       PRIMARY KEY (session_id, alias_jid),
       FOREIGN KEY (session_id, user_jid) REFERENCES attendance_members(session_id, user_jid) ON DELETE CASCADE
-    );
-    CREATE INDEX IF NOT EXISTS idx_attendance_members_session ON attendance_members(session_id, status);
+    )
   `);
+  database.exec('CREATE INDEX IF NOT EXISTS idx_attendance_members_session ON attendance_members(session_id, status)');
 }
 
 export function createAttendanceService({ database, economy, repositories }) {
