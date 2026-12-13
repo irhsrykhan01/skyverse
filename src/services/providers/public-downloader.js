@@ -185,15 +185,25 @@ export function createPublicDownloaderProvider({
     cooldownMs: 20_000,
     ...httpOptions,
   });
-  const apiBase = String(baseUrl).replace(/\/+$/, '');
+  const apiBases = [...new Set([baseUrl, fallbackBaseUrl]
+    .map((value) => String(value ?? '').replace(/\/+$/, ''))
+    .filter(Boolean))];
 
   async function socialDownload(provider, endpoint, sourceUrl) {
-    const url = withUrl(apiBase + '/api/downloader/' + endpoint, sourceUrl);
-    const data = await requestJson(client, 'social-api:' + provider, url, {
-      validate: (value) => Boolean(value && typeof value === 'object'),
-    });
-    apiError(data, provider);
-    return data;
+    const failures = [];
+    for (const [index, apiBase] of apiBases.entries()) {
+      try {
+        const url = withUrl(apiBase + '/api/downloader/' + endpoint, sourceUrl);
+        const data = await requestJson(client, 'social-api:' + provider + ':' + index, url, {
+          validate: (value) => Boolean(value && typeof value === 'object'),
+        });
+        apiError(data, provider);
+        return data;
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    throw new Error(provider + ': semua server API gratis gagal (' + failures.map((error) => String(error?.message ?? error).slice(0, 120)).join(' | ') + ').');
   }
 
   async function tikwm(url) {
@@ -330,6 +340,18 @@ export function createPublicDownloaderProvider({
     return normalizeGenericSocial(data, 'RedNote');
   }
 
+  async function douyin(url) {
+    const sourceUrl = normalizeAllowedUrl(url, ['douyin.com', 'iesdouyin.com'], 'Masukkan URL video Douyin publik yang valid.');
+    const data = await socialDownload('douyin', 'douyin', sourceUrl);
+    return normalizeGenericSocial(data, 'Douyin');
+  }
+
+  async function kuaishou(url) {
+    const sourceUrl = normalizeAllowedUrl(url, ['kuaishou.com'], 'Masukkan URL video Kuaishou publik yang valid.');
+    const data = await socialDownload('kuaishou', 'kuaishou', sourceUrl);
+    return normalizeGenericSocial(data, 'Kuaishou');
+  }
+
   async function capcut(url) {
     const data = await socialDownload(
       'capcut',
@@ -344,5 +366,5 @@ export function createPublicDownloaderProvider({
     });
   }
 
-  return Object.freeze({ tiktok, youtube, youtubeMp3, instagram, pinterest, capcut, twitter, facebook, threads, snackvideo, rednote });
+  return Object.freeze({ tiktok, youtube, youtubeMp3, instagram, pinterest, capcut, twitter, facebook, threads, snackvideo, rednote, douyin, kuaishou });
 }

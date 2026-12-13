@@ -319,6 +319,12 @@ async function assertProviderHttpClient() {
       if (target.startsWith('https://social.example/api/downloader/snackvideo?')) {
         return jsonResponse({ status: true, video: 'https://cdn.example/snack.mp4' });
       }
+      if (target.startsWith('https://social.example/api/downloader/douyin?')) {
+        return jsonResponse({ status: true, video: 'https://cdn.example/douyin.mp4' });
+      }
+      if (target.startsWith('https://social.example/api/downloader/kuaishou?')) {
+        return jsonResponse({ success: true, videoUrl: 'https://cdn.example/kuaishou.mp4' });
+      }
       if (target.startsWith('https://social.example/api/downloader/rednote?')) {
         return jsonResponse({ status: true, video: 'https://cdn.example/rednote.mp4' });
       }
@@ -349,6 +355,10 @@ async function assertProviderHttpClient() {
   assert(threads.result.medias[0]?.url === 'https://cdn.example/threads.mp4', 'Threads response adapter regression.');
   const snack = await downloader.snackvideo('https://www.snackvideo.com/@fixture/video/123456789');
   assert(snack.result.medias[0]?.url === 'https://cdn.example/snack.mp4', 'SnackVideo response adapter regression.');
+  const douyin = await downloader.douyin('https://www.douyin.com/video/123456789');
+  assert(douyin.result.medias[0]?.url === 'https://cdn.example/douyin.mp4', 'Douyin response adapter regression.');
+  const kuaishou = await downloader.kuaishou('https://www.kuaishou.com/short-video/123456789');
+  assert(kuaishou.result.medias[0]?.url === 'https://cdn.example/kuaishou.mp4', 'Kuaishou response adapter regression.');
   const rednote = await downloader.rednote('https://www.xiaohongshu.com/explore/123456789');
   assert(rednote.result.medias[0]?.url === 'https://cdn.example/rednote.mp4', 'RedNote response adapter regression.');
   const capcut = await downloader.capcut('https://www.capcut.com/template-detail/123456789');
@@ -462,6 +472,8 @@ assert(registry.resolve('pin')?.name === 'pinterest', 'Pinterest command alias r
 assert(registry.resolve('fb')?.name === 'facebook', 'Facebook command alias regression.');
 assert(registry.resolve('snack')?.name === 'snackvideo', 'SnackVideo command alias regression.');
 assert(registry.resolve('xhs')?.name === 'rednote', 'RedNote command alias regression.');
+assert(registry.resolve('dy')?.name === 'douyin', 'Douyin command alias regression.');
+assert(registry.resolve('ks')?.name === 'kuaishou', 'Kuaishou command alias regression.');
 assert(registry.resolve('x')?.name === 'twitter', 'Twitter/X command alias regression.');
 assert(registry.resolve('mf') === undefined, 'Removed MediaFire alias is still resolvable.');
 assert(typeof providers.makers?.brat === 'function', 'Maker provider is missing brat().');
@@ -516,7 +528,7 @@ assert(typeof providers.downloader?.threads === 'function', 'Threads downloader 
 assert(typeof providers.downloader?.snackvideo === 'function', 'SnackVideo downloader provider is missing.');
 assert(typeof providers.downloader?.rednote === 'function', 'RedNote downloader provider is missing.');
 assert(!Object.hasOwn(providers.downloader, 'mediafire'), 'Removed MediaFire provider is still registered.');
-assert(Object.keys(providers.downloader).sort().join(',') === ['capcut', 'facebook', 'instagram', 'pinterest', 'rednote', 'snackvideo', 'threads', 'tiktok', 'twitter', 'youtube', 'youtubeMp3'].sort().join(','), 'Downloader provider set contains an unapproved API.');
+assert(Object.keys(providers.downloader).sort().join(',') === ['capcut', 'douyin', 'facebook', 'instagram', 'kuaishou', 'pinterest', 'rednote', 'snackvideo', 'threads', 'tiktok', 'twitter', 'youtube', 'youtubeMp3'].sort().join(','), 'Downloader provider set contains an unapproved API.');
 assert(typeof media.toMp3 === 'function', 'Media toMp3 export is missing.');
 assert(typeof media.toMp4 === 'function', 'Media toMp4 export is missing.');
 assert(normalizePhoneNumber('628123456789:7@s.whatsapp.net') === '628123456789', 'Phone normalization did not remove the WhatsApp device suffix.');
@@ -718,4 +730,4 @@ assert(ptvDescriptor?.type === 'video', 'PTV regression: ptvMessage was not clas
 assert(ptvDescriptor?.isPTV === true, 'PTV regression: isPTV flag was not preserved.');
 assert(ptvDescriptor?.message?.message?.videoMessage, 'PTV regression: ptvMessage was not normalized for downloadMediaMessage.');
 
-console.log(`SkyVerse smoke test passed: ${visibleCommands.length} visible commands + maker providers + multi-provider social downloaders + economy + games + Canvas Rich + PTV resolver tests.`);
+console.log(`SkyVerse smoke test passed: ${visibleCommands.length} visible commands + maker providers + multi-provider social downloaders (including Douyin and Kuaishou) + economy + games + Canvas Rich + PTV resolver tests.`);
