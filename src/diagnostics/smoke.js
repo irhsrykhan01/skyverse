@@ -11,7 +11,7 @@ import { createMessageContext, resolveSenderJid, resolveSenderPhoneJid, isGroupA
 import { loadConfig } from '../config/env.js';
 import { createProviderManager } from '../services/providers/manager.js';
 import { createMakerProvider } from '../services/providers/makers.js';
-import { normalizeYouTubeUrl } from '../services/providers/public-downloader.js';
+import { normalizeYouTubeUrl, normalizeDouyinResponse } from '../services/providers/public-downloader.js';
 import * as media from '../services/media/index.js';
 import { soundStickerProfiles, encodeSoundStickerWebp } from '../services/media/ffmpeg.js';
 import { injectStickerExif } from '../services/media/sticker-exif.js';
@@ -116,6 +116,26 @@ assert(classifyDownloaderMedia({}, 'https://cdn.example/photo.jpg?x=1') === 'ima
 assert(classifyDownloaderMedia({}, 'https://cdn.example/audio.mp3?token=1') === 'audio', 'Downloader audio extension detection failed.');
 assert(classifyDownloaderMedia({ mimeType: 'audio/ogg' }, 'https://cdn.example/media') === 'audio', 'Downloader audio MIME classification failed.');
 assert(classifyDownloaderMedia({}, 'https://cdn.example/video.mp4') === 'video', 'Downloader video extension classification failed.');
+const douyinVideoFixture = normalizeDouyinResponse({
+  status: true,
+  data: { title: 'Video', thumbnail: 'https://cdn.example/thumb.jpg', links: [{ quality: '720p', url: 'https://cdn.example/video' }] },
+}, 'https://www.douyin.com/video/123');
+assert(douyinVideoFixture.result.medias.length === 1 && douyinVideoFixture.result.medias[0].type === 'video', 'Douyin video links were not normalized as one video.');
+const douyinPhotoFixture = normalizeDouyinResponse({
+  status: true,
+  data: { title: 'Photo', images: ['https://cdn.example/photo-one', { url: 'https://cdn.example/photo-two' }] },
+}, 'https://www.douyin.com/note/123');
+assert(douyinPhotoFixture.result.medias.length === 2 && douyinPhotoFixture.result.medias.every((item) => item.type === 'image'), 'Douyin photo gallery was not normalized as images.');
+let douyinPhotoWithoutImagesRejected = false;
+try {
+  normalizeDouyinResponse({
+    status: true,
+    data: { title: 'Photo', thumbnail: 'https://cdn.example/thumb.jpg', links: [{ quality: '720p', url: 'https://cdn.example/wrong-video.mp4' }] },
+  }, 'https://www.douyin.com/note/123');
+} catch (error) {
+  douyinPhotoWithoutImagesRejected = /URL gambar|foto/i.test(error?.message ?? '');
+}
+assert(douyinPhotoWithoutImagesRejected, 'Douyin photo post without image URLs must fail safely instead of sending a video.');
 const oggFixture = Buffer.alloc(32); oggFixture.write('OggS');
 const mp3Fixture = Buffer.alloc(32); mp3Fixture.write('ID3');
 const invalidAudioFixture = Buffer.alloc(32); invalidAudioFixture.write('HTML');

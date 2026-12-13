@@ -140,6 +140,58 @@ function buildResponse({ title = null, author = null, medias = [] } = {}) {
   return { result: { title, author, medias: valid } };
 }
 
+function collectDouyinImageUrls(value, output = [], seen = new Set(), inImageCollection = false) {
+  if (typeof value === 'string') {
+    if (inImageCollection && isMediaUrl(value)) output.push(value);
+    return output;
+  }
+  if (!value || typeof value !== 'object' || seen.has(value)) return output;
+  seen.add(value);
+
+  if (Array.isArray(value)) {
+    for (const item of value) collectDouyinImageUrls(item, output, seen, inImageCollection);
+    return output;
+  }
+
+  for (const [key, child] of Object.entries(value)) {
+    const normalizedKey = key.toLowerCase();
+    if (/^(images?|image_list|image_urls|photos?|photo_list|photo_urls)$/.test(normalizedKey)) {
+      collectDouyinImageUrls(child, output, seen, true);
+    } else if (inImageCollection && /^(url|src|origin|download_url|image_url|imageurl)$/.test(normalizedKey)) {
+      collectDouyinImageUrls(child, output, seen, true);
+    } else if (!inImageCollection && child && typeof child === 'object') {
+      collectDouyinImageUrls(child, output, seen, false);
+    }
+  }
+  return output;
+}
+
+export function normalizeDouyinResponse(response, sourceUrl) {
+  const data = response?.data ?? response?.result ?? response;
+  const isPhotoPost = /\\/note\\//i.test(new URL(sourceUrl).pathname);
+  const title = data?.title ?? response?.title ?? 'Douyin';
+  const author = data?.author?.nickname ?? data?.author?.name ?? data?.author ?? null;
+  const imageUrls = [...new Set(collectDouyinImageUrls(data))];
+
+  if (isPhotoPost) {
+    if (!imageUrls.length) {
+      throw new Error('Postingan Douyin ini terdeteksi sebagai foto, tetapi provider tidak menyediakan URL gambar. Media tidak dikirim agar tidak menjadi file video rusak.');
+    }
+    return buildResponse({ title, author, medias: imageUrls.map((url) => mediaItem(url, 'image')) });
+  }
+
+  const links = Array.isArray(data?.links) ? data.links : [];
+  const videoUrl = links.find((item) => isMediaUrl(item?.url))?.url
+    ?? [data?.video_url, data?.videoUrl, data?.video, data?.download_url].find(isMediaUrl);
+  if (!videoUrl) {
+    if (imageUrls.length) {
+      return buildResponse({ title, author, medias: imageUrls.map((url) => mediaItem(url, 'image')) });
+    }
+    throw new Error('Provider Douyin tidak mengembalikan tautan video yang valid.');
+  }
+  return buildResponse({ title, author, medias: [mediaItem(videoUrl, 'video')] });
+}
+
 function absoluteTikwmUrl(value) {
   if (typeof value !== 'string' || !value.trim()) return value;
   if (/^https?:\/\//i.test(value)) return value;
@@ -341,9 +393,9 @@ export function createPublicDownloaderProvider({
   }
 
   async function douyin(url) {
-    const sourceUrl = normalizeAllowedUrl(url, ['douyin.com', 'iesdouyin.com'], 'Masukkan URL video Douyin publik yang valid.');
+    const sourceUrl = normalizeAllowedUrl(url, ['douyin.com', 'iesdouyin.com'], 'Masukkan URL video atau foto Douyin publik yang valid.');
     const data = await socialDownload('douyin', 'douyin', sourceUrl);
-    return normalizeGenericSocial(data, 'Douyin');
+    return normalizeDouyinResponse(data, sourceUrl);
   }
 
   async function kuaishou(url) {
