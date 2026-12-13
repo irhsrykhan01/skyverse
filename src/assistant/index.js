@@ -115,7 +115,7 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
     if (!enabled || !config.assistantExplainErrors) return false;
     const summary = 'Command .' + clean(commandName, 40) + ' gagal. Ringkasan aman: ' + redact(safeMessage);
     const key = createHash('sha256').update(knowledgeHash + ':' + summary).digest('hex');
-    const answer = await generate('Jelaskan error ini kepada pengguna awam. Jangan mengklaim telah memperbaiki error.\n' + summary, key, String(senderJid || chatId));
+    const answer = await generate('Jelaskan error ini kepada pengguna awam. Jangan mengklaim telah memperbaiki error.\n' + summary, key, String(senderJid || chatId), 'error');
     if (!answer) return false;
     await send(answer); return true;
   }
