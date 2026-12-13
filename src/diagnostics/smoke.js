@@ -656,6 +656,7 @@ assert(TICTACTOE_CHALLENGE_TIMEOUT_MS === 60_000 && TICTACTOE_TURN_TIMEOUT_MS ==
 const challenge = createTicTacToeChallenge('smoke-ttt-invite', { player1: p1, player2: p2, now: testNow });
 assert(challenge?.expiresAt === testNow + 60_000, 'Tic-Tac-Toe challenge expiry was not created.');
 assert(getTicTacToe('smoke-ttt-invite') === null, 'Tic-Tac-Toe must not start before opponent acceptance.');
+assert(startTicTacToe('smoke-ttt-other-chat', { player1: p1, player2: p2, player2Bot: true, now: testNow }) === null, 'Players reserved by a pending challenge must not start another game.');
 setTicTacToeInviteMessage('smoke-ttt-invite', 'INVITE-MSG');
 assert(respondTicTacToeChallenge('smoke-ttt-invite', p1, 'INVITE-MSG', true, testNow).reason === 'not_target', 'Only the invited opponent may accept a challenge.');
 const accepted = respondTicTacToeChallenge('smoke-ttt-invite', p2, 'INVITE-MSG', true, testNow);
