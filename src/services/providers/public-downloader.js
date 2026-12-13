@@ -2,7 +2,9 @@ import { createProviderHttpClient } from './http.js';
 
 const USER_AGENT = 'SkyVerseDownloader/1.0 (+WhatsApp bot)';
 const DEFAULT_SOCIAL_API_BASE = 'https://backend1.tioo.eu.org';
+const DEFAULT_SOCIAL_API_FALLBACK_BASE = 'https://backend4.tioo.eu.org';
 const DEFAULT_TIKWM_API = 'https://www.tikwm.com/api/';
+const DEFAULT_TIKTOK_WORKER_API = 'https://tdownv4.sl-bjs.workers.dev/';
 
 export function normalizeYouTubeUrl(value) {
   let parsed;
@@ -65,6 +67,41 @@ function withUrl(endpoint, sourceUrl) {
   const url = new URL(endpoint);
   url.searchParams.set('url', sourceUrl);
   return url;
+}
+
+function hasMediaUrl(value, seen = new Set()) {
+  if (isMediaUrl(value)) return true;
+  if (!value || typeof value !== 'object' || seen.has(value)) return false;
+  seen.add(value);
+  return Object.values(value).some((child) => hasMediaUrl(child, seen));
+}
+
+function collectDownloadCandidates(value, path = [], output = [], seen = new Set()) {
+  if (isMediaUrl(value)) {
+    const keyPath = path.join('.').toLowerCase();
+    if (!/(?:avatar|thumbnail|cover|profile|icon|share.?url|webpage)/i.test(keyPath)) {
+      output.push({ url: value, path: keyPath });
+    }
+    return output;
+  }
+  if (!value || typeof value !== 'object' || seen.has(value)) return output;
+  seen.add(value);
+  for (const [key, child] of Object.entries(value)) {
+    collectDownloadCandidates(child, [...path, key], output, seen);
+  }
+  return output;
+}
+
+function normalizeGenericSocial(data, label) {
+  const rows = collectDownloadCandidates(data).slice(0, 10);
+  const medias = rows.map(({ url, path }) => {
+    const image = /image|photo|picture|images/.test(path)
+      || /\\.(?:jpe?g|png|webp|gif)(?:[?#]|$)/i.test(url);
+    const audio = /audio|music|mp3|m4a/.test(path)
+      || /\\.(?:mp3|m4a|aac|ogg|opus)(?:[?#]|$)/i.test(url);
+    return mediaItem(url, image ? 'image' : audio ? 'audio' : 'video');
+  });
+  return buildResponse({ title: data?.title ?? label, author: data?.author ?? data?.creator ?? null, medias });
 }
 
 async function requestJson(client, provider, url, options = {}) {
@@ -133,7 +170,9 @@ function normalizeTikwm(data) {
 
 export function createPublicDownloaderProvider({
   baseUrl = DEFAULT_SOCIAL_API_BASE,
+  fallbackBaseUrl = DEFAULT_SOCIAL_API_FALLBACK_BASE,
   tikwmUrl = DEFAULT_TIKWM_API,
+  tiktokWorkerUrl = DEFAULT_TIKTOK_WORKER_API,
   fetchImpl = globalThis.fetch,
   httpOptions = {},
 } = {}) {
@@ -163,9 +202,43 @@ export function createPublicDownloaderProvider({
     return normalizeTikwm(await requestJson(client, 'tikwm', endpoint));
   }
 
+  async function tiktokWorker(sourceUrl) {
+    const endpoint = new URL(tiktokWorkerUrl);
+    endpoint.searchParams.set('down', sourceUrl);
+    const data = await requestJson(client, 'tiktok-worker', endpoint);
+    apiError(data, 'TikTok Worker');
+    const item = data?.data ?? data?.result ?? data;
+    const video = item?.download_url ?? item?.video_url ?? item?.video ?? item?.play ?? item?.hdplay;
+    const audio = item?.audio_url ?? item?.music_url ?? item?.music;
+    const images = Array.isArray(item?.images) ? item.images : [];
+    return buildResponse({
+      title: item?.title ?? 'TikTok',
+      author: item?.author?.nickname ?? item?.author?.username ?? item?.author ?? null,
+      medias: [
+        mediaItem(video, 'video'),
+        mediaItem(audio, 'audio'),
+        ...images.map((image) => mediaItem(typeof image === 'string' ? image : image?.url, 'image')),
+      ],
+    });
+  }
+
   async function tiktok(url) {
     const sourceUrl = normalizeAllowedUrl(url, ['tiktok.com'], 'Masukkan URL video TikTok publik yang valid.');
-    return tikwm(sourceUrl);
+    const providers = [
+      ['tikwm', () => tikwm(sourceUrl)],
+      ['sl-bjs-worker', () => tiktokWorker(sourceUrl)],
+      ['btch-primary', () => socialDownload('tiktok', 'tiktok', sourceUrl).then((data) => normalizeGenericSocial(data, 'TikTok'))],
+      ['btch-fallback', () => socialDownload('tiktok-fallback', 'ttdl', sourceUrl).then((data) => normalizeGenericSocial(data, 'TikTok'))],
+    ];
+    const failures = [];
+    for (const [name, run] of providers) {
+      try {
+        return await run();
+      } catch (error) {
+        failures.push(name + ': ' + String(error?.message ?? error).slice(0, 140));
+      }
+    }
+    throw new Error('TikTok: semua provider gratis gagal. ' + failures.join(' | '));
   }
 
   async function instagram(url) {
@@ -233,6 +306,30 @@ export function createPublicDownloaderProvider({
     return buildResponse({ title: data?.title ?? null, author: data?.creator ?? null, medias });
   }
 
+  async function facebook(url) {
+    const sourceUrl = normalizeAllowedUrl(url, ['facebook.com', 'fb.watch'], 'Masukkan URL video Facebook publik yang valid.');
+    const data = await socialDownload('facebook', 'fbdown', sourceUrl);
+    return normalizeGenericSocial(data, 'Facebook');
+  }
+
+  async function threads(url) {
+    const sourceUrl = normalizeAllowedUrl(url, ['threads.net'], 'Masukkan URL postingan Threads publik yang valid.');
+    const data = await socialDownload('threads', 'threads', sourceUrl);
+    return normalizeGenericSocial(data, 'Threads');
+  }
+
+  async function snackvideo(url) {
+    const sourceUrl = normalizeAllowedUrl(url, ['snackvideo.com', 'sck.io'], 'Masukkan URL SnackVideo publik yang valid.');
+    const data = await socialDownload('snackvideo', 'snackvideo', sourceUrl);
+    return normalizeGenericSocial(data, 'SnackVideo');
+  }
+
+  async function rednote(url) {
+    const sourceUrl = normalizeAllowedUrl(url, ['xiaohongshu.com', 'xhslink.com'], 'Masukkan URL RedNote publik yang valid.');
+    const data = await socialDownload('rednote', 'rednote', sourceUrl);
+    return normalizeGenericSocial(data, 'RedNote');
+  }
+
   async function capcut(url) {
     const data = await socialDownload(
       'capcut',
@@ -247,5 +344,5 @@ export function createPublicDownloaderProvider({
     });
   }
 
-  return Object.freeze({ tiktok, youtube, youtubeMp3, instagram, pinterest, capcut, twitter });
+  return Object.freeze({ tiktok, youtube, youtubeMp3, instagram, pinterest, capcut, twitter, facebook, threads, snackvideo, rednote });
 }

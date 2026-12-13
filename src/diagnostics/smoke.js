@@ -310,6 +310,18 @@ async function assertProviderHttpClient() {
       if (target.startsWith('https://social.example/api/downloader/twitter?')) {
         return jsonResponse({ status: true, title: 'X fixture', url: [{ HD: 'https://cdn.example/x.mp4' }] });
       }
+      if (target.startsWith('https://social.example/api/downloader/fbdown?')) {
+        return jsonResponse({ status: true, video: 'https://cdn.example/fb.mp4' });
+      }
+      if (target.startsWith('https://social.example/api/downloader/threads?')) {
+        return jsonResponse({ status: true, video: 'https://cdn.example/threads.mp4' });
+      }
+      if (target.startsWith('https://social.example/api/downloader/snackvideo?')) {
+        return jsonResponse({ status: true, video: 'https://cdn.example/snack.mp4' });
+      }
+      if (target.startsWith('https://social.example/api/downloader/rednote?')) {
+        return jsonResponse({ status: true, video: 'https://cdn.example/rednote.mp4' });
+      }
       if (target.startsWith('https://social.example/api/downloader/capcut?')) {
         return jsonResponse({ status: true, title: 'CapCut fixture', originalVideoUrl: 'https://cdn.example/capcut.mp4' });
       }
@@ -331,6 +343,14 @@ async function assertProviderHttpClient() {
   assert(pin.result.medias[0]?.url === 'https://cdn.example/pin.jpg', 'Pinterest response adapter regression.');
   const twitter = await downloader.twitter('https://x.com/example/status/123456789');
   assert(twitter.result.medias[0]?.url === 'https://cdn.example/x.mp4', 'Twitter response adapter regression.');
+  const fb = await downloader.facebook('https://www.facebook.com/watch/?v=123456789');
+  assert(fb.result.medias[0]?.url === 'https://cdn.example/fb.mp4', 'Facebook response adapter regression.');
+  const threads = await downloader.threads('https://www.threads.net/@fixture/post/123456789');
+  assert(threads.result.medias[0]?.url === 'https://cdn.example/threads.mp4', 'Threads response adapter regression.');
+  const snack = await downloader.snackvideo('https://www.snackvideo.com/@fixture/video/123456789');
+  assert(snack.result.medias[0]?.url === 'https://cdn.example/snack.mp4', 'SnackVideo response adapter regression.');
+  const rednote = await downloader.rednote('https://www.xiaohongshu.com/explore/123456789');
+  assert(rednote.result.medias[0]?.url === 'https://cdn.example/rednote.mp4', 'RedNote response adapter regression.');
   const capcut = await downloader.capcut('https://www.capcut.com/template-detail/123456789');
   assert(capcut.result.medias[0]?.url === 'https://cdn.example/capcut.mp4', 'CapCut response adapter regression.');
   const tt = await downloader.tiktok('https://www.tiktok.com/@fixture/video/123456789');
@@ -439,6 +459,9 @@ assert(registry.resolve('youtube')?.name === 'youtube', 'YouTube command name re
 assert(normalizeYouTubeUrl('https://www.youtube.com/shorts/ShortID123?feature=share') === 'https://www.youtube.com/watch?v=ShortID123', 'YouTube Shorts URL normalization regression.');
 assert(normalizeYouTubeUrl('https://youtu.be/VideoID123') === 'https://www.youtube.com/watch?v=VideoID123', 'Short YouTube URL normalization regression.');
 assert(registry.resolve('pin')?.name === 'pinterest', 'Pinterest command alias regression.');
+assert(registry.resolve('fb')?.name === 'facebook', 'Facebook command alias regression.');
+assert(registry.resolve('snack')?.name === 'snackvideo', 'SnackVideo command alias regression.');
+assert(registry.resolve('xhs')?.name === 'rednote', 'RedNote command alias regression.');
 assert(registry.resolve('x')?.name === 'twitter', 'Twitter/X command alias regression.');
 assert(registry.resolve('mf') === undefined, 'Removed MediaFire alias is still resolvable.');
 assert(typeof providers.makers?.brat === 'function', 'Maker provider is missing brat().');
@@ -488,8 +511,12 @@ assert(typeof providers.downloader?.instagram === 'function', 'Instagram downloa
 assert(typeof providers.downloader?.pinterest === 'function', 'Pinterest downloader provider is missing.');
 assert(typeof providers.downloader?.capcut === 'function', 'CapCut downloader provider is missing.');
 assert(typeof providers.downloader?.twitter === 'function', 'Twitter/X downloader provider is missing.');
+assert(typeof providers.downloader?.facebook === 'function', 'Facebook downloader provider is missing.');
+assert(typeof providers.downloader?.threads === 'function', 'Threads downloader provider is missing.');
+assert(typeof providers.downloader?.snackvideo === 'function', 'SnackVideo downloader provider is missing.');
+assert(typeof providers.downloader?.rednote === 'function', 'RedNote downloader provider is missing.');
 assert(!Object.hasOwn(providers.downloader, 'mediafire'), 'Removed MediaFire provider is still registered.');
-assert(Object.keys(providers.downloader).sort().join(',') === ['capcut', 'instagram', 'pinterest', 'tiktok', 'twitter', 'youtube', 'youtubeMp3'].sort().join(','), 'Downloader provider set contains an unapproved API.');
+assert(Object.keys(providers.downloader).sort().join(',') === ['capcut', 'facebook', 'instagram', 'pinterest', 'rednote', 'snackvideo', 'threads', 'tiktok', 'twitter', 'youtube', 'youtubeMp3'].sort().join(','), 'Downloader provider set contains an unapproved API.');
 assert(typeof media.toMp3 === 'function', 'Media toMp3 export is missing.');
 assert(typeof media.toMp4 === 'function', 'Media toMp4 export is missing.');
 assert(normalizePhoneNumber('628123456789:7@s.whatsapp.net') === '628123456789', 'Phone normalization did not remove the WhatsApp device suffix.');
@@ -691,4 +718,4 @@ assert(ptvDescriptor?.type === 'video', 'PTV regression: ptvMessage was not clas
 assert(ptvDescriptor?.isPTV === true, 'PTV regression: isPTV flag was not preserved.');
 assert(ptvDescriptor?.message?.message?.videoMessage, 'PTV regression: ptvMessage was not normalized for downloadMediaMessage.');
 
-console.log(`SkyVerse smoke test passed: ${visibleCommands.length} visible commands + maker providers + TikWM, CapCut and btch downloader providers + economy + games + Canvas Rich + PTV resolver tests.`);
+console.log(`SkyVerse smoke test passed: ${visibleCommands.length} visible commands + maker providers + multi-provider social downloaders + economy + games + Canvas Rich + PTV resolver tests.`);
