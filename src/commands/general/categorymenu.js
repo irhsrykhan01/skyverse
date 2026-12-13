@@ -12,7 +12,7 @@ async function buildCategoryMenu(ctx, category) {
   if (!commands.length) return null;
 
   const userNumber = ctx.senderNumber
-    ? `+${String(ctx.senderNumber).replace(/^\\+/, '')}`
+    ? '+' + String(ctx.senderNumber).replace(/^\+/, '')
     : 'Tidak tersedia';
   const tier = ctx.isOwner
     ? 'Owner'
@@ -23,23 +23,23 @@ async function buildCategoryMenu(ctx, category) {
   const lines = [
     '╭───〔 *SKYVERSE BOT* 〕───',
     '│',
-    `│ ◦ *User*          : ${userNumber}`,
-    `│ ◦ *Tier*          : ${tier}`,
-    `│ ◦ *Total Command* : ${commands.length} Commands`,
+    '│ ◦ *User*          : ' + userNumber,
+    '│ ◦ *Tier*          : ' + tier,
+    '│ ◦ *Total Command* : ' + commands.length + ' Commands',
     '│',
     '╰────────────────────',
-    `> ${label} — daftar command yang tersedia.`,
+    '> ' + label + ' — daftar command yang tersedia.',
     '\u034F'.repeat(1800),
     '',
-    `╭─「 *${label.toUpperCase()}* 」`,
+    '╭─「 *' + label.toUpperCase() + '* 」',
   ];
 
   commands.forEach((item, index) => {
     const branch = index === commands.length - 1 ? '╰' : '├';
-    lines.push(`${branch} ${ctx.config.prefix}${item.name}`);
+    lines.push(branch + ' ' + ctx.config.prefix + item.name);
   });
   lines.push('', 'Support SkyVerse:', SUPPORT_URL);
-  return lines.join('\\n');
+  return lines.join('\n');
 }
 
 export const command = {
@@ -53,19 +53,19 @@ export const command = {
   usage: 'categorymenu <category>',
   async execute(ctx) {
     const requested = String(ctx.parsed.args[0] ?? '').trim();
-    const category = resolveCategory(requested);
+    const category = resolveMenuCategory(requested);
     if (!category) {
-      await ctx.reply(`Kategori tidak tersedia: ${requested}`);
+      await ctx.reply('Kategori tidak tersedia: ' + requested);
       return;
     }
 
     const text = await buildCategoryMenu(ctx, category);
     if (!text) {
-      await ctx.reply(`Belum ada command yang tersedia dalam kategori ${getMenuCategoryLabel(category)}.`);
+      await ctx.reply('Belum ada command yang tersedia dalam kategori ' + getMenuCategoryLabel(category) + '.');
       return;
     }
 
-    const encodedThumbnail = fs.readFileSync(SUPPORT_THUMBNAIL, 'utf8').replace(/\\s+/g, '');
+    const encodedThumbnail = fs.readFileSync(SUPPORT_THUMBNAIL, 'utf8').replace(/\s+/g, '');
     const thumbnail = Buffer.from(encodedThumbnail, 'base64');
     if (!thumbnail.length) throw new Error('Thumbnail link preview category menu kosong.');
 
@@ -97,7 +97,3 @@ export const command = {
     if (!sent?.key?.id) throw new Error('Baileys tidak mengembalikan message key untuk category menu.');
   },
 };
-
-function resolveCategory(value) {
-  return resolveMenuCategory(value);
-}
