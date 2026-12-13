@@ -51,7 +51,7 @@ import { validateQrImage } from '../commands/tools/readqr.js';
 import { validatePublicUrl } from '../commands/tools/shortlink.js';
 import { validateTranslationText } from '../commands/tools/translate.js';
 import { formatWeatherNumber } from '../commands/tools/weather.js';
-import { migrateReminderSchema, createReminderService } from '../services/reminders.js';
+import { migrateReminderSchema, createReminderService, getReminderDeliveryTarget } from '../services/reminders.js';
 
 const typoSuggestions = suggestNameMatches('calculatr', ['calculator', 'calculation', 'menu', 'ping'], 3);
 assert(typoSuggestions[0]?.name === 'calculator' && typoSuggestions[0]?.score > 80, 'Typo helper must rank the closest command and expose a high similarity percentage.');
@@ -491,6 +491,11 @@ for (const url of ['http://127.0.0.1', 'http://10.0.0.1', 'http://172.16.0.1', '
 }
 assert(formatWeatherNumber(null) === '-' && formatWeatherNumber(undefined) === '-', 'Weather formatter converted missing values to zero.');
 assert(formatWeatherNumber(0, 1) === '0.0', 'Weather formatter lost a legitimate zero value.');
+assert(getReminderDeliveryTarget({ user_jid: '628123456789@s.whatsapp.net', chat_id: '120363000000000000@g.us' }) === '628123456789@s.whatsapp.net', 'Legacy group reminders must be delivered privately to their owner.');
+assert(getReminderDeliveryTarget({ user_jid: '12345@lid', chat_id: '120363000000000000@g.us' }) === '12345@lid', 'LID reminder owners must remain valid private delivery targets.');
+let invalidReminderTargetRejected = false;
+try { getReminderDeliveryTarget({ user_jid: '120363000000000000@g.us' }); } catch { invalidReminderTargetRejected = true; }
+assert(invalidReminderTargetRejected, 'Reminder delivery accepted a group JID as the private owner target.');
 let groupReminderBlocked = false;
 try { await registry.resolve('remind').execute({ senderJid: 'smoke@s.whatsapp.net', isPrivate: false }); }
 catch (error) { groupReminderBlocked = /chat pribadi/i.test(error?.message ?? ''); }

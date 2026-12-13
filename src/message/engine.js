@@ -21,6 +21,7 @@ import { isGameSessionReply, handleGameSessionReply } from '../games/manager.js'
 import { createGroupModerationService } from '../services/group-moderation.js';
 import { createGroupWarningService, kickAfterWarningLimit, GROUP_WARNING_LIMIT } from '../services/group-warnings.js';
 import { findGroupParticipant } from '../services/group-target.js';
+import { getReminderDeliveryTarget } from '../services/reminders.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -422,7 +423,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const socket = activeSocket;
     if (!socket) { scheduleReminder(reminderId, 30_000); return; }
     try {
-      await socket.sendMessage(reminder.chat_id, {
+      const targetJid = getReminderDeliveryTarget(reminder);
+      await socket.sendMessage(targetJid, {
         text: `⏰ *PENGINGAT SKYVERSE*\n@${reminder.user_jid.split('@')[0]}\n\n${reminder.message}`,
         mentions: [reminder.user_jid],
       });

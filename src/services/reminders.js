@@ -19,6 +19,14 @@ export function migrateReminderSchema(database) {
 
 const MAX_PENDING_REMINDERS_PER_USER = 10;
 
+export function getReminderDeliveryTarget(reminder) {
+  const userJid = String(reminder?.user_jid ?? '');
+  if (!userJid.endsWith('@s.whatsapp.net') && !userJid.endsWith('@lid') && !userJid.endsWith('@hosted.lid')) {
+    throw new Error('Identitas pemilik pengingat tidak valid; pengingat tidak dikirim ke chat bersama.');
+  }
+  return userJid;
+}
+
 export function createReminderService(database) {
   const getPending = () => database.all("SELECT * FROM reminders WHERE status = 'pending' ORDER BY due_at ASC");
   const getPendingById = (id) => database.get("SELECT * FROM reminders WHERE id = ? AND status = 'pending'", [id]) ?? null;
