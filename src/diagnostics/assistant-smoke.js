@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { detectAssistantIntent, buildAssistantKnowledge, createSkyVerseAssistant } from '../assistant/index.js';
+
 const commands = [{ name: 'tiktok' }, { name: 'menu' }, { name: 'sticker' }];
 assert.equal(detectAssistantIntent({ text: 'Besok sekolah libur nggak?', commands }), false);
 assert.equal(detectAssistantIntent({ text: 'Cara pakai .tiktok gimana?', commands }), true);
@@ -7,8 +8,67 @@ assert.equal(detectAssistantIntent({ text: 'Aku bingung cara menggunakan fitur d
 assert.equal(detectAssistantIntent({ text: 'Halo semua, gimana kabar?', commands }), false);
 assert.equal(detectAssistantIntent({ text: 'Tolong bantu aku dong', commands, mentionedBot: true }), true);
 assert.equal(detectAssistantIntent({ text: '.menu', commands }), false);
-const registry = { all: () => [{ name: 'menu', aliases: [], description: 'Menu', usage: 'menu', examples: [], category: 'general', permission: 'user' }] };
+
+const registry = {
+  all: () => [{
+    name: 'menu', aliases: [], description: 'Menu', usage: 'menu',
+    examples: [], category: 'general', permission: 'user',
+  }],
+};
 assert.match(buildAssistantKnowledge(registry, '.'), /"name":"menu"/);
-const assistant = createSkyVerseAssistant({ config: { assistantEnabled: true, geminiApiKey: '', prefix: '.' }, logger: { warn() {} }, registry });
-assert.equal(assistant.enabled, false);
+
+const baseConfig = {
+  assistantEnabled: true, geminiApiKey: 'test-key', geminiModel: 'test-model',
+  prefix: '.', assistantGroupEnabled: true, assistantPrivateEnabled: true,
+  assistantExplainErrors: true,
+};
+const logger = { warn() {} };
+const disabled = createSkyVerseAssistant({
+  config: { ...baseConfig, geminiApiKey: '' }, logger, registry,
+});
+assert.equal(disabled.enabled, false);
+
+// A normal assistant answer must not consume the separate command-error allowance.
+let requestCount = 0;
+const fetchImpl = async () => {
+  requestCount += 1;
+  return {
+    ok: true,
+    json: async () => ({
+      candidates: [{ content: { parts: [{ text: 'Penjelasan singkat.' }] } }],
+    }),
+  };
+};
+const assistant = createSkyVerseAssistant({ config: baseConfig, logger, registry, fetchImpl });
+const sent = [];
+const send = async (message) => { sent.push(message); };
+const incomingHandled = await assistant.handleIncoming({
+  text: 'Bagaimana cara menggunakan fitur menu SkyVerse?',
+  chatId: '6281234567890@s.whatsapp.net',
+  senderJid: '6281234567890@s.whatsapp.net',
+  send,
+});
+assert.equal(incomingHandled, true);
+const errorExplained = await assistant.explainCommandError({
+  commandName: 'tiktok',
+  safeMessage: 'Provider sedang tidak tersedia.',
+  chatId: '6281234567890@s.whatsapp.net',
+  senderJid: '6281234567890@s.whatsapp.net',
+  send,
+});
+assert.equal(errorExplained, true);
+assert.equal(requestCount, 2, 'error explanation should run immediately after a chat answer');
+assert.equal(sent.length, 2);
+
+// Repeated error explanations remain rate-limited within the error lane.
+const repeatedError = await assistant.explainCommandError({
+  commandName: 'tiktok',
+  safeMessage: 'Timeout provider yang berbeda.',
+  chatId: '6281234567890@s.whatsapp.net',
+  senderJid: '6281234567890@s.whatsapp.net',
+  send,
+});
+assert.equal(repeatedError, false);
+assert.equal(requestCount, 2);
+
 console.log('SkyVerse Assistant smoke tests passed.');

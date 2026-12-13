@@ -51,13 +51,16 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
     while (cooldowns.size > 5000) cooldowns.delete(cooldowns.keys().next().value);
   }
 
-  async function generate(prompt, cacheKey, userKey) {
+  async function generate(prompt, cacheKey, userKey, lane = 'chat') {
     if (!enabled) return null;
     const now = Date.now(); prune(now);
     const cached = cache.get(cacheKey);
     if (cached) return cached.text;
-    if (inFlight.has(userKey) || (cooldowns.get(userKey) ?? 0) > now) return null;
-    inFlight.add(userKey); cooldowns.set(userKey, now + USER_COOLDOWN_MS);
+    // Chat replies and command-error explanations have independent rate limits.
+    // A recent conversational answer must never suppress a useful error explanation.
+    const rateKey = lane + ':' + userKey;
+    if (inFlight.has(rateKey) || (cooldowns.get(rateKey) ?? 0) > now) return null;
+    inFlight.add(rateKey); cooldowns.set(rateKey, now + USER_COOLDOWN_MS);
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -81,7 +84,7 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
     } catch (error) {
       logger.warn('SkyVerse Assistant unavailable.', { error: error?.name === 'AbortError' ? 'timeout' : 'network_error' });
       return null;
-    } finally { inFlight.delete(userKey); }
+    } finally { inFlight.delete(rateKey); }
   }
 
   async function handleIncoming({ text, chatId, senderJid, mentionedBot, replyToBot, send }) {
