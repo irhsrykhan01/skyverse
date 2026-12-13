@@ -11,6 +11,7 @@ import { EconomyManager } from './economy/manager.js';
 import { migrateEconomySchema } from './economy/schema.js';
 import { migrateGameSchema } from './games/schema.js';
 import { migrateAttendanceSchema, createAttendanceService } from './services/attendance.js';
+import { migrateReminderSchema, createReminderService } from './services/reminders.js';
 import { createLogger } from './utils/logger.js';
 import { reportError } from './utils/error-handler.js';
 import { installWAPProtoSoundStickerPatch } from './platform/whatsapp/sound-sticker-proto.js';
@@ -66,6 +67,8 @@ async function main() {
   migrateEconomySchema(database);
   migrateGameSchema(database);
   migrateAttendanceSchema(database);
+  migrateReminderSchema(database);
+  const reminders = createReminderService(database);
   const repositories = createRepositories(database);
   const economy = new EconomyManager({ repositories, database, config });
   const attendance = createAttendanceService({ database, economy, repositories });
@@ -88,6 +91,7 @@ async function main() {
     economy,
     providers,
     attendance,
+    reminders,
   });
   lifecycle = createLifecycle({ logger, whatsapp, database });
 

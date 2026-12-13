@@ -44,6 +44,9 @@ import { getReconnectDelay } from '../platform/whatsapp/retry.js';
 import { createProviderHttpClient } from '../services/providers/http.js';
 import { isPairingCodeEnabled, isPairingModeRequested, normalizePairingNumber } from '../platform/whatsapp/connection.js';
 import { resolveTimeZone, formatZonedTime } from '../commands/tools/time.js';
+import { parseReminderDelay } from '../commands/tools/remind.js';
+import { convertUnit } from '../commands/tools/konversi.js';
+import { encodeBase64, decodeBase64 } from '../commands/tools/base64.js';
 
 const typoSuggestions = suggestNameMatches('calculatr', ['calculator', 'calculation', 'menu', 'ping'], 3);
 assert(typoSuggestions[0]?.name === 'calculator' && typoSuggestions[0]?.score > 80, 'Typo helper must rank the closest command and expose a high similarity percentage.');
@@ -449,6 +452,17 @@ assert(registry.resolve('kick')?.permission === 'admin', 'Kick command must requ
 assert(registry.resolve('reseteco')?.permission === 'owner', 'Economy reset command must require owner permission.');
 assert(registry.resolve('createcode')?.permission === 'owner', 'Redeem code creation must require owner permission.');
 const visibleNames = new Set(visibleCommands.map((command) => command.name));
+assert(['persen', 'konversi', 'readqr', 'base64', 'remind', 'shortlink'].every((name) => visibleNames.has(name)), 'One or more requested utility commands are missing.');
+assert(registry.resolve('b64')?.name === 'base64', 'Base64 alias must resolve.');
+assert(registry.resolve('qrread')?.name === 'readqr', 'QR reader alias must resolve.');
+assert(convertUnit(10, 'km', 'm').value === 10000, 'Length conversion failed.');
+assert(convertUnit(0, 'C', 'F') === 32, 'Temperature conversion failed.');
+assert(decodeBase64(encodeBase64('SkyVerse ✓')) === 'SkyVerse ✓', 'Base64 UTF-8 roundtrip failed.');
+const reminderTestNow = 1_800_000_000_000;
+assert(parseReminderDelay('10m', reminderTestNow) === reminderTestNow + 600_000, 'Reminder duration parsing failed.');
+let invalidReminderRejected = false;
+try { parseReminderDelay('10s', reminderTestNow); } catch { invalidReminderRejected = true; }
+assert(invalidReminderRejected, 'Unsupported reminder duration must be rejected.');
 assert(registry.resolve('cuaca')?.name === 'weather', 'Weather command alias must resolve.');
 assert(registry.resolve('waktu')?.name === 'time', 'Time command alias must resolve.');
 assert(registry.resolve('tr')?.name === 'translate', 'Translate command alias must resolve.');

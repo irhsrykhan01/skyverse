@@ -62,7 +62,7 @@ export function isGroupAdminParticipant(participants, senderJid, senderPhoneJid 
   return Boolean(participant?.admin);
 }
 
-export function createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, attendance, scheduleAttendance, resolveNewsletterMessage, resolveLidPhoneJid }) {
+export function createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, attendance, reminders, scheduleAttendance, scheduleReminder, resolveNewsletterMessage, resolveLidPhoneJid }) {
   const chatId = message.key?.remoteJid ?? '';
   const senderJid = resolveSenderJid(message, socket);
   const directPhoneJid = resolveSenderPhoneJid(message, senderJid, resolveLidPhoneJid);
@@ -164,7 +164,7 @@ export function createMessageContext({ socket, message, command, registry, ident
   }
 
   return Object.freeze({
-    socket, message, config, registry, command, parsed, providers, repositories, economy,
+    socket, message, config, registry, command, parsed, providers, repositories, economy, reminders, scheduleReminder,
     chatId, chatType, senderJid, senderPhoneJid, senderNumber: userNumber,
     user: refreshedUser, isGroup, isChannel, isBroadcast, isPrivate, isOwner,
     capabilities, getGroupMetadata, isAdmin, permissionLevel, reply, react, read, sendPresence,
