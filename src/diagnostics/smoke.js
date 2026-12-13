@@ -659,7 +659,7 @@ setTicTacToeInviteMessage('smoke-ttt-invite', 'INVITE-MSG');
 assert(respondTicTacToeChallenge('smoke-ttt-invite', p1, 'INVITE-MSG', true, 10_100).reason === 'not_target', 'Only the invited opponent may accept a challenge.');
 const accepted = respondTicTacToeChallenge('smoke-ttt-invite', p2, 'INVITE-MSG', true, 10_100);
 assert(accepted.ok && accepted.accepted && accepted.game?.turn === p1, 'Tic-Tac-Toe challenge acceptance did not start the game.');
-assert(renderBoard(accepted.game.board).split('\n').length === 3, 'Tic-Tac-Toe board rendering contract failed.');
+assert(renderBoard(accepted.game.board).includes('4️⃣') && renderBoard(accepted.game.board).includes('7️⃣'), 'Tic-Tac-Toe board rendering contract failed.');
 const firstMove = playTicTacToe('smoke-ttt-invite', p1, 1);
 assert(firstMove.ok && firstMove.game.lastActionAt >= 10_100, 'Tic-Tac-Toe first move contract failed.');
 assert(playTicTacToe('smoke-ttt-invite', p1, 2).reason === 'not_your_turn', 'Tic-Tac-Toe turn contract failed.');
