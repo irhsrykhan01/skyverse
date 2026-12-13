@@ -468,7 +468,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       if (!expired) return;
       try {
         await activeSocket?.sendMessage(chatId, {
-          text: '⏰ *SESI TIC-TAC-TOE DIHENTIKAN*\\nTidak ada langkah selama 5 menit. Game berakhir otomatis karena tidak ada aktivitas.',
+          text: '⏰ *SESI TIC-TAC-TOE DIHENTIKAN*\nTidak ada langkah selama 5 menit. Game berakhir otomatis karena tidak ada aktivitas.',
         });
       } catch (error) {
         logger.warn('Tic-Tac-Toe timeout notice failed.', { chatId, error: error?.message ?? String(error) });
@@ -539,7 +539,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
           `Giliran: @${game.player1.split('@')[0]}`,
           'Pilih kotak dengan membalas pesan ini memakai angka 1–9.',
           '⏳ Jika tidak ada langkah selama 5 menit, sesi otomatis dihentikan.',
-        ].join('\\n'),
+        ].join('\n'),
         mentions: [game.player1, game.player2],
       }, { quoted: message });
       if (!sent?.key?.id) {

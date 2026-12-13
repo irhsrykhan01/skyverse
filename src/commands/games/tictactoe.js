@@ -83,7 +83,7 @@ export const command = {
             '*TOLAK* — untuk menolak undangan.',
             '',
             '⏳ Undangan berlaku selama 60 detik. Jika tidak dijawab, undangan otomatis kedaluwarsa.',
-          ].join('\\n'),
+          ].join('\n'),
           mentions: [player1, player2],
         }, { quoted: ctx.message });
       } catch (error) {
@@ -131,7 +131,7 @@ export const command = {
           `Giliran: @${player1.split('@')[0]}`,
           'Pilih kotak dengan membalas pesan ini memakai angka 1–9.',
           '⏳ Jika tidak ada langkah selama 5 menit, sesi otomatis dihentikan.',
-        ].join('\\n'),
+        ].join('\n'),
         mentions: [player1],
       }, { quoted: ctx.message });
     } catch (error) {
