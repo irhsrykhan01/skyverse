@@ -68,3 +68,17 @@ export function createGroupWarningService(repositories) {
     },
   });
 }
+
+
+export const GROUP_WARNING_LIMIT = 5;
+
+export async function kickAfterWarningLimit({ socket, groupJid, participant, warningCount }) {
+  if (!socket || !groupJid?.endsWith('@g.us') || !participant || warningCount <= GROUP_WARNING_LIMIT) {
+    return { kicked: false, reason: 'below_limit' };
+  }
+  if (participant.admin) return { kicked: false, reason: 'admin_exempt' };
+  const targetJid = participant.id ?? participant.lid ?? participant.pn;
+  if (!targetJid) return { kicked: false, reason: 'missing_target' };
+  const result = await socket.groupParticipantsUpdate(groupJid, [targetJid], 'remove');
+  return { kicked: true, targetJid, result };
+}

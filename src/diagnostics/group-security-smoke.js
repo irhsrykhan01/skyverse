@@ -1,17 +1,12 @@
 import assert from 'node:assert/strict';
-import { createGroupModerationService } from '../services/group-moderation.js';
+import { createGroupModerationService, groupModerationDefaults } from '../services/group-moderation.js';
+import { createGroupWarningService, kickAfterWarningLimit, GROUP_WARNING_LIMIT } from '../services/group-warnings.js';
 
 const store = new Map();
-const repositories = {
-  settings: {
-    get(scope, scopeId, key, fallback = null) {
-      return store.get([scope, scopeId, key].join(':')) ?? fallback;
-    },
-    set(scope, scopeId, key, value) {
-      store.set([scope, scopeId, key].join(':'), String(value));
-    },
-  },
-};
+const repositories = { settings: {
+  get(scope, scopeId, key, fallback = null) { return store.get([scope, scopeId, key].join(':')) ?? fallback; },
+  set(scope, scopeId, key, value) { store.set([scope, scopeId, key].join(':'), String(value)); },
+} };
 let clock = 10_000;
 const service = createGroupModerationService(repositories, { now: () => clock });
 const group = 'security-smoke@g.us';
@@ -19,27 +14,50 @@ const sender = 'user-smoke@s.whatsapp.net';
 
 assert.equal(service.get(group).antilink, false);
 service.setFeature(group, 'antilink', true);
-assert.equal(service.checkMessage(group, sender, 'cek https://example.com').reason, 'link');
+for (const link of ['cek https://example.com', 'www.example.com', 'join chat.whatsapp.com/abc123', 'wa.me/628123456789', 'discord.gg/example']) {
+  assert.equal(service.checkMessage(group, sender, link).reason, 'link', 'Anti-link missed: ' + link);
+}
 service.setFeature(group, 'antilink', false);
 assert.equal(service.checkMessage(group, sender, 'cek https://example.com'), null);
 
-service.addBadword(group, 'kata terlarang');
+assert.ok(groupModerationDefaults.badwords.length >= 15);
 service.setFeature(group, 'antibadword', true);
+assert.equal(service.checkMessage(group, sender, 'dasar ANJING kamu').reason, 'badword');
+assert.equal(service.checkMessage(group, sender, 'dasar goblok kamu').reason, 'badword');
+assert.equal(service.checkMessage(group, sender, 'anjinglaut bukan kata makian utuh'), null);
+service.addBadword(group, 'kata terlarang');
 assert.equal(service.checkMessage(group, sender, 'ini KATA TERLARANG ya').reason, 'badword');
 assert.equal(service.removeBadword(group, 'kata terlarang').removed, true);
 assert.equal(service.checkMessage(group, sender, 'ini kata terlarang'), null);
+assert.equal(service.removeBadword(group, 'anjing').builtIn, true);
 
 service.setFeature(group, 'antispam', true);
-for (let index = 0; index < 4; index += 1) {
-  assert.equal(service.checkMessage(group, sender, 'pesan ' + index), null);
-}
+for (let index = 0; index < 4; index += 1) assert.equal(service.checkMessage(group, sender, 'pesan ' + index), null);
 assert.equal(service.checkMessage(group, sender, 'pesan kelima').reason, 'spam');
 assert.equal(service.checkMessage(group, sender, 'pesan baru'), null);
 clock += 9_000;
 for (let index = 0; index < 4; index += 1) service.checkMessage(group, sender, 'pesan ' + index);
 clock += 9_000;
 assert.equal(service.checkMessage(group, sender, 'pesan setelah window'), null);
-
 assert.throws(() => service.setFeature(group, 'unknown', true), /tidak dikenal/);
 assert.throws(() => service.addBadword(group, 'x'), /2–80/);
-console.log('Group security smoke tests passed: persistent settings, link detection, badword filter, spam window and input validation.');
+
+const warningStore = new Map();
+const warningRepositories = { settings: {
+  get(scope, scopeId, key, fallback = null) { return warningStore.get([scope, scopeId, key].join(':')) ?? fallback; },
+  set(scope, scopeId, key, value) { warningStore.set([scope, scopeId, key].join(':'), String(value)); },
+} };
+const warnings = createGroupWarningService(warningRepositories);
+const target = { id: sender, admin: null };
+for (let count = 1; count <= 5; count += 1) assert.equal(warnings.add(group, sender), count);
+assert.equal(GROUP_WARNING_LIMIT, 5);
+assert.equal((await kickAfterWarningLimit({ socket: { groupParticipantsUpdate: async () => { throw new Error('should not kick'); } }, groupJid: group, participant: target, warningCount: 5 })).kicked, false);
+let kicked = null;
+const kickResult = await kickAfterWarningLimit({
+  socket: { groupParticipantsUpdate: async (jid, jids, action) => { kicked = { jid, jids, action }; return [{ status: '200' }]; } },
+  groupJid: group, participant: target, warningCount: 6,
+});
+assert.equal(kickResult.kicked, true);
+assert.deepEqual(kicked, { jid: group, jids: [sender], action: 'remove' });
+assert.equal((await kickAfterWarningLimit({ socket: {}, groupJid: group, participant: { ...target, admin: 'admin' }, warningCount: 6 })).reason, 'admin_exempt');
+console.log('Group security smoke tests passed: link detection, built-in/custom badwords, spam window, persistent warnings and sixth-warning auto-kick.');

@@ -18,6 +18,6 @@ export const command = {
     if (action === 'on') await assertBotAdminForModeration(ctx);
     const service = createGroupModerationService(ctx.repositories);
     const settings = service.setFeature(ctx.chatId, 'antibadword', action === 'on');
-    await ctx.reply('Filter kata terlarang ' + (settings.antibadword ? 'diaktifkan' : 'dinonaktifkan') + '. Tambahkan kata melalui .badword add <kata>.');
+    await ctx.reply('Filter kata terlarang ' + (settings.antibadword ? 'diaktifkan' : 'dinonaktifkan') + '. ' + settings.defaultBadwordCount + ' kata bawaan langsung aktif; kata tambahan bisa dimasukkan lewat .badword add <kata>.');
   },
 };

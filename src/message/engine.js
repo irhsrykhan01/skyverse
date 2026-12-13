@@ -19,7 +19,7 @@ import { reportError } from '../utils/error-handler.js';
 import { createMessageDeduplicator } from '../utils/idempotency.js';
 import { isGameSessionReply, handleGameSessionReply } from '../games/manager.js';
 import { createGroupModerationService } from '../services/group-moderation.js';
-import { createGroupWarningService } from '../services/group-warnings.js';
+import { createGroupWarningService, kickAfterWarningLimit, GROUP_WARNING_LIMIT } from '../services/group-warnings.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -289,23 +289,45 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const violation = groupModeration.checkMessage(chatId, senderJid, text);
     if (!violation) return false;
 
+    let deleted = true;
     try {
       await socket.sendMessage(chatId, { delete: message.key });
     } catch (error) {
+      deleted = false;
       logger.warn('Group moderation could not delete a violating message.', {
         chatId, reason: violation.reason, error: error?.message ?? String(error),
       });
-      return false;
     }
 
     const warningCount = groupWarnings.add(chatId, [senderJid, senderPhoneJid].filter(Boolean));
+    const targetParticipant = participants.find((item) =>
+      [item?.id, item?.pn, item?.lid].filter(Boolean).some((jid) =>
+        [senderJid, senderPhoneJid].filter(Boolean).includes(jid),
+      ),
+    );
+    let escalation = null;
+    if (warningCount > GROUP_WARNING_LIMIT) {
+      try {
+        escalation = await kickAfterWarningLimit({ socket, groupJid: chatId, participant: targetParticipant, warningCount });
+      } catch (error) {
+        logger.warn('Automatic warning-limit kick failed.', { chatId, warningCount, error: error?.message ?? String(error) });
+        escalation = { kicked: false, reason: 'kick_failed' };
+      }
+    }
     const reason = violation.reason === 'link' ? 'tautan tidak diizinkan'
       : violation.reason === 'badword' ? 'kata terlarang'
         : 'spam pesan beruntun';
     const mention = senderJid ? '@' + String(senderJid).split('@')[0] : 'anggota';
+    const actionText = escalation?.kicked
+      ? '\\n🚫 Warning melewati batas 5. Anggota otomatis dikeluarkan dari grup.'
+      : escalation?.reason === 'kick_failed'
+        ? '\\n⚠️ Batas warning terlampaui, tetapi bot gagal mengeluarkan anggota. Pastikan bot masih admin.'
+        : escalation?.reason === 'admin_exempt'
+          ? '\\nℹ️ Target admin grup tidak dikenai auto-kick.'
+          : '';
     try {
       await socket.sendMessage(chatId, {
-        text: '🛡️ *SKYVERSE GROUP SECURITY*\nPesan ' + reason + ' dihapus.\nAnggota: ' + mention + '\nWarning: ' + warningCount + '/3',
+        text: '🛡️ *SKYVERSE GROUP SECURITY*\\nPesan ' + reason + (deleted ? ' dihapus.' : ' terdeteksi, tetapi gagal dihapus.') + '\\nAnggota: ' + mention + '\\nWarning: ' + warningCount + '/' + GROUP_WARNING_LIMIT + actionText,
         mentions: senderJid ? [senderJid] : [],
       });
     } catch (error) {

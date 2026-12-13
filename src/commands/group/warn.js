@@ -1,4 +1,4 @@
-import { createGroupWarningService } from '../../services/group-warnings.js';
+import { createGroupWarningService, kickAfterWarningLimit, GROUP_WARNING_LIMIT } from '../../services/group-warnings.js';
 import { findGroupParticipant, getGroupTarget, participantMatchesAny } from '../../services/group-target.js';
 
 export const command = {
@@ -26,7 +26,22 @@ export const command = {
     const reason = ctx.parsed.args.filter((item) => !String(item).includes('@')).join(' ').trim() || 'Tidak ada alasan';
     const service = createGroupWarningService(ctx.repositories);
     const count = service.add(ctx.chatId, warningAliases);
-    await ctx.reply(`⚠️ Warning diberikan.\nTarget: @${mentionTarget.split('@')[0]}\nJumlah: ${count}\nAlasan: ${reason}`, {
+    let escalation = null;
+    if (count > GROUP_WARNING_LIMIT) {
+      try {
+        escalation = await kickAfterWarningLimit({ socket: ctx.socket, groupJid: ctx.chatId, participant, warningCount: count });
+      } catch {
+        escalation = { kicked: false, reason: 'kick_failed' };
+      }
+    }
+    const actionText = escalation?.kicked
+      ? '\\n🚫 Batas 5 warning terlampaui. Target otomatis dikeluarkan dari grup.'
+      : escalation?.reason === 'kick_failed'
+        ? '\\n⚠️ Auto-kick gagal. Pastikan bot adalah admin grup.'
+        : escalation?.reason === 'admin_exempt'
+          ? '\\nℹ️ Target adalah admin grup, sehingga tidak terkena auto-kick.'
+          : '';
+    await ctx.reply(`⚠️ Warning diberikan.\\nTarget: @${mentionTarget.split('@')[0]}\\nJumlah: ${count}/${GROUP_WARNING_LIMIT}${actionText}\\nAlasan: ${reason}`, {
       sendOptions: { mentions: [mentionTarget] },
     });
   },

@@ -3,7 +3,13 @@ const MAX_BADWORDS = 100;
 const MAX_SPAM_TRACKERS = 10_000;
 const SPAM_WINDOW_MS = 8_000;
 const SPAM_THRESHOLD = 5;
-const LINK_PATTERN = /(?:https?:\/\/|www\.|chat\.whatsapp\.com\/|(?:t\.me|telegram\.me)\/)/i;
+const DEFAULT_BADWORDS = Object.freeze([
+  'anjing', 'anjir', 'asu', 'babi', 'bangsat', 'bajingan', 'brengsek',
+  'kampret', 'keparat', 'kontol', 'memek', 'ngentot', 'jancuk',
+  'tolol', 'goblok', 'idiot', 'tai', 'fuck', 'shit', 'bitch', 'asshole',
+]);
+const DEFAULT_BADWORD_SET = new Set(DEFAULT_BADWORDS);
+const LINK_PATTERN = /(?:https?:\/\/|www\.|(?:chat\.)?whatsapp\.com\/|wa\.me\/|(?:t\.me|telegram\.me)\/|discord\.gg\/|(?:[a-z0-9-]+\.)+(?:com|net|org|id|co|io|me|gg|xyz|info|biz|app|dev|site|online|store|top|link|tv)(?:[/:?#]|\b))/i;
 
 function normalizeWord(value) {
   return String(value ?? '').trim().toLocaleLowerCase('id-ID').replace(/\s+/g, ' ');
@@ -17,66 +23,63 @@ function normalizeSettings(value) {
     antispam: parsed?.antispam === true,
     antibadword: parsed?.antibadword === true,
     badwords: [...new Set((Array.isArray(parsed?.badwords) ? parsed.badwords : [])
-      .map(normalizeWord).filter((word) => word && word.length <= 80))].slice(0, MAX_BADWORDS),
+      .map(normalizeWord).filter((word) => word && word.length <= 80 && !DEFAULT_BADWORD_SET.has(word)))].slice(0, MAX_BADWORDS),
   };
 }
 
 export function createGroupModerationService(repositories, { now = () => Date.now() } = {}) {
   const spamTrackers = new Map();
-
-  function get(groupJid) {
+  function getStored(groupJid) {
     if (!groupJid?.endsWith('@g.us')) return normalizeSettings(null);
     return normalizeSettings(repositories.settings.get('group', groupJid, SETTINGS_KEY, null));
   }
-
+  function get(groupJid) {
+    const settings = getStored(groupJid);
+    return Object.freeze({ ...settings, badwords: [...DEFAULT_BADWORDS, ...settings.badwords], defaultBadwordCount: DEFAULT_BADWORDS.length });
+  }
   function save(groupJid, settings) {
     if (!groupJid?.endsWith('@g.us')) throw new TypeError('Group JID tidak valid.');
-    const normalized = normalizeSettings(JSON.stringify(settings));
-    repositories.settings.set('group', groupJid, SETTINGS_KEY, JSON.stringify(normalized));
-    return normalized;
+    repositories.settings.set('group', groupJid, SETTINGS_KEY, JSON.stringify(normalizeSettings(JSON.stringify(settings))));
+    return get(groupJid);
   }
-
   function setFeature(groupJid, feature, enabled) {
-    if (!['antilink', 'antispam', 'antibadword'].includes(feature)) {
-      throw new TypeError('Fitur moderasi tidak dikenal.');
-    }
-    const settings = get(groupJid);
+    if (!['antilink', 'antispam', 'antibadword'].includes(feature)) throw new TypeError('Fitur moderasi tidak dikenal.');
+    const settings = getStored(groupJid);
     settings[feature] = Boolean(enabled);
     return save(groupJid, settings);
   }
-
   function addBadword(groupJid, value) {
     const word = normalizeWord(value);
     if (word.length < 2 || word.length > 80) throw new RangeError('Kata harus terdiri dari 2–80 karakter.');
-    const settings = get(groupJid);
-    if (settings.badwords.includes(word)) return { added: false, settings };
-    if (settings.badwords.length >= MAX_BADWORDS) throw new RangeError('Daftar kata terlarang sudah mencapai batas 100.');
+    if (DEFAULT_BADWORD_SET.has(word)) return { added: false, builtIn: true, settings: get(groupJid) };
+    const settings = getStored(groupJid);
+    if (settings.badwords.includes(word)) return { added: false, settings: get(groupJid) };
+    if (settings.badwords.length >= MAX_BADWORDS) throw new RangeError('Daftar kata tambahan sudah mencapai batas 100.');
     settings.badwords.push(word);
     return { added: true, settings: save(groupJid, settings) };
   }
-
   function removeBadword(groupJid, value) {
     const word = normalizeWord(value);
-    const settings = get(groupJid);
+    if (DEFAULT_BADWORD_SET.has(word)) return { removed: false, builtIn: true, settings: get(groupJid) };
+    const settings = getStored(groupJid);
     const next = settings.badwords.filter((item) => item !== word);
     const removed = next.length !== settings.badwords.length;
     settings.badwords = next;
-    return { removed, settings: removed ? save(groupJid, settings) : settings };
+    return { removed, settings: removed ? save(groupJid, settings) : get(groupJid) };
   }
-
   function checkMessage(groupJid, senderJid, text) {
     const settings = get(groupJid);
     const body = String(text ?? '').trim();
     if (!body) return null;
-
     if (settings.antilink && LINK_PATTERN.test(body)) return { reason: 'link' };
-
-    const normalizedBody = normalizeWord(body);
     if (settings.antibadword) {
-      const matched = settings.badwords.find((word) => normalizedBody.includes(word));
+      const normalizedBody = ' ' + normalizeWord(body).replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ';
+      const matched = settings.badwords.find((word) => {
+        const normalizedWord = normalizeWord(word).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+        return normalizedWord && normalizedBody.includes(' ' + normalizedWord + ' ');
+      });
       if (matched) return { reason: 'badword', matched };
     }
-
     if (settings.antispam && senderJid) {
       const key = groupJid + ':' + senderJid;
       const timestamp = now();
@@ -93,15 +96,8 @@ export function createGroupModerationService(repositories, { now = () => Date.no
         return { reason: 'spam', count: recent.length };
       }
     }
-
     return null;
   }
-
-  return Object.freeze({
-    get,
-    setFeature,
-    addBadword,
-    removeBadword,
-    checkMessage,
-  });
+  return Object.freeze({ get, setFeature, addBadword, removeBadword, checkMessage });
 }
+export const groupModerationDefaults = Object.freeze({ badwords: DEFAULT_BADWORDS, spamWindowMs: SPAM_WINDOW_MS, spamThreshold: SPAM_THRESHOLD });

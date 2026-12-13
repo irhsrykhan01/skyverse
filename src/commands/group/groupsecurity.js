@@ -19,10 +19,10 @@ export const command = {
       'Anti-link: ' + state(settings.antilink),
       'Anti-spam: ' + state(settings.antispam),
       'Anti-badword: ' + state(settings.antibadword),
-      'Kata terlarang: ' + settings.badwords.length,
+      'Kata terlarang: ' + settings.badwords.length + ' (bawaan: ' + settings.defaultBadwordCount + ')',
       '',
       'Batas anti-spam: 5 pesan / 8 detik.',
-      'Tindakan: hapus pesan dan tambahkan warning; tidak ada auto-kick.',
+      'Tindakan: hapus pesan + warning; warning ke-6 memicu auto-kick.',
     ].join('\n'));
   },
 };
