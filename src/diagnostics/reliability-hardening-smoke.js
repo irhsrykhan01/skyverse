@@ -50,6 +50,33 @@ const getClient = createProviderHttpClient({
 });
 assert.deepEqual(await getClient.requestJson('get-retry', 'https://example.invalid/read'), { ok: true });
 assert.equal(getCalls, 2, 'Idempotent GET did not retry a transient failure.');
+let circuitClock = 1_000;
+let circuitFails = true;
+const circuitClient = createProviderHttpClient({
+  fetchImpl: async () => circuitFails
+    ? new Response('temporary failure', { status: 503 })
+    : new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } }),
+  retries: 0,
+  failureThreshold: 1,
+  cooldownMs: 5_000,
+  now: () => circuitClock,
+});
+assert.equal(circuitClient.getStatus().length, 0, 'Unused provider circuits should not appear in diagnostics.');
+await assert.rejects(circuitClient.requestJson('health-provider', 'https://example.invalid/status'));
+assert.deepEqual(circuitClient.getStatus()[0], {
+  provider: 'health-provider',
+  state: 'open',
+  failures: 1,
+  retryInMs: 5_000,
+  probeInFlight: false,
+}, 'Circuit diagnostics must expose an open provider and its bounded retry delay.');
+circuitClock += 5_001;
+assert.equal(circuitClient.getStatus()[0]?.state, 'half-open', 'Expired provider circuit must be reported as half-open.');
+circuitFails = false;
+assert.deepEqual(await circuitClient.requestJson('health-provider', 'https://example.invalid/status'), { ok: true });
+assert.equal(circuitClient.getStatus()[0]?.state, 'closed', 'Successful half-open probe must close the provider circuit.');
+assert.equal(circuitClient.getStatus()[0]?.failures, 0, 'Successful half-open probe must clear provider failures.');
+
 const touchWrites = [];
 const touchEconomy = new EconomyManager({
   repositories: { users: {}, economy: {} },
