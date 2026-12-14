@@ -1,5 +1,4 @@
 import { assertBotAdminForModeration } from './_moderation-admin.js';
-import { createGroupModerationService } from '../../services/group-moderation.js';
 
 export const command = {
   name: 'antispam',
@@ -16,8 +15,7 @@ export const command = {
     const action = String(ctx.parsed.args[0]).toLowerCase();
     if (!['on', 'off'].includes(action)) throw new Error('Gunakan .antispam on|off.');
     if (action === 'on') await assertBotAdminForModeration(ctx);
-    const service = createGroupModerationService(ctx.repositories);
-    const settings = service.setFeature(ctx.chatId, 'antispam', action === 'on');
+    const settings = ctx.groupModeration.setFeature(ctx.chatId, 'antispam', action === 'on');
     await ctx.reply('Anti-spam ' + (settings.antispam ? 'diaktifkan' : 'dinonaktifkan') + '. Batas deteksi: 5 pesan dalam 8 detik.');
   },
 };
