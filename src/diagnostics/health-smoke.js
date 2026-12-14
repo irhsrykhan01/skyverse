@@ -10,7 +10,7 @@ assert.ok(health, 'The runtime health command must be registered.');
 assert.equal(registry.resolve('statusbot')?.name, 'health', 'The health alias must resolve to the same command.');
 
 assert.equal(formatHelpSuggestions('.', [{ name: 'calculator', score: 91 }]), '.calculator (91%)', 'Help suggestions must render command names rather than object values.');
-assert.equal(formatPingResponse(12), 'Kecepatan Latensi Bot: 12 ms\\nStatus: aktif', 'Ping response must display the measured WhatsApp latency.');
+assert.equal(formatPingResponse(12), 'Kecepatan Latensi Bot: 12 ms\nStatus: aktif', 'Ping response must display the measured WhatsApp latency.');
 
 const report = formatHealthReport({
   connected: true,
