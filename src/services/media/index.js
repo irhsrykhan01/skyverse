@@ -1,5 +1,6 @@
 export {
   toMp3,
+  getMediaProcessStats,
   toMp4,
   toGif,
   toCompress,
