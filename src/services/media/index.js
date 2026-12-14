@@ -15,4 +15,4 @@ export {
   toStickerWatermark,
 } from './ffmpeg.js';
 
-export { toChannelSoundSticker } from './channel-sound-sticker.js';
+export { toChannelSoundSticker, toChannelSoundStickerFromBuffers } from './channel-sound-sticker.js';
