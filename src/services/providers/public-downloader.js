@@ -499,14 +499,15 @@ export function createPublicDownloaderProvider({
     return visit(value);
   }
 
-  function makeMcpToolArgs(tool, sourceUrl, quality) {
+  function makeMcpToolArgs(tool, sourceUrl, quality, jobId = null) {
     const schema = tool?.inputSchema ?? {};
     const properties = schema.properties ?? {};
     const required = Array.isArray(schema.required) ? schema.required : [];
     const args = {};
     for (const [name, definition] of Object.entries(properties)) {
       const key = name.toLowerCase();
-      if (/(url|link|video)/.test(key)) args[name] = sourceUrl;
+      if (/(job.?id|download.?id|^id$)/.test(key) && jobId) args[name] = jobId;
+      else if (/(url|link|video)/.test(key)) args[name] = sourceUrl;
       else if (/(quality|format|resolution)/.test(key)) {
         const allowed = Array.isArray(definition?.enum) ? definition.enum : [];
         args[name] = allowed.find((value) => String(value).toLowerCase() === quality)
@@ -566,7 +567,7 @@ export function createPublicDownloaderProvider({
     let downloadUrl = findNamedUrl(output);
     const jobId = output?.job_id ?? output?.jobId ?? output?.id;
     if (!downloadUrl && jobId && statusTool) {
-      const statusArgs = makeMcpToolArgs(statusTool, sourceUrl, quality);
+      const statusArgs = makeMcpToolArgs(statusTool, sourceUrl, quality, jobId);
       for (const key of Object.keys(statusArgs)) {
         if (/(id|job)/i.test(key)) statusArgs[key] = jobId;
       }
