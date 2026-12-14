@@ -7,6 +7,7 @@ import {
   staticStickerQualityProfiles,
   gifSettings,
   compressionSettings,
+  getMediaProcessStats,
   toGif,
   toCompress,
 } from '../services/media/ffmpeg.js';
@@ -29,6 +30,11 @@ assert.deepEqual(compressionSettings({ maxWidth: 100, crf: 50 }), { maxDuration:
 
 
 
+const processStats = getMediaProcessStats();
+assert.equal(typeof processStats.active, 'number');
+assert.equal(typeof processStats.waiting, 'number');
+assert.ok(processStats.active >= 0 && processStats.active <= processStats.maxActive, 'FFmpeg active process count exceeded its configured bound.');
+assert.ok(processStats.waiting >= 0 && processStats.waiting <= processStats.maxWaiting, 'FFmpeg waiting queue exceeded its configured bound.');
 assert.equal(typeof toGif, 'function');
 assert.equal(typeof toCompress, 'function');
 const registry = await createCommandRegistry();
