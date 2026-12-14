@@ -11,6 +11,27 @@ async function run(command, args) {
   return (await runProcess(command, args)).stdout;
 }
 
+async function validateOpusAudio(path, expectedDuration) {
+  const output = await run('ffprobe', [
+    '-v', 'error',
+    '-show_entries', 'format=format_name,duration:stream=codec_type,codec_name,sample_rate,channels',
+    '-of', 'json',
+    path,
+  ]);
+  let metadata;
+  try { metadata = JSON.parse(output); }
+  catch { throw new Error('Metadata audio hasil konversi tidak valid.'); }
+  const stream = metadata.streams?.find((item) => item.codec_type === 'audio');
+  const duration = Number(metadata.format?.duration);
+  const formats = String(metadata.format?.format_name ?? '').split(',');
+  if (!stream || stream.codec_name !== 'opus' || Number(stream.sample_rate) !== 48000 || Number(stream.channels) !== 1
+    || !formats.includes('ogg') || !Number.isFinite(duration) || duration <= 0
+    || duration > expectedDuration + 0.5) {
+    throw new Error('Audio hasil konversi tidak memenuhi profil OGG Opus WhatsApp (48 kHz, mono) atau durasinya tidak valid.');
+  }
+  return duration;
+}
+
 export async function toChannelSoundSticker(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 32) {
     throw new Error('Media kosong atau tidak valid.');
@@ -41,22 +62,24 @@ export async function toChannelSoundSticker(buffer) {
     if (!hasAudio) throw new Error('Media tidak memiliki audio.');
     if (!hasVideo && !hasAudio) throw new Error('Media tidak memiliki video atau audio.');
 
-    const seconds = Math.min(sourceDuration, 30);
-    const profiles = soundStickerProfiles(seconds);
+    const rawSeconds = Math.min(sourceDuration, 30);
+    const seconds = Math.max(1, Math.round(rawSeconds));
 
     const audioArgs = [
       '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
       '-i', inputPath,
       '-map', '0:a:0',
       '-vn',
-      '-t', String(seconds),
+      '-t', String(rawSeconds),
+      '-af', 'aresample=48000:async=1,asetpts=PTS-STARTPTS',
+      '-avoid_negative_ts', 'make_zero',
       '-map_metadata', '-1',
       '-map_chapters', '-1',
       '-c:a', 'libopus',
       '-b:a', '32k',
       '-ar', '48000',
       '-ac', '1',
-      '-application', 'audio',
+      '-application', 'voip',
       '-frame_duration', '20',
       '-f', 'ogg',
       '-fs', String(MAX_AUDIO_BYTES + 1),
@@ -71,11 +94,13 @@ export async function toChannelSoundSticker(buffer) {
         if (audio.length < 100 || audio.subarray(0, 4).toString('ascii') !== 'OggS') {
           throw new Error('Audio Opus hasil konversi tidak valid.');
         }
+        const audioDuration = await validateOpusAudio(audioPath, rawSeconds);
+        if (audioDuration < 0.05) throw new Error('Audio hasil konversi terlalu singkat atau tidak memiliki sampel yang dapat diputar.');
         return { audio };
       })
       .then((result) => ({ result }), (error) => ({ error }));
 
-    const encoded = await encodeSoundStickerWebp(inputPath, stickerPath, seconds, {
+    const encoded = await encodeSoundStickerWebp(inputPath, stickerPath, rawSeconds, {
       maxBytes: MAX_STICKER_BYTES,
       buildInputArgs: (profile) => hasVideo
         ? ['-i', inputPath]
@@ -93,7 +118,7 @@ export async function toChannelSoundSticker(buffer) {
       sticker,
       audio,
       seconds,
-      trimmed: sourceDuration > seconds + 0.25,
+      trimmed: sourceDuration > rawSeconds + 0.25,
       fps: encoded.profile.fps,
       quality: encoded.profile.quality,
       resolution: encoded.profile.size,
