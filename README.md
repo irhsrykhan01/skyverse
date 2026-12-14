@@ -91,6 +91,8 @@ Use `.health` in WhatsApp to inspect the current process without exposing creden
 - WhatsApp socket identity availability and Node.js runtime
 - Message queue depth, active workers, processed messages, and queue drops
 - Process memory usage
+- FFmpeg active process count and bounded media queue
+- SQLite dirty snapshot state, flush activity, and last backup age
 - Provider circuit-breaker state and retry cooldowns
 
 The message and circuit counters are process-local and reset when SkyVerse restarts. An `open` circuit means repeated transient errors temporarily paused that provider; a successful half-open probe closes it again.
