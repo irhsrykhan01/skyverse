@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { createGroupModerationService, groupModerationDefaults } from '../services/group-moderation.js';
 import { createGroupWarningService, kickAfterWarningLimit, GROUP_WARNING_LIMIT } from '../services/group-warnings.js';
+import { command as antibadwordCommand } from '../commands/group/antibadword.js';
+import { command as badwordCommand } from '../commands/group/badword.js';
 
 const store = new Map();
 const repositories = { settings: {
@@ -30,6 +32,25 @@ assert.equal(service.checkMessage(group, sender, 'ini KATA TERLARANG ya').reason
 assert.equal(service.removeBadword(group, 'kata terlarang').removed, true);
 assert.equal(service.checkMessage(group, sender, 'ini kata terlarang'), null);
 assert.equal(service.removeBadword(group, 'anjing').builtIn, true);
+
+// The runtime command must mutate the exact moderation service used by the
+// message engine, so its cache is invalidated immediately rather than later.
+const commandContext = {
+  isGroup: true,
+  chatId: group,
+  groupModeration: service,
+  parsed: { args: ['on'] },
+  capabilities: { group: async () => ({ known: true, isAdmin: true }) },
+  reply: async () => {},
+};
+service.setFeature(group, 'antibadword', false);
+await antibadwordCommand.execute(commandContext);
+assert.equal(service.checkMessage(group, sender, 'anjing')?.reason, 'badword',
+  'Antibadword command changes must be visible immediately to the engine service.');
+commandContext.parsed.args = ['add', 'shared cache word'];
+await badwordCommand.execute(commandContext);
+assert.equal(service.checkMessage(group, sender, 'shared cache word')?.reason, 'badword',
+  'Badword command changes must invalidate the shared moderation cache immediately.');
 
 service.setFeature(group, 'antispam', true);
 for (let index = 0; index < 4; index += 1) assert.equal(service.checkMessage(group, sender, 'pesan ' + index), null);
