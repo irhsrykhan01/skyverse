@@ -295,6 +295,7 @@ h1{font-size:clamp(27px,8vw,36px);line-height:1.05;letter-spacing:-1.1px;margin:
   var busy=false;
   var finished=false;
   var winningLine=[];
+  var cpuTimer=null;
   var cells=Array.from(document.querySelectorAll('[data-cell]'));
   var statusNode=document.getElementById('status');
 
@@ -381,7 +382,8 @@ h1{font-size:clamp(27px,8vw,36px);line-height:1.05;letter-spacing:-1.1px;margin:
     return cleverMove();
   }
   function playCpu(){
-    if(finished)return;
+    cpuTimer=null;
+    if(finished||!busy)return;
     var pos=chooseCpuMove();
     if(pos===undefined||pos===null){finishRound();return;}
     board[pos]='O';
@@ -394,9 +396,10 @@ h1{font-size:clamp(27px,8vw,36px);line-height:1.05;letter-spacing:-1.1px;margin:
     board[index]='X';
     if(finishRound())return;
     busy=true;statusNode.textContent='CPU sedang berpikir...';render();
-    window.setTimeout(playCpu,300);
+    cpuTimer=window.setTimeout(playCpu,300);
   }
   function newRound(){
+    if(cpuTimer!==null){window.clearTimeout(cpuTimer);cpuTimer=null;}
     board=Array(9).fill('');busy=false;finished=false;winningLine=[];
     statusNode.textContent='Giliranmu sebagai X — pilih kotak.';
     render();
