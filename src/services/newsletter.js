@@ -108,6 +108,10 @@ async function uploadQuotedSoundSticker(context, channelJid, stickerData) {
   if (stickerBuffer.length < 16 || audioBuffer.length < 100) {
     throw new Error('Data sound sticker dari pesan asal tidak lengkap.');
   }
+  if (audioBuffer.subarray(0, 4).toString('ascii') !== 'OggS') {
+    throw new Error('Audio sound sticker Channel bukan stream OGG yang valid; pengiriman dibatalkan agar tidak terkirim bisu.');
+  }
+  const audioSeconds = Math.max(1, Math.min(30, Math.round(Number(stickerData.audioMessage.seconds) || 1)));
 
   const upload = context.socket.waUploadToServer;
   if (typeof upload !== 'function') throw new Error('Baileys media uploader tidak tersedia.');
@@ -135,7 +139,8 @@ async function uploadQuotedSoundSticker(context, channelJid, stickerData) {
     audioMessage: {
       ...audioMedia.audioMessage,
       mimetype: 'audio/ogg; codecs=opus',
-      seconds: Number(stickerData.audioMessage.seconds) || 5,
+      seconds: audioSeconds,
+      ptt: false,
     },
   };
   if (stickerData.stickerEmoji) stickerMessage.stickerEmoji = stickerData.stickerEmoji;
