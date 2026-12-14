@@ -27,6 +27,7 @@ const report = formatHealthReport({
     droppedMessages: 1,
     staleSocketMessages: 2,
   },
+  mediaProcessStats: { active: 1, maxActive: 2, waiting: 3, maxWaiting: 16 },
   providerStatuses: [
     { provider: 'downloader:tiktok', state: 'open', retryInMs: 1500 },
     { provider: 'makers:brat', state: 'closed', retryInMs: 0 },
@@ -40,6 +41,8 @@ assert.match(report, /Pesan ditolak saat antrean penuh: 1/);
 assert.match(report, /downloader:tiktok: open/);
 assert.match(report, /makers:brat: closed/);
 assert.match(report, /64\.0 MB/);
+assert.match(report, /Proses aktif: 1\/2/);
+assert.match(report, /Antrean media: 3\/16/);
 assert.doesNotMatch(report, /api[_-]?key|https?:\/\//i, 'Health output must not expose credentials or provider URLs.');
 
 console.log('Health smoke tests passed: registry, queue, memory, and provider circuit diagnostics.');
