@@ -1,0 +1,127 @@
+import { normalizeMessageContent } from '@whiskeysockets/baileys';
+
+const pendingVisuals = new Map();
+const PENDING_TTL = 10 * 60 * 1000;
+const MAX_PENDING = 100;
+
+function getQuotedMessage(message) {
+  const content = normalizeMessageContent(message?.message ?? message);
+  const context = content?.extendedTextMessage?.contextInfo
+    ?? content?.imageMessage?.contextInfo
+    ?? content?.videoMessage?.contextInfo
+    ?? content?.audioMessage?.contextInfo
+    ?? content?.stickerMessage?.contextInfo
+    ?? content?.documentMessage?.contextInfo;
+  if (!context?.quotedMessage || !context?.stanzaId) return null;
+  return {
+    key: {
+      remoteJid: message.key?.remoteJid,
+      id: context.stanzaId,
+      participant: context.participant,
+      fromMe: false,
+    },
+    message: normalizeMessageContent(context.quotedMessage) ?? context.quotedMessage,
+  };
+}
+
+function getNestedVisual(audioMessage) {
+  const audio = audioMessage?.message?.audioMessage;
+  const context = audio?.contextInfo;
+  if (!context?.quotedMessage || !context?.stanzaId) return null;
+  return {
+    key: {
+      remoteJid: audioMessage.key?.remoteJid,
+      id: context.stanzaId,
+      participant: context.participant,
+      fromMe: false,
+    },
+    message: normalizeMessageContent(context.quotedMessage) ?? context.quotedMessage,
+  };
+}
+
+function prunePending() {
+  const now = Date.now();
+  for (const [key, item] of pendingVisuals) {
+    if (item.expiresAt <= now) pendingVisuals.delete(key);
+  }
+  while (pendingVisuals.size > MAX_PENDING) pendingVisuals.delete(pendingVisuals.keys().next().value);
+}
+
+function pendingKey(ctx) {
+  return ctx.chatId + ':' + ctx.senderJid;
+}
+
+async function askForAudio(ctx, visualMessage) {
+  prunePending();
+  pendingVisuals.set(pendingKey(ctx), {
+    visualMessage,
+    expiresAt: Date.now() + PENDING_TTL,
+  });
+  await ctx.reply(
+    'Media visual sudah diterima. Sekarang kirim audio atau Voice Note sebagai balasan ke media tersebut, lalu jalankan .saudio dengan membalas pesan audio itu.\n\nAudio akan digabungkan ke gambar/stiker/video yang tadi kamu pilih.',
+  );
+}
+
+export const command = {
+  name: 'saudio',
+  description: 'Membuat Sound Sticker dari video bersuara atau menggabungkan gambar/stiker/video dengan audio terpisah.',
+  category: 'sticker',
+  aliases: ['ss', 'stikeraudio', 'stikersuara', 'ssuara', 'soundsticker', 'stikersound'],
+  usage: 'saudio (reply video, atau audio yang membalas gambar/stiker/video)',
+  permission: 'user',
+  minArgs: 0,
+  maxArgs: 0,
+  cooldown: 3000,
+  async execute(ctx) {
+    prunePending();
+    const quotedMessage = getQuotedMessage(ctx.message);
+    if (!quotedMessage) {
+      throw new Error('Reply video, gambar, stiker, atau audio terlebih dahulu. Untuk audio terpisah, kirim audio sebagai balasan ke gambar/stiker/video lalu balas audio itu dengan .saudio.');
+    }
+
+    const media = await ctx.media.download();
+    if (media.type === 'video') {
+      try {
+        const output = await ctx.media.toChannelSoundSticker(media.buffer);
+        await ctx.media.sendSoundSticker(output.sticker, output.audio, {
+          seconds: output.seconds,
+          emoji: '🎵',
+        });
+        if (output.trimmed) await ctx.reply('Video melebihi batas 30 detik. Sound Sticker menggunakan bagian awal video.');
+        return;
+      } catch (error) {
+        if (!/tidak memiliki audio/i.test(error?.message ?? '')) throw error;
+        await askForAudio(ctx, media.message);
+        return;
+      }
+    }
+
+    if (media.type === 'image' || media.type === 'sticker') {
+      await askForAudio(ctx, media.message);
+      return;
+    }
+
+    if (media.type !== 'audio') {
+      throw new Error('Format belum didukung. Gunakan video, gambar, stiker, audio, atau Voice Note.');
+    }
+
+    const visualMessage = getNestedVisual(quotedMessage)
+      ?? pendingVisuals.get(pendingKey(ctx))?.visualMessage;
+    if (!visualMessage) {
+      throw new Error('Audio ditemukan, tetapi tidak ada gambar/stiker/video sumber yang terhubung. Kirim audio sebagai balasan ke media visual, atau mulai dengan .saudio pada media visual terlebih dahulu.');
+    }
+
+    const visual = await ctx.media.download(visualMessage);
+    if (!['image', 'sticker', 'video'].includes(visual.type)) {
+      throw new Error('Media yang dibalas oleh audio bukan gambar, stiker, atau video yang didukung.');
+    }
+
+    const output = await ctx.media.toChannelSoundStickerFromBuffers(visual.buffer, media.buffer);
+    await ctx.media.sendSoundSticker(output.sticker, output.audio, {
+      seconds: output.seconds,
+      emoji: '🎵',
+    });
+    pendingVisuals.delete(pendingKey(ctx));
+    if (output.trimmed) await ctx.reply('Durasi gabungan dibatasi maksimal 30 detik.');
+  },
+};
