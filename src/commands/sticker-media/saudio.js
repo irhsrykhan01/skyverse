@@ -81,10 +81,10 @@ export const command = {
     }
 
     const media = await ctx.media.download();
-    const isVideoSource = media.type === 'video' || (media.type === 'document' && /^video\\//i.test(media.mimetype ?? ''));
+    const isVideoSource = media.type === 'video' || (media.type === 'document' && /^video\//i.test(media.mimetype ?? ''));
     const isVisualSource = media.type === 'image' || media.type === 'sticker'
-      || (media.type === 'document' && /^image\\//i.test(media.mimetype ?? ''));
-    const isAudioSource = media.type === 'audio' || (media.type === 'document' && /^audio\\//i.test(media.mimetype ?? ''));
+      || (media.type === 'document' && /^image\//i.test(media.mimetype ?? ''));
+    const isAudioSource = media.type === 'audio' || (media.type === 'document' && /^audio\//i.test(media.mimetype ?? ''));
 
     if (isVideoSource) {
       const output = await ctx.media.toChannelSoundSticker(media.buffer);
@@ -117,7 +117,7 @@ export const command = {
 
     const visual = await ctx.media.download(visualMessage, { preferMessage: true });
     if (!['image', 'sticker', 'video'].includes(visual.type)
-      && !(visual.type === 'document' && /^(image|video)\\//i.test(visual.mimetype ?? ''))) {
+      && !(visual.type === 'document' && /^(image|video)\//i.test(visual.mimetype ?? ''))) {
       throw new Error('Media yang dibalas oleh audio bukan gambar, stiker, atau video yang didukung.');
     }
 
