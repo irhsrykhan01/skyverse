@@ -207,7 +207,7 @@ export async function sendA2UITest(socket, jid) {
 
 
 function buildTicTacToeHtml() {
-  return String.raw\`<!DOCTYPE html>
+  return String.raw`<!DOCTYPE html>
 <html lang="id">
 <head>
 <meta charset="UTF-8">
@@ -415,7 +415,7 @@ h1{font-size:clamp(27px,8vw,36px);line-height:1.05;letter-spacing:-1.1px;margin:
 })();
 </script>
 </body>
-</html>\`;
+</html>`;
 }
 
 export async function sendA2UITicTacToe(socket, jid) {
