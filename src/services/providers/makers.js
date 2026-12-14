@@ -75,5 +75,5 @@ export function createMakerProvider({
     return requestMedia(client, 'prexzy-iqc', `${DEFAULT_IQC_ENDPOINT}?text=${encodeURIComponent(value)}`);
   };
 
-  return Object.freeze({ brat, bratFrames, iqc });
+  return Object.freeze({ brat, bratFrames, iqc, getStatus: client.getStatus });
 }
