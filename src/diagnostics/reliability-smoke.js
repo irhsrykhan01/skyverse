@@ -12,6 +12,11 @@ let primary;
 let restored;
 try {
   primary = await createDatabase(path, logger);
+  const initialDatabaseStatus = primary.getStatus();
+  assert.equal(initialDatabaseStatus.closed, false, 'New database must report itself as open.');
+  assert.equal(typeof initialDatabaseStatus.dirty, 'boolean', 'Database status must expose its dirty flag.');
+  assert.equal(initialDatabaseStatus.backupInProgress, false, 'Backup must not remain marked active after initialization.');
+  assert.ok(initialDatabaseStatus.lastBackupAt > 0, 'Initialization must create a verified first backup snapshot.');
   const repositoryWrites = { count: 0 };
   const repositories = createRepositories({
     exec: (...args) => { repositoryWrites.count += 1; return primary.exec(...args); },
@@ -43,11 +48,16 @@ try {
     ['backup-smoke@g.us', 'Backup Smoke', Date.now(), Date.now()],
   );
   await primary.persist();
+  assert.equal(primary.getStatus().dirty, false, 'Successful snapshot flush must clear the dirty flag.');
+  assert.equal(primary.getStatus().flushInProgress, false, 'Completed snapshot flush must clear the active flush indicator.');
   await primary.backup(true);
+  assert.ok(primary.getStatus().backupAgeMs >= 0, 'Database status must report backup age.');
+  assert.equal(primary.getStatus().backupInProgress, false, 'Completed backup must clear the active backup indicator.');
   const backupPath = primary.backupPath;
   const backupBytes = await readFile(backupPath);
   assert.ok(backupBytes.length > 100, 'SQLite backup snapshot is empty.');
   await primary.close();
+  assert.equal(primary.getStatus().closed, true, 'Closed database must expose its closed state.');
   primary = null;
 
   await writeFile(path, Buffer.from('intentionally-corrupted-sqlite-file'));
