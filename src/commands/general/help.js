@@ -1,3 +1,9 @@
+export function formatHelpSuggestions(prefix, suggestions) {
+  return (Array.isArray(suggestions) ? suggestions : [])
+    .map(({ name, score }) => `${prefix}${name} (${score}%)`)
+    .join('\\n');
+}
+
 export const command = {
   name: 'help',
   description: 'Menampilkan bantuan command SkyVerse.',
