@@ -60,12 +60,16 @@ const youtubeDownloader = createPublicDownloaderProvider({
 const youtubeResult = await youtubeDownloader.youtube('https://youtu.be/dQw4w9WgXcQ');
 assert.equal(youtubeResult.result.title, 'Authorized test video', 'Newisty metadata was not preserved.');
 assert.equal(youtubeResult.result.video, 'https://newisty.com/api/video-downloader/download/smoke-job-12345678', 'Newisty queued download URL was not normalized.');
-assert.deepEqual(youtubeCalls.map(({ host, path }) => [host, path]), [
+assert.deepEqual(youtubeCalls.slice(0, 3).map(({ host, path }) => [host, path]), [
   ['legacy-api.example', '/api/downloader/youtube'],
+  ['legacy-api.example', '/api/downloader/youtube'],
+  ['legacy-api.example', '/api/downloader/youtube'],
+], 'YouTube must exhaust the three configured legacy API bases before Newisty.');
+assert.deepEqual(youtubeCalls.slice(3).map(({ host, path }) => [host, path]), [
   ['newisty.com', '/api/video-downloader/info'],
   ['newisty.com', '/api/video-downloader/start'],
   ['newisty.com', '/api/video-downloader/progress/smoke-job-12345678'],
-], 'YouTube fallback must try the existing provider before Newisty and poll the queued job.');
+], 'Newisty must read metadata, start a queued job, and poll its progress.');
 
 const savedockCalls = [];
 const savedockDownloader = createPublicDownloaderProvider({
