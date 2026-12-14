@@ -1,5 +1,5 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { runProcess, encodeSoundStickerWebp } from './ffmpeg.js';
+import { runProcess, encodeSoundStickerWebp, toAnimatedSticker } from './ffmpeg.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { injectStickerExif } from './sticker-exif.js';
@@ -60,6 +60,19 @@ export async function toChannelSoundSticker(buffer) {
     const hasVideo = streams.some((stream) => stream.codec_type === 'video');
     const hasAudio = streams.some((stream) => stream.codec_type === 'audio');
     if (!hasVideo && !hasAudio) throw new Error('Media tidak memiliki video atau audio.');
+    if (!hasAudio) {
+      if (!hasVideo) throw new Error('Media tidak memiliki video untuk dijadikan stiker.');
+      const sticker = await toAnimatedSticker(buffer);
+      return {
+        sticker,
+        audio: null,
+        seconds: Math.min(sourceDuration, 6),
+        trimmed: sourceDuration > 6 + 0.25,
+        fps: 15,
+        resolution: 512,
+        stickerBytes: sticker.length,
+      };
+    }
 
     const rawSeconds = Math.min(sourceDuration, 30);
     const seconds = Math.max(1, Math.round(rawSeconds));
