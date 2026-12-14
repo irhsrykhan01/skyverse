@@ -10,6 +10,10 @@ assert.equal(detectAssistantIntent({ text: 'itu bagaimana cara menggunakannya?',
 assert.equal(detectAssistantIntent({ text: 'Aku lagi makan bakso nih', commands }), false);
 assert.equal(detectAssistantIntent({ text: 'Halo semua, gimana kabar?', commands }), false);
 assert.equal(detectAssistantIntent({ text: 'Tolong bantu aku dong', commands, mentionedBot: true }), true);
+assert.equal(detectAssistantIntent({ text: '1+1 berapa?', commands, mentionedBot: true }), true);
+assert.equal(detectAssistantIntent({ text: '1+1 berapa SkyVerse?', commands }), true);
+assert.equal(detectAssistantIntent({ text: 'Apa ibu kota Jepang?', commands, replyToBot: true }), true);
+assert.equal(detectAssistantIntent({ text: 'Apa ibu kota Jepang?', commands }), false);
 assert.equal(detectAssistantIntent({ text: '.menu', commands }), false);
 
 const registry = {
