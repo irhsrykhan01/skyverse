@@ -140,12 +140,18 @@ export function createMessageContext({ socket, message, command, registry, ident
       prepareWAMessageMedia({ audio: audioBuffer, mimetype: 'audio/ogg; codecs=opus', ptt: false }, { upload, jid: chatId }),
     ]);
     if (!stickerContent?.stickerMessage || !audioContent?.audioMessage) throw new Error('Gagal menyiapkan media sound sticker.');
+    const seconds = Math.max(1, Math.min(30, Math.round(Number(options.seconds) || 1)));
     const content = {
       audioStickerMessage: {
         message: {
           stickerMessage: {
             ...stickerContent.stickerMessage,
-            audioMessage: audioContent.audioMessage,
+            audioMessage: {
+              ...audioContent.audioMessage,
+              mimetype: 'audio/ogg; codecs=opus',
+              seconds,
+              ptt: false,
+            },
             stickerEmoji: options.emoji ?? '🎵',
           },
         },
