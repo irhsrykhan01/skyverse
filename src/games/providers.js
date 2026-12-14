@@ -90,6 +90,41 @@ function decodeText(value) {
     .replace(/&#x([\da-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)));
 }
 
+export async function readBoundedResponseBody(response, maxBytes) {
+  const limit = Math.max(1, Math.floor(Number(maxBytes) || 0));
+  if (!limit) throw new TypeError('Batas ukuran respons game tidak valid.');
+  const declaredLength = Number(response?.headers?.get?.('content-length') ?? 0);
+  if (Number.isFinite(declaredLength) && declaredLength > limit) {
+    await response.body?.cancel?.().catch?.(() => {});
+    throw new Error('Respons game API melewati batas ukuran yang diizinkan.');
+  }
+
+  if (!response?.body?.getReader) {
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length > limit) throw new Error('Respons game API melewati batas ukuran yang diizinkan.');
+    return buffer;
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel().catch(() => {});
+        throw new Error('Respons game API melewati batas ukuran yang diizinkan.');
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
+}
+
 function assertAllowedUrl(value, allowedHosts) {
   const url = new URL(value);
   if (url.protocol !== 'https:' || !allowedHosts.some((host) => url.hostname === host || url.hostname.endsWith('.' + host))) {
@@ -116,8 +151,7 @@ async function requestJson(value, allowedHosts) {
         error.retryable = [500, 502, 503, 504].includes(response.status);
         throw error;
       }
-      const raw = await response.text();
-      if (raw.length > 3_000_000) throw new Error('Respons game API terlalu besar.');
+      const raw = (await readBoundedResponseBody(response, 3 * 1024 * 1024)).toString('utf8');
       try {
         return JSON.parse(raw);
       } catch {
@@ -349,8 +383,8 @@ export async function fetchGameImage(value) {
     }
     const length = Number(response.headers.get('content-length') ?? 0);
     if (length > 5 * 1024 * 1024) throw new Error('Ukuran gambar game melebihi batas.');
-    const buffer = Buffer.from(await response.arrayBuffer());
-    if (!buffer.length || buffer.length > 5 * 1024 * 1024) throw new Error('Gambar game kosong atau terlalu besar.');
+    const buffer = await readBoundedResponseBody(response, 5 * 1024 * 1024);
+    if (!buffer.length) throw new Error('Gambar game kosong atau terlalu besar.');
     return { buffer, mimetype: contentType };
   } finally {
     clearTimeout(timeout);
