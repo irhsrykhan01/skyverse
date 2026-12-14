@@ -31,7 +31,7 @@ export function createRichMessage({ htmlPayload = '', text = '', trustedSources 
   if (typeof htmlPayload !== 'string' || htmlPayload.length > MAX_HTML_PAYLOAD) {
     throw new Error('Rich htmlPayload tidak valid atau terlalu besar.');
   }
-  const isStandalone = /^\\s*<!doctype html>/i.test(htmlPayload);
+  const isStandalone = /^\s*<!doctype html>/i.test(htmlPayload);
   const safeHtml = isStandalone ? validateStandaloneHtml(htmlPayload) : sanitizeRichFragment(htmlPayload);
 
   return Object.freeze({
