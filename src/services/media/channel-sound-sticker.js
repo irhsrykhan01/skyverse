@@ -131,3 +131,79 @@ export async function toChannelSoundSticker(buffer) {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
+
+
+export async function toChannelSoundStickerFromBuffers(visualBuffer, audioBuffer) {
+  if (!Buffer.isBuffer(visualBuffer) || visualBuffer.length < 16
+    || !Buffer.isBuffer(audioBuffer) || audioBuffer.length < 100) {
+    throw new Error('Media visual dan audio untuk sound sticker tidak valid.');
+  }
+
+  const dir = await mkdtemp(join(tmpdir(), 'skyverse-sound-sticker-mix-'));
+  const visualPath = join(dir, 'visual.bin');
+  const audioSourcePath = join(dir, 'source-audio.bin');
+  const mergedPath = join(dir, 'combined.mp4');
+
+  try {
+    await Promise.all([
+      writeFile(visualPath, visualBuffer),
+      writeFile(audioSourcePath, audioBuffer),
+    ]);
+    const [visualProbeText, audioProbeText] = await Promise.all([
+      run('ffprobe', [
+        '-v', 'error',
+        '-show_entries', 'format=duration:stream=codec_type',
+        '-of', 'json',
+        visualPath,
+      ]),
+      run('ffprobe', [
+        '-v', 'error',
+        '-show_entries', 'format=duration:stream=codec_type',
+        '-of', 'json',
+        audioSourcePath,
+      ]),
+    ]);
+    const visualProbe = JSON.parse(visualProbeText);
+    const audioProbe = JSON.parse(audioProbeText);
+    const audioDuration = Number(audioProbe.format?.duration);
+    const hasVisualStream = visualProbe.streams?.some((stream) => stream.codec_type === 'video');
+    const visualDuration = Number(visualProbe.format?.duration);
+    if (!Number.isFinite(audioDuration) || audioDuration <= 0
+      || !audioProbe.streams?.some((stream) => stream.codec_type === 'audio')) {
+      throw new Error('Audio tambahan tidak memiliki stream audio atau durasinya tidak dapat dibaca.');
+    }
+    if (!hasVisualStream) throw new Error('Media visual harus berupa gambar, video, atau sticker WebP.');
+    const visualIsTimed = Number.isFinite(visualDuration) && visualDuration > 0.5;
+    const duration = Math.min(30, audioDuration, visualIsTimed ? visualDuration : 30);
+    const inputArgs = visualIsTimed
+      ? ['-i', visualPath, '-i', audioSourcePath]
+      : ['-loop', '1', '-i', visualPath, '-i', audioSourcePath];
+    await run('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+      ...inputArgs,
+      '-map', '0:v:0',
+      '-map', '1:a:0',
+      '-t', String(duration),
+      '-shortest',
+      '-vf', 'scale=512:512:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=512:512,setsar=1',
+      '-r', '15',
+      '-c:v', 'libx264',
+      '-preset', 'ultrafast',
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac',
+      '-b:a', '64k',
+      '-ar', '48000',
+      '-ac', '1',
+      '-movflags', '+faststart',
+      '-f', 'mp4',
+      mergedPath,
+    ]);
+    const combined = await readFile(mergedPath);
+    if (combined.length < 128 || combined.subarray(4, 8).toString('ascii') !== 'ftyp') {
+      throw new Error('Gagal menggabungkan media visual dan audio.');
+    }
+    return await toChannelSoundSticker(combined);
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
