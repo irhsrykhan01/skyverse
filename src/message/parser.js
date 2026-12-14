@@ -1,21 +1,38 @@
 import { normalizeMessageContent } from '@whiskeysockets/baileys';
 
 function getInteractiveResponseId(content) {
-  const response = content?.interactiveResponseMessage;
-  if (!response) return '';
+  if (!content) return '';
 
-  let params = {};
-  try {
-    params = JSON.parse(response?.nativeFlowResponseMessage?.paramsJson || '{}');
-  } catch {
-    params = {};
-  }
+  const response = content.interactiveResponseMessage;
+  if (response) {
+    const nativeFlow = response.nativeFlowResponseMessage
+      ?? response.message?.nativeFlowResponseMessage
+      ?? null;
+    let params = {};
+    try {
+      const raw = nativeFlow?.paramsJson ?? response.paramsJson ?? '{}';
+      params = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw ?? {});
+    } catch {
+      params = {};
+    }
 
-  return String(
-    params.id
+    const id = params.id
+      ?? params.selectedId
+      ?? params.buttonId
+      ?? params.quick_reply_id
       ?? params.single_select_reply?.selected_row_id
       ?? params.native_flow_response?.id
-      ?? response?.body?.text
+      ?? nativeFlow?.id
+      ?? '';
+    if (id) return String(id).trim();
+  }
+
+  // Compatibility with the alternate interactive reply payloads emitted by
+  // some WhatsApp clients / Baileys versions.
+  return String(
+    content.buttonsResponseMessage?.selectedButtonId
+      ?? content.templateButtonReplyMessage?.selectedId
+      ?? content.listResponseMessage?.singleSelectReply?.selectedRowId
       ?? '',
   ).trim();
 }
