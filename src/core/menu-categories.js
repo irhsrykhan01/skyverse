@@ -3,6 +3,7 @@ export const MENU_CATEGORY_DEFINITIONS = Object.freeze([
   { key: 'admin', label: 'Admin' },
   { key: 'downloader', label: 'Downloader' },
   { key: 'general', label: 'General Menu' },
+  { key: 'explore', label: 'Explore' },
   { key: 'sticker', label: 'Sticker Maker' },
   { key: 'sticker-media', label: 'Media Tools' },
   { key: 'tools', label: 'Tools' },
