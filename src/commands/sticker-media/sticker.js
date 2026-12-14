@@ -24,7 +24,7 @@ export const command = {
   permission: 'user',
   minArgs: 0,
   maxArgs: 2,
-  cooldown: 3000,
+  cooldown: 0,
   async execute(ctx) {
     const [action, token] = ctx.parsed?.args ?? [];
 
@@ -74,9 +74,13 @@ export const command = {
       output,
       expiresAt: Date.now() + PENDING_TTL,
     });
-    await sendA2UISoundStickerChoice(ctx.socket, ctx.chatId, {
-      prefix: ctx.config.prefix,
-      token: choiceToken,
-    });
+    try {
+      await sendA2UISoundStickerChoice(ctx.socket, ctx.chatId, {
+        prefix: ctx.config.prefix,
+        token: choiceToken,
+      });
+    } catch (error) {
+      await ctx.reply('Video ini memiliki audio. Jika ingin Sound Sticker, balas pesan ini dengan ' + ctx.config.prefix + 'sticker confirm ' + choiceToken + '.');
+    }
   },
 };
