@@ -1,5 +1,3 @@
-import { createGroupModerationService } from '../../services/group-moderation.js';
-
 export const command = {
   name: 'groupsecurity',
   description: 'Melihat konfigurasi keamanan otomatis group.',
@@ -12,7 +10,7 @@ export const command = {
   cooldown: 1500,
   async execute(ctx) {
     if (!ctx.isGroup) throw new Error('Command ini hanya bisa dipakai di group.');
-    const settings = createGroupModerationService(ctx.repositories).get(ctx.chatId);
+    const settings = ctx.groupModeration.get(ctx.chatId);
     const state = (enabled) => enabled ? 'ON' : 'OFF';
     await ctx.reply([
       '*GROUP SECURITY*',
