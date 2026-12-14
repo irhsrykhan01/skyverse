@@ -201,3 +201,25 @@ export async function sendA2UITest(socket, jid) {
     ],
   });
 }
+
+
+export async function sendA2UISoundStickerChoice(socket, jid, { prefix = '.', token }) {
+  if (!/^[a-f0-9]{16,64}$/i.test(String(token ?? ''))) {
+    throw new Error('Token pilihan sound sticker tidak valid.');
+  }
+  return sendInteractive(socket, jid, {
+    title: 'Sound Sticker',
+    body: 'Video kamu memiliki audio. Mau dibuat menjadi stiker yang bisa diputar suaranya?',
+    footer: 'SkyLabs • SkyVerse',
+    buttons: [
+      button('quick_reply', {
+        display_text: 'Iya, buat yang bersuara',
+        id: prefix + 'sticker confirm ' + token,
+      }),
+      button('quick_reply', {
+        display_text: 'Tidak, stiker biasa saja',
+        id: prefix + 'sticker cancel ' + token,
+      }),
+    ],
+  });
+}
