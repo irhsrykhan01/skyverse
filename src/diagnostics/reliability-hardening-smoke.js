@@ -50,6 +50,25 @@ const getClient = createProviderHttpClient({
 });
 assert.deepEqual(await getClient.requestJson('get-retry', 'https://example.invalid/read'), { ok: true });
 assert.equal(getCalls, 2, 'Idempotent GET did not retry a transient failure.');
+
+const timeoutClient = createProviderHttpClient({
+  fetchImpl: async (_url, { signal }) => new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }),
+  timeoutMs: 1_000,
+  retries: 0,
+});
+await assert.rejects(
+  timeoutClient.requestJson('caller-signal-timeout', 'https://example.invalid/hang', {
+    signal: new AbortController().signal,
+  }),
+  (error) => error.code === 'TIMEOUT',
+  'A caller-provided AbortSignal must not disable the provider request timeout.',
+);
 let circuitClock = 1_000;
 let circuitFails = true;
 const circuitClient = createProviderHttpClient({
