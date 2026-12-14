@@ -1,3 +1,8 @@
+export function formatPingResponse(latency) {
+  const milliseconds = Math.max(0, Math.floor(Number(latency) || 0));
+  return `Kecepatan Latensi Bot: ${milliseconds} ms\\nStatus: aktif`;
+}
+
 export const command = {
   name: 'ping',
   description: 'Mengecek latensi SkyVerse.',
