@@ -2,7 +2,7 @@ import { normalizeMessageContent } from '@whiskeysockets/baileys';
 
 const pendingVisuals = new Map();
 const PENDING_TTL = 10 * 60 * 1000;
-const MAX_PENDING = 100;
+const MAX_PENDING = 20;
 
 function getQuotedMessage(message) {
   const content = normalizeMessageContent(message?.message ?? message);
