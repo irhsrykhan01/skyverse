@@ -1,39 +1,43 @@
-import { generateWAMessageFromContent, proto } from '@whiskeysockets/baileys';
+import { randomUUID } from 'node:crypto';
+import { generateWAMessageFromContent } from '@whiskeysockets/baileys';
 
-const MAX_HTML_PAYLOAD = 12000;
-const ALLOWED_HTML = /^(?:h1|h2|h3|p|div|span|b|strong|i|em|br|ul|ol|li|code|pre|a)$/i;
+const MAX_HTML_PAYLOAD = 64 * 1024;
+const EXTERNAL_RESOURCE = /(?:https?:)?\/\/|(?:src|href)\s*=\s*["']\s*(?:https?:|\/\/)|@import\b|url\s*\(\s*["']?\s*(?:https?:|\/\/)|\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\s*\(/i;
 
-function stripUnsafeHtml(html) {
-  return String(html)
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/javascript\s*:/gi, '')
-    .replace(/<([a-z0-9]+)([^>]*)>/gi, (full, tag, attrs) => {
-      if (!ALLOWED_HTML.test(tag)) return '';
-      if (tag.toLowerCase() !== 'a') return `<${tag}>`;
-      const href = String(attrs).match(/href\s*=\s*["']([^"']+)["']/i)?.[1] ?? '';
-      return href && /^https?:\/\//i.test(href) ? `<a href="${href}">` : '<a>';
-    });
+function validateStandaloneHtml(html) {
+  if (typeof html !== 'string' || html.length < 32 || html.length > MAX_HTML_PAYLOAD) {
+    throw new Error('Rich HTML harus berupa dokumen mandiri dengan ukuran maksimal 64 KB.');
+  }
+  if (!/^\s*<!doctype html>/i.test(html) || !/<html\b/i.test(html) || !/<\/html>\s*$/i.test(html)) {
+    throw new Error('Rich HTML harus berupa dokumen HTML lengkap.');
+  }
+  if (EXTERNAL_RESOURCE.test(html)) {
+    throw new Error('Rich HTML tidak boleh memuat resource eksternal atau koneksi jaringan.');
+  }
+  if (!/<meta\b[^>]*http-equiv=["']Content-Security-Policy["']/i.test(html)) {
+    throw new Error('Rich HTML wajib memiliki Content Security Policy.');
+  }
+  return html;
 }
 
 export function createRichMessage({ htmlPayload = '', text = '', trustedSources = [], actions = [] } = {}) {
-  if (typeof htmlPayload !== 'string' || htmlPayload.length > MAX_HTML_PAYLOAD) {
-    throw new Error('Rich htmlPayload tidak valid atau terlalu besar.');
+  const safeHtml = validateStandaloneHtml(htmlPayload);
+  if (Array.isArray(trustedSources) && trustedSources.length) {
+    throw new Error('Rich HTML SkyVerse harus berjalan sepenuhnya offline tanpa trusted source eksternal.');
   }
-
-  const safeHtml = stripUnsafeHtml(htmlPayload);
 
   return Object.freeze({
     htmlPayload: safeHtml,
     text: text || htmlToText(safeHtml),
-    trustedSources: [...new Set(trustedSources.filter((url) => /^https?:\/\//i.test(String(url))))],
+    trustedSources: [],
     actions: actions.map((action) => Object.freeze({ ...action })),
   });
 }
 
 export function htmlToText(html) {
   return String(html)
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
     .replace(/<br\s*\/?\s*>/gi, '\n')
     .replace(/<\/(p|div|h1|h2|h3|li|pre)>/gi, '\n')
     .replace(/<[^>]*>/g, '')
@@ -45,60 +49,52 @@ export function htmlToText(html) {
 }
 
 function htmlTitle(html) {
-  const match = String(html).match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  const match = String(html).match(/<title[^>]*>([\s\S]*?)<\/title>/i)
+    ?? String(html).match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
   return match ? htmlToText(match[1]).slice(0, 80) : '';
-}
-
-function nativeButton(name, params) {
-  return proto.Message.InteractiveMessage.NativeFlowMessage.NativeFlowButton.create({
-    name,
-    buttonParamsJson: JSON.stringify(params),
-  });
 }
 
 export async function sendRichMessage(socket, jid, richMessage, { title = '', footer = 'SkyLabs • SkyVerse' } = {}) {
   if (!socket?.user?.id) throw new Error('WhatsApp socket belum siap.');
+  if (!jid || !/@(?:g\.us|s\.whatsapp\.net|lid|hosted\.lid)$/.test(jid)) {
+    throw new Error('Tujuan Rich Response harus berupa grup atau chat pribadi WhatsApp.');
+  }
 
-  const buttons = richMessage.actions
-    .filter((action) => action?.id && action?.text)
-    .slice(0, 10)
-    .map((action) => nativeButton('quick_reply', {
-      display_text: String(action.text).slice(0, 20),
-      id: String(action.id),
-    }));
-
-  const renderedTitle = title || htmlTitle(richMessage.htmlPayload);
-  const interactiveMessage = proto.Message.InteractiveMessage.create({
-    header: renderedTitle
-      ? proto.Message.InteractiveMessage.Header.create({ title: renderedTitle, hasMediaAttachment: false })
-      : undefined,
-    body: proto.Message.InteractiveMessage.Body.create({
-      text: richMessage.text || htmlToText(richMessage.htmlPayload),
-    }),
-    footer: proto.Message.InteractiveMessage.Footer.create({ text: footer }),
-    nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
-      buttons,
-      messageParamsJson: JSON.stringify({
-        skyverseRich: {
-          version: 1,
-          renderer: 'skyverse-html',
-          htmlPayload: richMessage.htmlPayload,
-          trustedSources: richMessage.trustedSources,
+  const htmlPayload = validateStandaloneHtml(richMessage?.htmlPayload ?? '');
+  const responseId = randomUUID();
+  const unifiedResponse = {
+    __typename: 'GenAIUnifiedResponse',
+    response_id: responseId,
+    sections: [{
+      __typename: 'GenAIUnifiedResponseSection',
+      view_model: {
+        __typename: 'GenAISingleLayoutViewModel',
+        primitive: {
+          __typename: 'GenAIaeacdsnwHtmlPrimitive',
+          payload: htmlPayload,
+          trusted_sources: [],
         },
-      }),
-      messageVersion: 1,
-    }),
-  });
-
-  const waMessage = generateWAMessageFromContent(jid, {
-    viewOnceMessage: {
+      },
+    }],
+  };
+  const contextInfo = { isForwarded: true, forwardingScore: 1 };
+  const message = {
+    messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 },
+    botForwardedMessage: {
       message: {
-        messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 },
-        interactiveMessage,
+        richResponseMessage: {
+          messageType: 1,
+          submessages: [],
+          unifiedResponse: { data: Buffer.from(JSON.stringify(unifiedResponse), 'utf8') },
+          contextInfo,
+        },
       },
     },
-  }, { userJid: socket.user.id });
+  };
 
+  const waMessage = generateWAMessageFromContent(jid, message, {
+    userJid: socket.user.id,
+  });
   await socket.relayMessage(jid, waMessage.message, {
     messageId: waMessage.key.id,
   });
