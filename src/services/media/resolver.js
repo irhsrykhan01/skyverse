@@ -111,8 +111,8 @@ export function resolveMediaTarget(message) {
   return describeMedia(quoted ?? message);
 }
 
-export async function downloadResolvedMedia({ socket, message, retries = 2, logger = console }) {
-  const originalTarget = getQuotedMessage(message) ?? normalizedMessage(message);
+export async function downloadResolvedMedia({ socket, message, retries = 2, logger = console, preferMessage = false }) {
+  const originalTarget = (preferMessage ? null : getQuotedMessage(message)) ?? normalizedMessage(message);
   if (!originalTarget) throw new Error(`${USER_INPUT_MEDIA_ERROR_PREFIX}Reply/Kirimkan medianya terlebih dahulu!`);
 
   let target = originalTarget;
