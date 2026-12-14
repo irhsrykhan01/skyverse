@@ -345,22 +345,299 @@ export function createPublicDownloaderProvider({
     });
   }
 
-  async function youtube(url) {
-    const data = await socialDownload('youtube', 'youtube', normalizeYouTubeUrl(url));
-    const video = data?.mp4 ?? data?.video ?? data?.url;
-    const response = buildResponse({
-      title: data?.title ?? 'YouTube',
-      author: data?.author ?? null,
-      medias: [mediaItem(video, 'video', 'MP4 Video')],
+
+  const NEWISTY_BASE_URL = 'https://newisty.com/api';
+  const SAVEDOCK_MCP_URL = 'https://mcp.savedock.pro/mcp';
+
+  async function newistyRequest(path, { method = 'GET', body, timeoutMs = 12_000 } = {}) {
+    const url = new URL(NEWISTY_BASE_URL + path);
+    const options = {
+      method,
+      timeoutMs,
+      retries: 0,
+      headers: method === 'POST'
+        ? { 'content-type': 'application/json', accept: 'application/json' }
+        : { accept: 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      validate: (value) => Boolean(value && typeof value === 'object'),
+    };
+    const data = await requestJson(client, 'newisty-youtube', url, options);
+    apiError(data, 'Newisty');
+    return data;
+  }
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  async function newistyYoutube(sourceUrl, format) {
+    const info = await newistyRequest('/video-downloader/info', {
+      method: 'POST',
+      body: { url: sourceUrl },
     });
-    return { result: { ...response.result, video } };
+    const metadata = info?.data ?? info?.result ?? {};
+    const started = await newistyRequest('/video-downloader/start', {
+      method: 'POST',
+      body: { url: sourceUrl, format },
+    });
+    const job = started?.data ?? started?.result ?? started;
+    let downloadUrl = job?.download_url ?? job?.url ?? null;
+
+    if (job?.mode === 'direct' && downloadUrl) {
+      downloadUrl = normalizeAllowedUrl(downloadUrl, ['newisty.com'], 'Newisty mengembalikan URL download yang tidak diizinkan.');
+    } else {
+      const jobId = job?.job_id ?? job?.jobId ?? job?.id;
+      if (!jobId || !/^[A-Za-z0-9_-]{8,128}$/.test(String(jobId))) {
+        throw new Error('Newisty tidak mengembalikan job ID yang valid.');
+      }
+
+      let completed = false;
+      let lastState = 'queued';
+      // Newisty documents early 404s while the worker is picking up a job.
+      for (let attempt = 0; attempt < 16; attempt += 1) {
+        if (attempt > 0) await sleep(2_000);
+        try {
+          const progress = await newistyRequest('/video-downloader/progress/' + encodeURIComponent(jobId), {
+            timeoutMs: 8_000,
+          });
+          const state = progress?.data ?? progress?.result ?? progress;
+          lastState = String(state?.status ?? lastState).toLowerCase();
+          if (lastState === 'failed') {
+            throw new Error(String(state?.message ?? 'Proses download Newisty gagal.'));
+          }
+          if (lastState === 'done') {
+            completed = true;
+            break;
+          }
+        } catch (error) {
+          if (error?.status === 404 || /HTTP 404/.test(String(error?.message ?? ''))) continue;
+          throw error;
+        }
+      }
+      if (!completed) throw new Error('Newisty timeout saat menunggu hasil download (status terakhir: ' + lastState + ').');
+      downloadUrl = NEWISTY_BASE_URL + '/video-downloader/download/' + encodeURIComponent(jobId);
+    }
+
+    if (!isMediaUrl(downloadUrl)) throw new Error('Newisty tidak memberikan URL file hasil download.');
+    return {
+      title: metadata?.title ?? 'YouTube',
+      author: metadata?.uploader ?? metadata?.author ?? null,
+      url: downloadUrl,
+    };
+  }
+
+  function parseMcpPayload(responseText, contentType) {
+    if (/text\/event-stream/i.test(contentType)) {
+      const rows = responseText.split(/\r?\n/).filter((line) => line.startsWith('data:'));
+      for (let index = rows.length - 1; index >= 0; index -= 1) {
+        const raw = rows[index].slice(5).trim();
+        if (!raw || raw === '[DONE]') continue;
+        try { return JSON.parse(raw); } catch {}
+      }
+      throw new Error('SaveDock MCP mengirim event stream tanpa payload JSON.');
+    }
+    return JSON.parse(responseText);
+  }
+
+  async function saveDockMcpRequest(payload, sessionId = null) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error('SaveDock MCP timeout.')), 12_000);
+    try {
+      const headers = {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      };
+      if (sessionId) headers['mcp-session-id'] = sessionId;
+      const response = await fetchImpl(SAVEDOCK_MCP_URL, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      const text = await response.text();
+      if (!response.ok) throw new Error('SaveDock MCP HTTP ' + response.status + (text ? ': ' + text.slice(0, 180) : '.'));
+      if (!text.trim()) return { result: null, sessionId: response.headers.get('mcp-session-id') ?? sessionId };
+      return {
+        result: parseMcpPayload(text, response.headers.get('content-type') ?? ''),
+        sessionId: response.headers.get('mcp-session-id') ?? sessionId,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function mcpResultObject(result) {
+    if (!result) return {};
+    if (result.structuredContent && typeof result.structuredContent === 'object') return result.structuredContent;
+    const textBlocks = Array.isArray(result.content) ? result.content.filter((item) => item?.type === 'text').map((item) => item.text) : [];
+    for (const text of textBlocks) {
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed === 'object') return parsed;
+      } catch {}
+    }
+    return result;
+  }
+
+  function findNamedUrl(value, preferredKeys = ['download_url', 'downloadUrl', 'video_url', 'videoUrl', 'url']) {
+    const preferred = new Set(preferredKeys.map((key) => key.toLowerCase()));
+    const seen = new Set();
+    function visit(item, key = '') {
+      if (typeof item === 'string') return preferred.has(key.toLowerCase()) && isMediaUrl(item) ? item : null;
+      if (!item || typeof item !== 'object' || seen.has(item)) return null;
+      seen.add(item);
+      for (const [childKey, child] of Object.entries(item)) {
+        if (preferred.has(childKey.toLowerCase())) {
+          const found = visit(child, childKey);
+          if (found) return found;
+        }
+      }
+      for (const [childKey, child] of Object.entries(item)) {
+        const found = visit(child, childKey);
+        if (found) return found;
+      }
+      return null;
+    }
+    return visit(value);
+  }
+
+  function makeMcpToolArgs(tool, sourceUrl, quality) {
+    const schema = tool?.inputSchema ?? {};
+    const properties = schema.properties ?? {};
+    const required = Array.isArray(schema.required) ? schema.required : [];
+    const args = {};
+    for (const [name, definition] of Object.entries(properties)) {
+      const key = name.toLowerCase();
+      if (/(url|link|video)/.test(key)) args[name] = sourceUrl;
+      else if (/(quality|format|resolution)/.test(key)) {
+        const allowed = Array.isArray(definition?.enum) ? definition.enum : [];
+        args[name] = allowed.find((value) => String(value).toLowerCase() === quality)
+          ?? allowed.find((value) => /best|highest|720|mp4|audio|mp3/i.test(String(value)))
+          ?? (quality === 'audio-mp3' ? 'audio' : 'best');
+      }
+    }
+    const missing = required.filter((name) => args[name] === undefined);
+    if (missing.length) throw new Error('SaveDock MCP memerlukan parameter yang belum didukung: ' + missing.join(', '));
+    return args;
+  }
+
+  async function saveDockYoutube(sourceUrl, quality) {
+    let sessionId = null;
+    let id = 1;
+    const initialized = await saveDockMcpRequest({
+      jsonrpc: '2.0',
+      id: id++,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-03-26',
+        capabilities: {},
+        clientInfo: { name: 'SkyVerse', version: '1.0.0' },
+      },
+    });
+    sessionId = initialized.sessionId;
+    await saveDockMcpRequest({
+      jsonrpc: '2.0',
+      method: 'notifications/initialized',
+      params: {},
+    }, sessionId);
+    const listed = await saveDockMcpRequest({
+      jsonrpc: '2.0',
+      id: id++,
+      method: 'tools/list',
+      params: {},
+    }, sessionId);
+    sessionId = listed.sessionId ?? sessionId;
+    const tools = listed.result?.result?.tools ?? listed.result?.tools ?? [];
+    const downloadTool = tools.find((tool) => tool.name === 'download_video');
+    const statusTool = tools.find((tool) => tool.name === 'get_download_status');
+    if (!downloadTool) throw new Error('SaveDock MCP tidak menyediakan tool download_video.');
+
+    const callTool = async (tool, args) => {
+      const response = await saveDockMcpRequest({
+        jsonrpc: '2.0',
+        id: id++,
+        method: 'tools/call',
+        params: { name: tool.name, arguments: args },
+      }, sessionId);
+      sessionId = response.sessionId ?? sessionId;
+      if (response.result?.error) throw new Error(String(response.result.error.message ?? 'SaveDock MCP tool gagal.'));
+      return mcpResultObject(response.result?.result ?? response.result);
+    };
+
+    let output = await callTool(downloadTool, makeMcpToolArgs(downloadTool, sourceUrl, quality));
+    let downloadUrl = findNamedUrl(output);
+    const jobId = output?.job_id ?? output?.jobId ?? output?.id;
+    if (!downloadUrl && jobId && statusTool) {
+      const statusArgs = makeMcpToolArgs(statusTool, sourceUrl, quality);
+      for (const key of Object.keys(statusArgs)) {
+        if (/(id|job)/i.test(key)) statusArgs[key] = jobId;
+      }
+      for (let attempt = 0; attempt < 12 && !downloadUrl; attempt += 1) {
+        await sleep(2_000);
+        output = await callTool(statusTool, statusArgs);
+        downloadUrl = findNamedUrl(output);
+        const state = String(output?.status ?? '').toLowerCase();
+        if (['failed', 'error', 'cancelled'].includes(state)) {
+          throw new Error(String(output?.message ?? 'SaveDock download gagal.'));
+        }
+      }
+    }
+    if (!downloadUrl) throw new Error('SaveDock MCP tidak mengembalikan tautan download yang valid.');
+    return downloadUrl;
+  }
+
+  async function youtube(url) {
+    const sourceUrl = normalizeYouTubeUrl(url);
+    const failures = [];
+    try {
+      const data = await socialDownload('youtube', 'youtube', sourceUrl);
+      const video = data?.mp4 ?? data?.video ?? data?.url;
+      const response = buildResponse({
+        title: data?.title ?? 'YouTube',
+        author: data?.author ?? null,
+        medias: [mediaItem(video, 'video', 'MP4 Video')],
+      });
+      return { result: { ...response.result, video } };
+    } catch (error) {
+      failures.push('provider utama: ' + String(error?.message ?? error).slice(0, 160));
+    }
+    try {
+      const item = await newistyYoutube(sourceUrl, 'best-mp4');
+      return { result: { title: item.title, author: item.author, video: item.url, medias: [mediaItem(item.url, 'video', 'MP4 Video')] } };
+    } catch (error) {
+      failures.push('Newisty: ' + String(error?.message ?? error).slice(0, 160));
+    }
+    try {
+      const video = await saveDockYoutube(sourceUrl, 'best');
+      return { result: { title: 'YouTube', video, medias: [mediaItem(video, 'video', 'MP4 Video')] } };
+    } catch (error) {
+      failures.push('SaveDock: ' + String(error?.message ?? error).slice(0, 160));
+    }
+    throw new Error('YouTube: semua provider gagal. ' + failures.join(' | '));
   }
 
   async function youtubeMp3(url) {
-    const data = await socialDownload('youtube-mp3', 'youtube', normalizeYouTubeUrl(url));
-    const audio = data?.mp3 ?? data?.audio;
-    if (!isMediaUrl(audio)) throw new Error('YouTube tidak mengembalikan tautan audio MP3.');
-    return { result: { audio } };
+    const sourceUrl = normalizeYouTubeUrl(url);
+    const failures = [];
+    try {
+      const data = await socialDownload('youtube-mp3', 'youtube', sourceUrl);
+      const audio = data?.mp3 ?? data?.audio;
+      if (!isMediaUrl(audio)) throw new Error('Provider utama tidak mengembalikan tautan audio MP3.');
+      return { result: { audio, medias: [mediaItem(audio, 'audio', 'MP3 Audio')] } };
+    } catch (error) {
+      failures.push('provider utama: ' + String(error?.message ?? error).slice(0, 160));
+    }
+    try {
+      const item = await newistyYoutube(sourceUrl, 'audio-mp3');
+      return { result: { audio: item.url, medias: [mediaItem(item.url, 'audio', 'MP3 Audio')] } };
+    } catch (error) {
+      failures.push('Newisty: ' + String(error?.message ?? error).slice(0, 160));
+    }
+    try {
+      const audio = await saveDockYoutube(sourceUrl, 'audio-mp3');
+      return { result: { audio, medias: [mediaItem(audio, 'audio', 'MP3 Audio')] } };
+    } catch (error) {
+      failures.push('SaveDock: ' + String(error?.message ?? error).slice(0, 160));
+    }
+    throw new Error('YouTube MP3: semua provider gagal. ' + failures.join(' | '));
   }
 
   async function pinterest(url) {
