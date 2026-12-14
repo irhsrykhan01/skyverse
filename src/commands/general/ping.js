@@ -1,6 +1,6 @@
 export function formatPingResponse(latency) {
   const milliseconds = Math.max(0, Math.floor(Number(latency) || 0));
-  return `Kecepatan Latensi Bot: ${milliseconds} ms\\nStatus: aktif`;
+  return `Kecepatan Latensi Bot: ${milliseconds} ms\nStatus: aktif`;
 }
 
 export const command = {
@@ -19,7 +19,7 @@ export const command = {
     const started = Date.now();
     const sent = await ctx.reply('Mengukur latensi...');
     const latency = Date.now() - started;
-    const response = `Kecepatan Latensi Bot: ${latency} ms\nStatus: aktif`;
+    const response = formatPingResponse(latency);
 
     if (sent?.key) {
       try {
