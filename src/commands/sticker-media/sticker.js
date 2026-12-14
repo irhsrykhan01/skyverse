@@ -62,7 +62,7 @@ export const command = {
 
     // Generate the ordinary animated sticker first. Keep any extracted audio
     // only temporarily so the user can explicitly opt in through A2UI.
-    const output = await ctx.media.toSoundSticker(media.buffer);
+    const output = await ctx.media.toChannelSoundSticker(media.buffer);
     await ctx.media.send(output.sticker, 'sticker');
     if (!output.audio) return;
 
