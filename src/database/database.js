@@ -299,6 +299,20 @@ export async function createDatabase(databasePath, logger) {
   try { await backup(true); }
   catch (error) { logger.warn('Initial SQLite backup failed; primary database remains active.', { error: error?.message ?? String(error) }); }
 
+  function getStatus(now = Date.now()) {
+    const timestamp = Number.isFinite(Number(now)) ? Number(now) : Date.now();
+    return Object.freeze({
+      dirty,
+      flushInProgress: Boolean(flushPromise),
+      backupInProgress: Boolean(backupPromise),
+      lastBackupAt: lastBackupAt || null,
+      backupAgeMs: lastBackupAt ? Math.max(0, timestamp - lastBackupAt) : null,
+      closed,
+      autoSaveIntervalMs: 10_000,
+      backupIntervalMs: BACKUP_INTERVAL_MS,
+    });
+  }
+
   return Object.freeze({
     exec,
     transaction,
@@ -306,6 +320,7 @@ export async function createDatabase(databasePath, logger) {
     all,
     persist,
     backup,
+    getStatus,
     close,
     markDirty,
     get path() { return databasePath; },
