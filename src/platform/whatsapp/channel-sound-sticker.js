@@ -12,7 +12,7 @@ export async function relayChannelSoundSticker(socket, channelJid, stickerMessag
   if (!Number.isInteger(seconds) || seconds < 1 || seconds > 30) {
     throw new Error('Durasi AudioMessage sound sticker Channel harus berupa bilangan bulat 1–30 detik.');
   }
-  if (!/^audio\\/ogg(?:;\\s*codecs=opus)?$/i.test(String(audio.mimetype ?? ''))) {
+  if (!/^audio\/ogg(?:;\s*codecs=opus)?$/i.test(String(audio.mimetype ?? ''))) {
     throw new Error('Sound sticker Channel wajib menggunakan audio/ogg; codecs=opus.');
   }
   if (typeof socket?.relayMessage !== 'function') {
