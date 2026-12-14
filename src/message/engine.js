@@ -140,6 +140,10 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const readyChats = [];
   let activeChatWorkers = 0;
   let pendingMessages = 0;
+  let enqueuedMessages = 0;
+  let processedMessages = 0;
+  let droppedMessages = 0;
+  let staleSocketMessages = 0;
 
   function pumpMessageQueues() {
     while (activeChatWorkers < MAX_ACTIVE_CHAT_WORKERS && readyChats.length) {
@@ -158,6 +162,9 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
           // Drop work queued by a socket that has since been replaced or closed.
           if (task.socket === activeSocket) {
             await handleMessage(task.socket, task.message);
+            processedMessages += 1;
+          } else {
+            staleSocketMessages += 1;
           }
         } catch (error) {
           reportError(logger, error, { context: 'message-processing', details: { chatId } });
@@ -184,6 +191,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const chatId = message?.key?.remoteJid;
     if (!shouldQueueIncomingMessage(message)) return;
     if (pendingMessages >= MAX_PENDING_MESSAGES) {
+      droppedMessages += 1;
       logger.warn('Message queue is full; incoming message skipped.', { chatId, limit: MAX_PENDING_MESSAGES });
       return;
     }
@@ -195,6 +203,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     }
     state.messages.push({ socket, message });
     pendingMessages += 1;
+    enqueuedMessages += 1;
 
     if (!state.running && !state.scheduled) {
       state.scheduled = true;
@@ -592,6 +601,21 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     ticTacToeTimers.set(chatId, timer);
   }
 
+  function getRuntimeStats() {
+    return Object.freeze({
+      activeWorkers: activeChatWorkers,
+      maxActiveWorkers: MAX_ACTIVE_CHAT_WORKERS,
+      pendingMessages,
+      maxPendingMessages: MAX_PENDING_MESSAGES,
+      queuedChats: chatQueues.size,
+      enqueuedMessages,
+      processedMessages,
+      droppedMessages,
+      staleSocketMessages,
+      groupMetadataCacheEntries: groupMetadataCache.size,
+    });
+  }
+
   async function handleMessage(socket, message) {
     if (!message?.message) return;
     const chatId = message.key?.remoteJid;
@@ -826,7 +850,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       return;
     }
 
-    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null });
+    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, getRuntimeStats, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null });
     const permission = await context.permissionLevel(command.permission);
     if ((PERMISSION_ORDER[permission] ?? 0) < (PERMISSION_ORDER[command.permission] ?? 0)) { await context.reply('Kamu tidak memiliki izin untuk menggunakan command ini.'); return; }
     if (command.cost > 0 && !context.isOwner) {
@@ -1075,5 +1099,5 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     });
   }
 
-  return Object.freeze({ attach, handleMessage });
+  return Object.freeze({ attach, handleMessage, getRuntimeStats });
 }
