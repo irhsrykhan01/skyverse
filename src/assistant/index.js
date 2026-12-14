@@ -30,7 +30,7 @@ export function detectAssistantIntent({ text, commands = [], mentionedBot = fals
   const names = commands.map((item) => item.name).filter(Boolean);
   const hasCommand = names.some((name) => new RegExp('(?:^|\\s)\\.?' + String(name).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&') + '(?:$|\\s)', 'i').test(value));
   const help = HELP_INTENT.test(value);
-  const namedCall = /\\bsky\\s*verse\\b/i.test(value);
+  const namedCall = /\bsky\s*verse\b/i.test(value);
   // Explicitly addressing SkyVerse is a direct request, even for general questions.
   if (mentionedBot || replyToBot || namedCall) return true;
   return help && (FEATURE_CONTEXT.test(value) || hasCommand || GENERIC_HOW_TO.test(value));
