@@ -37,6 +37,7 @@ import { createDatabase } from '../database/database.js';
 import { createRepositories } from '../database/repositories.js';
 import { createAfkService } from '../services/afk.js';
 import { createGroupWarningService } from '../services/group-warnings.js';
+import { readBoundedResponseBody } from '../games/providers.js';
 import { migrateEconomySchema } from '../economy/schema.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -910,5 +911,20 @@ const ptvDescriptor = resolveMediaTarget(syntheticPtv);
 assert(ptvDescriptor?.type === 'video', 'PTV regression: ptvMessage was not classified as video.');
 assert(ptvDescriptor?.isPTV === true, 'PTV regression: isPTV flag was not preserved.');
 assert(ptvDescriptor?.message?.message?.videoMessage, 'PTV regression: ptvMessage was not normalized for downloadMediaMessage.');
+
+const boundedGameBody = await readBoundedResponseBody(new Response(
+  new ReadableStream({
+    start(controller) { controller.enqueue(Buffer.from('game-image')); controller.close(); },
+  }),
+), 32);
+assert.equal(boundedGameBody.toString(), 'game-image', 'Bounded game response reader must preserve valid small payloads.');
+
+let oversizedGameBodyCancelled = false;
+const oversizedGameResponse = new Response(new ReadableStream({
+  pull(controller) { controller.enqueue(new Uint8Array(16)); },
+  cancel() { oversizedGameBodyCancelled = true; },
+}));
+await assert.rejects(readBoundedResponseBody(oversizedGameResponse, 8), /melewati batas ukuran/i);
+assert.equal(oversizedGameBodyCancelled, true, 'Oversized game API stream must be cancelled before buffering the complete payload.');
 
 console.log(`SkyVerse smoke test passed: ${visibleCommands.length} visible commands + maker providers + multi-provider social downloaders (including Douyin and Kuaishou) + economy + games + Canvas Rich + PTV resolver tests.`);
