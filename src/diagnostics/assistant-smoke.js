@@ -12,6 +12,9 @@ assert.equal(detectAssistantIntent({ text: 'Halo semua, gimana kabar?', commands
 assert.equal(detectAssistantIntent({ text: 'Tolong bantu aku dong', commands, mentionedBot: true }), true);
 assert.equal(detectAssistantIntent({ text: '1+1 berapa?', commands, mentionedBot: true }), true);
 assert.equal(detectAssistantIntent({ text: '1+1 berapa SkyVerse?', commands }), true);
+assert.equal(detectAssistantIntent({ text: 'halo skyverse apa kabar?', commands }), true);
+assert.equal(detectAssistantIntent({ text: 'skyverse woii', commands }), true);
+assert.equal(detectAssistantIntent({ text: 'apa kabar kamu?', commands, mentionedBot: true }), true);
 assert.equal(detectAssistantIntent({ text: 'Apa ibu kota Jepang?', commands, replyToBot: true }), true);
 assert.equal(detectAssistantIntent({ text: 'Apa ibu kota Jepang?', commands }), false);
 assert.equal(detectAssistantIntent({ text: '.menu', commands }), false);
