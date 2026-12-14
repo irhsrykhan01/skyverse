@@ -760,7 +760,17 @@ try {
   } catch (error) { reminderCapRejected = /maksimal 10/i.test(error?.message ?? ''); }
   assert(reminderCapRejected, 'Reminder service did not enforce the per-user active reminder cap.');
   const economyRepositories = createRepositories(economyDatabase);
-  const economy = new EconomyManager({ repositories: economyRepositories, database: economyDatabase });
+  let economyEnsureExecCount = 0;
+  const trackedEconomyDatabase = {
+    exec(...args) {
+      economyEnsureExecCount += 1;
+      return economyDatabase.exec(...args);
+    },
+    get(...args) { return economyDatabase.get(...args); },
+    transaction(callback) { return economyDatabase.transaction(callback); },
+    persist() { return economyDatabase.persist(); },
+  };
+  const economy = new EconomyManager({ repositories: economyRepositories, database: trackedEconomyDatabase });
   const afkLid = '12345@lid';
   const afkPhone = '628123456789@s.whatsapp.net';
   economyRepositories.users.upsert({ jid: afkLid, phoneJid: afkPhone, pushName: 'AFK Alias' });
@@ -786,6 +796,10 @@ try {
   const p2 = 'smoke2@s.whatsapp.net';
   assert(economy.getWallet(p1).coins === 100, 'Economy default wallet is not 100 coins.');
   assert(economy.getWallet(p1).limit === 10, 'New wallet must start with 10 daily limits.');
+  const walletWritesAfterInitialization = economyEnsureExecCount;
+  assert(economy.getWallet(p1).coins === 100, 'Reading an initialized wallet changed the coin balance.');
+  assert(economy.getWallet(p1).limit === 10, 'Reading an initialized wallet changed the daily limit.');
+  assert.equal(economyEnsureExecCount, walletWritesAfterInitialization, 'Repeated wallet reads must not execute no-op SQLite writes.');
   const spent = economy.spendCoins(p1, 10, 'smoke');
   assert(spent.ok && spent.balance === 90, 'Economy debit contract failed.');
   const credit = economy.addCoins(p1, 10, 'smoke');
