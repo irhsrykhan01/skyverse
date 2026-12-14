@@ -91,4 +91,39 @@ const repeatedError = await assistant.explainCommandError({
 assert.equal(repeatedError, false);
 assert.equal(requestCount, 2);
 
+// The timeout must include response.json(), not stop as soon as fetch() returns.
+let bodySignal = null;
+let bodyWasAborted = false;
+const slowBodyAssistant = createSkyVerseAssistant({
+  config: baseConfig,
+  logger,
+  registry,
+  requestTimeoutMs: 5,
+  fetchImpl: async (_url, options) => ({
+    ok: true,
+    json: async () => new Promise((resolve, reject) => {
+      bodySignal = options.signal;
+      const bodyTimer = setTimeout(() => resolve({
+        candidates: [{ content: { parts: [{ text: 'Respons terlambat.' }] } }],
+      }), 40);
+      options.signal.addEventListener('abort', () => {
+        clearTimeout(bodyTimer);
+        bodyWasAborted = true;
+        const error = new Error('request aborted while reading response body');
+        error.name = 'AbortError';
+        reject(error);
+      }, { once: true });
+    }),
+  }),
+});
+const slowBodyHandled = await slowBodyAssistant.handleIncoming({
+  text: 'Bagaimana cara menggunakan fitur menu SkyVerse?',
+  chatId: '6281234567891@s.whatsapp.net',
+  senderJid: '6281234567891@s.whatsapp.net',
+  send,
+});
+assert.equal(slowBodyHandled, false, 'A Gemini response body that exceeds the timeout must not be delivered.');
+assert.ok(bodySignal?.aborted && bodyWasAborted, 'Gemini timeout must abort response-body parsing after fetch resolves.');
+
 console.log('SkyVerse Assistant smoke tests passed.');
+
