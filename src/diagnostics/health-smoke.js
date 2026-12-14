@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import { createCommandRegistry } from '../commands/registry.js';
+import { formatHealthReport } from '../commands/general/health.js';
+
+const registry = await createCommandRegistry();
+const health = registry.resolve('health');
+assert.ok(health, 'The runtime health command must be registered.');
+assert.equal(registry.resolve('statusbot')?.name, 'health', 'The health alias must resolve to the same command.');
+
+const report = formatHealthReport({
+  connected: true,
+  uptime: 65,
+  nodeVersion: 'v22.0.0',
+  memory: { rss: 1024 * 1024 * 64, heapUsed: 1024 * 1024 * 20, heapTotal: 1024 * 1024 * 32, external: 1024 * 1024 * 4 },
+  stats: {
+    activeWorkers: 2,
+    maxActiveWorkers: 4,
+    pendingMessages: 7,
+    maxPendingMessages: 250,
+    queuedChats: 3,
+    processedMessages: 100,
+    droppedMessages: 1,
+    staleSocketMessages: 2,
+  },
+  providerStatuses: [
+    { provider: 'downloader:tiktok', state: 'open', retryInMs: 1500 },
+    { provider: 'makers:brat', state: 'closed', retryInMs: 0 },
+  ],
+});
+
+assert.match(report, /identitas socket tersedia/);
+assert.match(report, /Worker aktif: 2\/4/);
+assert.match(report, /Antrean: 7\/250 pesan/);
+assert.match(report, /Pesan ditolak saat antrean penuh: 1/);
+assert.match(report, /downloader:tiktok: open/);
+assert.match(report, /makers:brat: closed/);
+assert.match(report, /64\.0 MB/);
+assert.doesNotMatch(report, /api[_-]?key|https?:\/\//i, 'Health output must not expose credentials or provider URLs.');
+
+console.log('Health smoke tests passed: registry, queue, memory, and provider circuit diagnostics.');
