@@ -4,6 +4,15 @@ const pendingVisuals = new Map();
 const PENDING_TTL = 10 * 60 * 1000;
 const MAX_PENDING = 20;
 
+function getDirectMediaContent(message) {
+  const content = normalizeMessageContent(message?.message ?? message);
+  if (!content) return null;
+  return content.videoMessage || content.ptvMessage || content.imageMessage
+    || content.stickerMessage || content.audioMessage || content.documentMessage
+    || content.documentWithCaptionMessage?.message?.documentMessage
+    ? content : null;
+}
+
 function getQuotedMessage(message) {
   const content = normalizeMessageContent(message?.message ?? message);
   const context = content?.extendedTextMessage?.contextInfo
@@ -76,11 +85,15 @@ export const command = {
   async execute(ctx) {
     prunePending();
     const quotedMessage = getQuotedMessage(ctx.message);
-    if (!quotedMessage) {
-      throw new Error('Reply video, gambar, stiker, atau audio terlebih dahulu. Untuk audio terpisah, kirim audio sebagai balasan ke gambar/stiker/video lalu balas audio itu dengan .saudio.');
+    const directMedia = getDirectMediaContent(ctx.message);
+    if (!directMedia && !quotedMessage) {
+      throw new Error('Kirim .saudio sebagai caption video/gambar/stiker/audio, atau reply media tersebut dengan .saudio. Untuk audio terpisah, kirim audio sebagai balasan ke media visual lalu reply audio itu dengan .saudio.');
     }
 
-    const media = await ctx.media.download();
+    // A caption command is attached to the media message itself. The default
+    // resolver prefers quoted media, so explicitly select the current message
+    // when it contains media; plain-text commands still resolve their quote.
+    const media = await ctx.media.download(ctx.message, { preferMessage: Boolean(directMedia) });
     const isVideoSource = media.type === 'video' || (media.type === 'document' && /^video\//i.test(media.mimetype ?? ''));
     const isVisualSource = media.type === 'image' || media.type === 'sticker'
       || (media.type === 'document' && /^image\//i.test(media.mimetype ?? ''));
