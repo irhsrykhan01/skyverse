@@ -13,6 +13,7 @@ import { loadConfig } from '../config/env.js';
 import { createProviderManager } from '../services/providers/manager.js';
 import { createMakerProvider } from '../services/providers/makers.js';
 import { normalizeYouTubeUrl, normalizeDouyinResponse } from '../services/providers/public-downloader.js';
+import { getMenuCategoryLabel, resolveMenuCategory } from '../core/menu-categories.js';
 import * as media from '../services/media/index.js';
 import { soundStickerProfiles, encodeSoundStickerWebp } from '../services/media/ffmpeg.js';
 import { injectStickerExif } from '../services/media/sticker-exif.js';
@@ -430,6 +431,24 @@ async function assertProviderHttpClient() {
   assert(yt.result.video === 'https://cdn.example/yt.mp4', 'YouTube response adapter regression.');
   const ytAudio = await downloader.youtubeMp3('https://youtu.be/Fixture123');
   assert(ytAudio.result.audio === 'https://cdn.example/yt.mp3', 'YouTube MP3 response adapter regression.');
+  const youtubeFallbackCalls = [];
+  const youtubeFallbackProvider = createPublicDownloaderProvider({
+    baseUrl: 'https://yt-primary.example',
+    fallbackBaseUrl: 'https://yt-secondary.example',
+    thirdBaseUrl: 'https://yt-tertiary.example',
+    fetchImpl: async (input) => {
+      const target = String(input);
+      youtubeFallbackCalls.push(target);
+      if (target.startsWith('https://yt-tertiary.example/api/downloader/youtube?')) {
+        return jsonResponse({ status: true, title: 'YT fallback fixture', mp4: 'https://cdn.example/yt-fallback.mp4' });
+      }
+      return jsonResponse({ status: false, message: 'Fixture provider unavailable' });
+    },
+    httpOptions: { sleep: async () => {}, random: () => 0 },
+  });
+  const ytFallback = await youtubeFallbackProvider.youtube('https://youtu.be/Fallback123');
+  assert(ytFallback.result.video === 'https://cdn.example/yt-fallback.mp4', 'YouTube must fall back to the third documented API server.');
+  assert(youtubeFallbackCalls.length === 3 && youtubeFallbackCalls[2].startsWith('https://yt-tertiary.example/'), 'YouTube fallback must try all configured API servers in order.');
   const pin = await downloader.pinterest('https://www.pinterest.com/pin/123456/');
   assert(pin.result.medias[0]?.url === 'https://cdn.example/pin.jpg', 'Pinterest response adapter regression.');
   const twitter = await downloader.twitter('https://x.com/example/status/123456789');
@@ -515,6 +534,8 @@ assert(registry.resolve('s')?.name === 'sticker', 'The .s alias must remain assi
 assert(registry.resolve('kick')?.permission === 'admin', 'Kick command must require admin permission.');
 assert(registry.resolve('reseteco')?.permission === 'owner', 'Economy reset command must require owner permission.');
 assert(registry.resolve('createcode')?.permission === 'owner', 'Redeem code creation must require owner permission.');
+assert(resolveMenuCategory('explore') === 'explore', 'Explore category must resolve from the A2UI category selector.');
+assert(getMenuCategoryLabel('explore') === 'Explore', 'Explore category must have a visible menu label.');
 const visibleNames = new Set(visibleCommands.map((command) => command.name));
 assert(['persen', 'konversi', 'readqr', 'base64', 'remind', 'shortlink'].every((name) => visibleNames.has(name)), 'One or more requested utility commands are missing.');
 assert(registry.resolve('b64')?.name === 'base64', 'Base64 alias must resolve.');
