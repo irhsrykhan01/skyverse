@@ -84,7 +84,7 @@ export async function sendRichMessage(socket, jid, richMessage, { title = '', fo
       message: {
         richResponseMessage: {
           messageType: 1,
-          submessages: [],
+          submessages: title ? [{ messageType: 2, messageText: title }] : [],
           unifiedResponse: { data: Buffer.from(JSON.stringify(unifiedResponse), 'utf8') },
           contextInfo,
         },
