@@ -54,6 +54,13 @@ export function shouldQueueIncomingMessage(message) {
   return isSupportedIncomingChat(message?.key?.remoteJid);
 }
 
+export function isMessageQueueAtCapacity(pendingMessages, chatPendingMessages, {
+  maxPending = 250,
+  maxPerChat = 50,
+} = {}) {
+  return pendingMessages >= maxPending || chatPendingMessages >= maxPerChat;
+}
+
 function displaySender(jid, phoneJid, chatId) {
   if (chatId?.endsWith('@newsletter')) return 'Channel';
   if (chatId?.endsWith('@broadcast')) return 'Broadcast';
@@ -136,6 +143,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   // to progress concurrently. The bounded queue prevents memory growth during bursts.
   const MAX_ACTIVE_CHAT_WORKERS = 4;
   const MAX_PENDING_MESSAGES = 250;
+  const MAX_PENDING_PER_CHAT = 50;
   const chatQueues = new Map();
   const readyChats = [];
   let activeChatWorkers = 0;
@@ -190,13 +198,23 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (socket !== activeSocket) return;
     const chatId = message?.key?.remoteJid;
     if (!shouldQueueIncomingMessage(message)) return;
-    if (pendingMessages >= MAX_PENDING_MESSAGES) {
+    let state = chatQueues.get(chatId);
+    const chatPendingMessages = state?.messages.length ?? 0;
+    if (isMessageQueueAtCapacity(pendingMessages, chatPendingMessages, {
+      maxPending: MAX_PENDING_MESSAGES,
+      maxPerChat: MAX_PENDING_PER_CHAT,
+    })) {
       droppedMessages += 1;
-      logger.warn('Message queue is full; incoming message skipped.', { chatId, limit: MAX_PENDING_MESSAGES });
+      logger.warn('Message queue capacity reached; incoming message skipped.', {
+        chatId,
+        globalLimit: MAX_PENDING_MESSAGES,
+        chatLimit: MAX_PENDING_PER_CHAT,
+        globalPending: pendingMessages,
+        chatPending: chatPendingMessages,
+      });
       return;
     }
 
-    let state = chatQueues.get(chatId);
     if (!state) {
       state = { messages: [], running: false, scheduled: false };
       chatQueues.set(chatId, state);
