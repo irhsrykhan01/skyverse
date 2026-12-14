@@ -4,6 +4,14 @@ function formatMegabytes(bytes) {
   return (value / (1024 * 1024)).toFixed(1) + ' MB';
 }
 
+function formatAge(milliseconds) {
+  const age = Number(milliseconds);
+  if (!Number.isFinite(age) || age < 0) return 'belum tersedia';
+  if (age < 60_000) return Math.floor(age / 1000) + ' dtk lalu';
+  if (age < 3_600_000) return Math.floor(age / 60_000) + ' mnt lalu';
+  return Math.floor(age / 3_600_000) + ' jam lalu';
+}
+
 function formatUptime(seconds) {
   const total = Math.max(0, Math.floor(Number(seconds) || 0));
   const days = Math.floor(total / 86_400);
@@ -22,6 +30,7 @@ export function formatHealthReport({
   stats = {},
   providerStatuses = [],
   mediaProcessStats = {},
+  databaseStats = {},
 } = {}) {
   const providers = Array.isArray(providerStatuses) ? providerStatuses : [];
   const lines = [
@@ -47,6 +56,12 @@ export function formatHealthReport({
     '*Media Engine (FFmpeg)*',
     'Proses aktif: ' + (Number(mediaProcessStats.active) || 0) + '/' + (Number(mediaProcessStats.maxActive) || 0),
     'Antrean media: ' + (Number(mediaProcessStats.waiting) || 0) + '/' + (Number(mediaProcessStats.maxWaiting) || 0),
+    '',
+    '*Database SQLite*',
+    'Snapshot: ' + (databaseStats.dirty ? 'menunggu disimpan' : 'bersih'),
+    'Flush: ' + (databaseStats.flushInProgress ? 'berjalan' : 'idle'),
+    'Backup: ' + formatAge(databaseStats.backupAgeMs),
+    'Backup task: ' + (databaseStats.backupInProgress ? 'berjalan' : 'idle'),
     '',
     '*Provider Circuit Breaker*',
   ];
@@ -86,6 +101,7 @@ export const command = {
       stats: ctx.runtime?.getStats?.() ?? {},
       providerStatuses,
       mediaProcessStats: ctx.media?.getProcessStats?.() ?? {},
+      databaseStats: ctx.database?.getStats?.() ?? {},
     }));
   },
 };
