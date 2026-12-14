@@ -799,7 +799,7 @@ try {
   const walletWritesAfterInitialization = economyEnsureExecCount;
   assert(economy.getWallet(p1).coins === 100, 'Reading an initialized wallet changed the coin balance.');
   assert(economy.getWallet(p1).limit === 10, 'Reading an initialized wallet changed the daily limit.');
-  assert.equal(economyEnsureExecCount, walletWritesAfterInitialization, 'Repeated wallet reads must not execute no-op SQLite writes.');
+  assert(economyEnsureExecCount === walletWritesAfterInitialization, 'Repeated wallet reads must not execute no-op SQLite writes.');
   const spent = economy.spendCoins(p1, 10, 'smoke');
   assert(spent.ok && spent.balance === 90, 'Economy debit contract failed.');
   const credit = economy.addCoins(p1, 10, 'smoke');
@@ -931,14 +931,17 @@ const boundedGameBody = await readBoundedResponseBody(new Response(
     start(controller) { controller.enqueue(Buffer.from('game-image')); controller.close(); },
   }),
 ), 32);
-assert.equal(boundedGameBody.toString(), 'game-image', 'Bounded game response reader must preserve valid small payloads.');
+assert(boundedGameBody.toString() === 'game-image', 'Bounded game response reader must preserve valid small payloads.');
 
 let oversizedGameBodyCancelled = false;
 const oversizedGameResponse = new Response(new ReadableStream({
   pull(controller) { controller.enqueue(new Uint8Array(16)); },
   cancel() { oversizedGameBodyCancelled = true; },
 }));
-await assert.rejects(readBoundedResponseBody(oversizedGameResponse, 8), /melewati batas ukuran/i);
-assert.equal(oversizedGameBodyCancelled, true, 'Oversized game API stream must be cancelled before buffering the complete payload.');
+let oversizedGameBodyRejected = false;
+try { await readBoundedResponseBody(oversizedGameResponse, 8); }
+catch (error) { oversizedGameBodyRejected = /melewati batas ukuran/i.test(error?.message ?? ''); }
+assert(oversizedGameBodyRejected, 'Oversized game API stream must be rejected.');
+assert(oversizedGameBodyCancelled, 'Oversized game API stream must be cancelled before buffering the complete payload.');
 
 console.log(`SkyVerse smoke test passed: ${visibleCommands.length} visible commands + maker providers + multi-provider social downloaders (including Douyin and Kuaishou) + economy + games + Canvas Rich + PTV resolver tests.`);
