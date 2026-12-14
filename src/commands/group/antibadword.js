@@ -1,5 +1,4 @@
 import { assertBotAdminForModeration } from './_moderation-admin.js';
-import { createGroupModerationService } from '../../services/group-moderation.js';
 
 export const command = {
   name: 'antibadword',
@@ -16,8 +15,7 @@ export const command = {
     const action = String(ctx.parsed.args[0]).toLowerCase();
     if (!['on', 'off'].includes(action)) throw new Error('Gunakan .antibadword on|off.');
     if (action === 'on') await assertBotAdminForModeration(ctx);
-    const service = createGroupModerationService(ctx.repositories);
-    const settings = service.setFeature(ctx.chatId, 'antibadword', action === 'on');
+    const settings = ctx.groupModeration.setFeature(ctx.chatId, 'antibadword', action === 'on');
     await ctx.reply('Filter kata terlarang ' + (settings.antibadword ? 'diaktifkan' : 'dinonaktifkan') + '. ' + settings.defaultBadwordCount + ' kata bawaan langsung aktif; kata tambahan bisa dimasukkan lewat .badword add <kata>.');
   },
 };
