@@ -22,12 +22,11 @@ function validateStandaloneHtml(html) {
 
 function sanitizeRichFragment(html) {
   return String(html)
-    .replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, '')
-    .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, '')
-    .replace(/\\son[a-z]+\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s>]+)/gi, '')
-    .replace(/javascript\\s*:/gi, '');
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript\s*:/gi, '');
 }
-
 export function createRichMessage({ htmlPayload = '', text = '', trustedSources = [], actions = [] } = {}) {
   if (typeof htmlPayload !== 'string' || htmlPayload.length > MAX_HTML_PAYLOAD) {
     throw new Error('Rich htmlPayload tidak valid atau terlalu besar.');
@@ -38,7 +37,7 @@ export function createRichMessage({ htmlPayload = '', text = '', trustedSources 
   return Object.freeze({
     htmlPayload: safeHtml,
     text: text || htmlToText(safeHtml),
-    trustedSources: [...new Set(trustedSources.filter((url) => /^https?:\\/\\//i.test(String(url))))],
+    trustedSources: [...new Set(trustedSources.filter((url) => /^https?:\/\//i.test(String(url))))],
     actions: actions.map((action) => Object.freeze({ ...action })),
   });
 }
