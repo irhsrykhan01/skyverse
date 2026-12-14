@@ -87,6 +87,11 @@ function readStickerExtras(stickerBytes) {
   return extras;
 }
 
+function normalizeAudioSeconds(value) {
+  const seconds = Number(value);
+  return Math.max(1, Math.min(30, Math.round(Number.isFinite(seconds) && seconds > 0 ? seconds : 1)));
+}
+
 function getStickerAndWrapper(value) {
   const wrapper = value?.audioStickerMessage ?? null;
   const nestedMessage = wrapper?.message ?? null;
@@ -117,7 +122,10 @@ export function installWAPProtoSoundStickerPatch() {
       result.audioStickerMessage = Message.FutureProofMessage.fromObject(wrapper);
     }
     if (sticker?.audioMessage && result.stickerMessage) {
-      result.stickerMessage.audioMessage = Message.AudioMessage.fromObject(sticker.audioMessage);
+      result.stickerMessage.audioMessage = Message.AudioMessage.fromObject({
+        ...sticker.audioMessage,
+        seconds: normalizeAudioSeconds(sticker.audioMessage.seconds),
+      });
       if (sticker.stickerEmoji) result.stickerMessage.stickerEmoji = String(sticker.stickerEmoji);
     }
     return result;
@@ -130,7 +138,10 @@ export function installWAPProtoSoundStickerPatch() {
       result.audioStickerMessage = Message.FutureProofMessage.toObject(wrapper, options);
     }
     if (sticker?.audioMessage && result.stickerMessage) {
-      result.stickerMessage.audioMessage = Message.AudioMessage.toObject(sticker.audioMessage, options);
+      result.stickerMessage.audioMessage = Message.AudioMessage.toObject({
+        ...sticker.audioMessage,
+        seconds: normalizeAudioSeconds(sticker.audioMessage.seconds),
+      }, options);
       if (sticker.stickerEmoji) result.stickerMessage.stickerEmoji = sticker.stickerEmoji;
     }
     return result;
@@ -138,7 +149,9 @@ export function installWAPProtoSoundStickerPatch() {
 
   Message.encode = function encodeWithSoundSticker(value, writer) {
     const { wrapper, nestedMessage, sticker } = getStickerAndWrapper(value);
-    const audio = sticker?.audioMessage;
+    const audio = sticker?.audioMessage
+      ? { ...sticker.audioMessage, seconds: normalizeAudioSeconds(sticker.audioMessage.seconds) }
+      : null;
     if (!sticker || !audio) return originalEncode.call(this, value, writer);
 
     // The public wire format is Message.audioStickerMessage (field 134), whose
