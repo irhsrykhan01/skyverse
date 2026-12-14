@@ -50,7 +50,7 @@ export function buildAssistantKnowledge(registry, prefix = '.') {
   });
 }
 
-export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = fetch }) {
+export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = fetch, requestTimeoutMs = REQUEST_TIMEOUT_MS }) {
   const cache = new Map();
   const cooldowns = new Map();
   const inFlight = new Set();
@@ -78,8 +78,9 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
     inFlight.add(rateKey); cooldowns.set(rateKey, now + USER_COOLDOWN_MS);
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      const timer = setTimeout(() => controller.abort(), Math.max(1, Number(requestTimeoutMs) || REQUEST_TIMEOUT_MS));
       let response;
+      let payload;
       try {
         response = await fetchImpl('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(config.geminiApiKey), {
           method: 'POST', headers: { 'content-type': 'application/json' }, signal: controller.signal,
@@ -89,9 +90,13 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
             generationConfig: { temperature: 0.4, maxOutputTokens: MAX_OUTPUT_TOKENS, thinkingConfig: { thinkingLevel: 'MINIMAL' } },
           }),
         });
+        if (!response.ok) {
+          logger.warn('SkyVerse Assistant Gemini request failed.', { status: response.status });
+          return null;
+        }
+        // Keep the abort timer active while the response body is being consumed.
+        payload = await response.json();
       } finally { clearTimeout(timer); }
-      if (!response.ok) { logger.warn('SkyVerse Assistant Gemini request failed.', { status: response.status }); return null; }
-      const payload = await response.json();
       const answer = formatAssistantAnswer(payload?.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join(' '), 1600);
       if (!answer) return null;
       cache.set(cacheKey, { text: answer, expiresAt: Date.now() + CACHE_TTL_MS }); prune();
