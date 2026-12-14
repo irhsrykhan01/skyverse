@@ -4,7 +4,7 @@ const pendingVisuals = new Map();
 const PENDING_TTL = 10 * 60 * 1000;
 const MAX_PENDING = 20;
 
-function getDirectMediaContent(message) {
+export function getDirectMediaContent(message) {
   const content = normalizeMessageContent(message?.message ?? message);
   if (!content) return null;
   return content.videoMessage || content.ptvMessage || content.imageMessage
