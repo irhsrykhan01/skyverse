@@ -1,7 +1,7 @@
 export function formatHelpSuggestions(prefix, suggestions) {
   return (Array.isArray(suggestions) ? suggestions : [])
     .map(({ name, score }) => `${prefix}${name} (${score}%)`)
-    .join('\\n');
+    .join('\n');
 }
 
 export const command = {
