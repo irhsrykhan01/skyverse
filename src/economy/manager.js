@@ -25,10 +25,15 @@ export class EconomyManager {
     if (!id) throw new Error('Economy user ID wajib diisi.');
     this.repositories.users.upsert({ jid: id, ...options });
     const now = Date.now();
-    this.database.exec('INSERT OR IGNORE INTO economy_wallets (user_jid, daily_limit, bonus_limit, updated_at) VALUES (?, ?, 0, ?)', [id, this.dailyLimit, now]);
     const today = todayWIB(now);
-    const wallet = this.database.get('SELECT last_daily_reset FROM economy_wallets WHERE user_jid=?', [id]);
-    if (wallet?.last_daily_reset !== today) this.database.exec('UPDATE economy_wallets SET daily_limit=?,last_daily_reset=?,updated_at=? WHERE user_jid=?', [this.dailyLimit,today,now,id]);
+    let wallet = this.database.get('SELECT last_daily_reset FROM economy_wallets WHERE user_jid=?', [id]);
+    if (!wallet) {
+      this.database.exec('INSERT OR IGNORE INTO economy_wallets (user_jid, daily_limit, bonus_limit, updated_at) VALUES (?, ?, 0, ?)', [id, this.dailyLimit, now]);
+      wallet = this.database.get('SELECT last_daily_reset FROM economy_wallets WHERE user_jid=?', [id]);
+    }
+    if (wallet?.last_daily_reset !== today) {
+      this.database.exec('UPDATE economy_wallets SET daily_limit=?,last_daily_reset=?,updated_at=? WHERE user_jid=?', [this.dailyLimit, today, now, id]);
+    }
     return this.repositories.users.get(id);
   }
   getWallet(id, options = {}) {
