@@ -2,11 +2,9 @@
 
 A modern, modular, and extensible WhatsApp bot built with Node.js and Baileys.
 
-## Status
+## Implemented foundations
 
-**Stage 2 — WhatsApp Core**
-
-The current codebase includes the application foundation and WhatsApp core:
+SkyVerse is a modular WhatsApp bot with the following implemented foundations:
 
 - Node.js 20+ runtime baseline
 - ES modules
@@ -19,6 +17,12 @@ The current codebase includes the application foundation and WhatsApp core:
 - Optional pairing-code login with QR fallback
 - Automatic reconnect with bounded backoff
 - Graceful shutdown handling
+- Dynamic command registry with access tiers, cooldowns, and aliases
+- Group moderation, Anti-Delete, welcome/goodbye, attendance, and warning services
+- Media conversion, sticker generation, Sound Sticker, and bounded FFmpeg workers
+- Downloader, maker, and background-removal connectors with retries and circuit breakers
+- Economy, game sessions, reminders, and the optional Gemini support assistant
+- Runtime diagnostics through `.health`
 
 ## Development
 
@@ -80,6 +84,16 @@ The assistant uses local intent detection; ordinary conversation is not sent to 
 - Responses may be cached briefly and per-user cooldowns limit repeated API calls.
 - AI explanations are informational; they do not diagnose or repair runtime problems automatically.
 - Do not share passwords, OTPs, private account data, or API keys with the assistant.
+
+## Runtime health diagnostics
+
+Use `.health` in WhatsApp to inspect the current process without exposing credentials or provider URLs. It reports:
+- WhatsApp socket identity availability and Node.js runtime
+- Message queue depth, active workers, processed messages, and queue drops
+- Process memory usage
+- Provider circuit-breaker state and retry cooldowns
+
+The message and circuit counters are process-local and reset when SkyVerse restarts. An `open` circuit means repeated transient errors temporarily paused that provider; a successful half-open probe closes it again.
 
 ## Verification
 
