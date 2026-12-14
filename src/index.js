@@ -90,6 +90,7 @@ async function main() {
     repositories,
     economy,
     providers,
+    database,
     attendance,
     reminders,
   });
