@@ -3,7 +3,7 @@ import { sendA2UISoundStickerChoice } from '../../platform/whatsapp/a2ui.js';
 
 const pendingSoundStickers = new Map();
 const PENDING_TTL = 2 * 60 * 1000;
-const MAX_PENDING = 100;
+const MAX_PENDING = 20;
 
 function prunePending() {
   const now = Date.now();
@@ -62,7 +62,15 @@ export const command = {
 
     // Generate the ordinary animated sticker first. Keep any extracted audio
     // only temporarily so the user can explicitly opt in through A2UI.
-    const output = await ctx.media.toChannelSoundSticker(media.buffer);
+    let output;
+    try {
+      output = await ctx.media.toChannelSoundSticker(media.buffer);
+    } catch (error) {
+      const ordinarySticker = await ctx.media.toAnimatedSticker(media.buffer);
+      await ctx.media.send(ordinarySticker, 'sticker');
+      await ctx.reply('Stiker biasa berhasil dibuat. Audio video tidak dapat diproses menjadi Sound Sticker kali ini.');
+      return;
+    }
     await ctx.media.send(output.sticker, 'sticker');
     if (!output.audio) return;
 
