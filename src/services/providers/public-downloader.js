@@ -485,7 +485,7 @@ export function createPublicDownloaderProvider({
     function visit(item, key = '') {
       if (typeof item === 'string') {
         if (preferred.has(key.toLowerCase()) && isMediaUrl(item)) return item;
-        if (key.toLowerCase() === 'text') return item.match(/https?:\\/\\/[^\\s<>"']+/i)?.[0] ?? null;
+        if (key.toLowerCase() === 'text') return item.match(/https?:\/\/[^\s<>"']+/i)?.[0] ?? null;
         return null;
       }
       if (!item || typeof item !== 'object' || seen.has(item)) return null;
