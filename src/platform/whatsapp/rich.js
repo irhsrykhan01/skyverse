@@ -20,16 +20,25 @@ function validateStandaloneHtml(html) {
   return html;
 }
 
+function sanitizeRichFragment(html) {
+  return String(html)
+    .replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, '')
+    .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, '')
+    .replace(/\\son[a-z]+\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s>]+)/gi, '')
+    .replace(/javascript\\s*:/gi, '');
+}
+
 export function createRichMessage({ htmlPayload = '', text = '', trustedSources = [], actions = [] } = {}) {
-  const safeHtml = validateStandaloneHtml(htmlPayload);
-  if (Array.isArray(trustedSources) && trustedSources.length) {
-    throw new Error('Rich HTML SkyVerse harus berjalan sepenuhnya offline tanpa trusted source eksternal.');
+  if (typeof htmlPayload !== 'string' || htmlPayload.length > MAX_HTML_PAYLOAD) {
+    throw new Error('Rich htmlPayload tidak valid atau terlalu besar.');
   }
+  const isStandalone = /^\\s*<!doctype html>/i.test(htmlPayload);
+  const safeHtml = isStandalone ? validateStandaloneHtml(htmlPayload) : sanitizeRichFragment(htmlPayload);
 
   return Object.freeze({
     htmlPayload: safeHtml,
     text: text || htmlToText(safeHtml),
-    trustedSources: [],
+    trustedSources: [...new Set(trustedSources.filter((url) => /^https?:\\/\\//i.test(String(url))))],
     actions: actions.map((action) => Object.freeze({ ...action })),
   });
 }
@@ -60,6 +69,7 @@ export async function sendRichMessage(socket, jid, richMessage, { title = '', fo
     throw new Error('Tujuan Rich Response harus berupa grup atau chat pribadi WhatsApp.');
   }
 
+  if (richMessage?.trustedSources?.length) throw new Error('Rich WebView SkyVerse tidak mendukung trusted source eksternal.');
   const htmlPayload = validateStandaloneHtml(richMessage?.htmlPayload ?? '');
   const responseId = randomUUID();
   const unifiedResponse = {
