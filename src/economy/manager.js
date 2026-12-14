@@ -28,9 +28,11 @@ export class EconomyManager {
     const today = todayWIB(now);
     let wallet = this.database.get('SELECT last_daily_reset FROM economy_wallets WHERE user_jid=?', [id]);
     if (!wallet) {
-      this.database.exec('INSERT OR IGNORE INTO economy_wallets (user_jid, daily_limit, bonus_limit, updated_at) VALUES (?, ?, 0, ?)', [id, this.dailyLimit, now]);
+      this.database.exec('INSERT OR IGNORE INTO economy_wallets (user_jid, daily_limit, bonus_limit, last_daily_reset, updated_at) VALUES (?, ?, 0, ?, ?)', [id, this.dailyLimit, today, now]);
       wallet = this.database.get('SELECT last_daily_reset FROM economy_wallets WHERE user_jid=?', [id]);
     }
+    // The initial row is created with today's reset marker, so only an existing
+    // wallet from a previous day needs an update.
     if (wallet?.last_daily_reset !== today) {
       this.database.exec('UPDATE economy_wallets SET daily_limit=?,last_daily_reset=?,updated_at=? WHERE user_jid=?', [this.dailyLimit, today, now, id]);
     }
