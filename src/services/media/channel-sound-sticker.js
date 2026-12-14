@@ -59,7 +59,6 @@ export async function toChannelSoundSticker(buffer) {
     const streams = Array.isArray(probe.streams) ? probe.streams : [];
     const hasVideo = streams.some((stream) => stream.codec_type === 'video');
     const hasAudio = streams.some((stream) => stream.codec_type === 'audio');
-    if (!hasAudio) throw new Error('Media tidak memiliki audio.');
     if (!hasVideo && !hasAudio) throw new Error('Media tidak memiliki video atau audio.');
 
     const rawSeconds = Math.min(sourceDuration, 30);
@@ -87,7 +86,7 @@ export async function toChannelSoundSticker(buffer) {
     ];
 
     // Start audio conversion alongside the sticker encode.
-    const audioResultPromise = run('ffmpeg', audioArgs)
+    const audioResultPromise = hasAudio ? run('ffmpeg', audioArgs)
       .then(async () => {
         if ((await stat(audioPath)).size > MAX_AUDIO_BYTES) throw new Error('Audio hasil kompresi melewati batas 950 KB.');
         const audio = await readFile(audioPath);
@@ -98,7 +97,7 @@ export async function toChannelSoundSticker(buffer) {
         if (audioDuration < 0.05) throw new Error('Audio hasil konversi terlalu singkat atau tidak memiliki sampel yang dapat diputar.');
         return { audio };
       })
-      .then((result) => ({ result }), (error) => ({ error }));
+      .then((result) => ({ result }), (error) => ({ error })) : null;
 
     const encoded = await encodeSoundStickerWebp(inputPath, stickerPath, rawSeconds, {
       maxBytes: MAX_STICKER_BYTES,
@@ -110,9 +109,9 @@ export async function toChannelSoundSticker(buffer) {
     if (sticker.length > MAX_STICKER_BYTES) {
       throw new Error('Sound sticker melewati batas 500 KB setelah metadata EXIF ditambahkan.');
     }
-    const audioResult = await audioResultPromise;
-    if (audioResult.error) throw audioResult.error;
-    const audio = audioResult.result.audio;
+    const audioResult = audioResultPromise ? await audioResultPromise : null;
+    if (audioResult?.error) throw audioResult.error;
+    const audio = audioResult?.result?.audio ?? null;
 
     return {
       sticker,
