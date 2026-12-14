@@ -81,19 +81,17 @@ export const command = {
 
     const media = await ctx.media.download();
     if (media.type === 'video') {
-      try {
-        const output = await ctx.media.toChannelSoundSticker(media.buffer);
-        await ctx.media.sendSoundSticker(output.sticker, output.audio, {
-          seconds: output.seconds,
-          emoji: '🎵',
-        });
-        if (output.trimmed) await ctx.reply('Video melebihi batas 30 detik. Sound Sticker menggunakan bagian awal video.');
-        return;
-      } catch (error) {
-        if (!/tidak memiliki audio/i.test(error?.message ?? '')) throw error;
+      const output = await ctx.media.toChannelSoundSticker(media.buffer);
+      if (!output.audio) {
         await askForAudio(ctx, media.message);
         return;
       }
+      await ctx.media.sendSoundSticker(output.sticker, output.audio, {
+        seconds: output.seconds,
+        emoji: '🎵',
+      });
+      if (output.trimmed) await ctx.reply('Video melebihi batas 30 detik. Sound Sticker menggunakan bagian awal video.');
+      return;
     }
 
     if (media.type === 'image' || media.type === 'sticker') {
