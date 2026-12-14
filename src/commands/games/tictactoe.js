@@ -36,7 +36,7 @@ export const command = {
   async execute(ctx) {
     const args = Array.isArray(ctx.parsed?.args) ? ctx.parsed.args : [];
     const mode = String(args[0] ?? '').trim().toLowerCase();
-    if (mode && !['ai', 'cpu'].includes(mode)) {
+    if (mode && !['ai', 'cpu'].includes(mode) && !mode.startsWith('@')) {
       await ctx.reply('Mode tidak dikenal. Gunakan .tictactoe, .tictactoe ai, atau .tictactoe cpu. Untuk PvP, tag atau reply pesan anggota grup.');
       return;
     }
