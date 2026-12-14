@@ -175,13 +175,24 @@ export function createProviderHttpClient({
 
     try {
       for (let attempt = 0; attempt <= (retryAllowed ? retryCount : 0); attempt += 1) {
+        const requestController = new AbortController();
+        const requestTimer = setTimeout(() => {
+          const timeoutError = new Error('Provider request timed out.');
+          timeoutError.name = 'TimeoutError';
+          requestController.abort(timeoutError);
+        }, requestTimeout);
+        requestTimer.unref?.();
+        const abortFromCaller = () => requestController.abort(options.signal?.reason);
+        if (options.signal?.aborted) abortFromCaller();
+        else options.signal?.addEventListener('abort', abortFromCaller, { once: true });
+
         try {
           const response = await fetchImpl(url, {
             method,
             headers: options.headers,
             body: options.body,
             redirect: options.redirect ?? 'error',
-            signal: options.signal ?? AbortSignal.timeout(requestTimeout),
+            signal: requestController.signal,
           });
 
           const buffer = await readBoundedBody(response, responseLimit);
@@ -241,12 +252,16 @@ export function createProviderHttpClient({
               cause: error,
             });
 
-          const canRetry = retryAllowed && transientError(lastError) && attempt < retryCount;
+          const canRetry = retryAllowed && !options.signal?.aborted
+            && transientError(lastError) && attempt < retryCount;
           if (!canRetry) break;
 
           const exponential = Math.min(3_000, 350 * (2 ** attempt));
           const jitter = Math.floor(Math.max(0, Math.min(1, random())) * 250);
           await sleep(Math.min(5_000, Math.max(lastError.retryAfterMs || 0, exponential + jitter)));
+        } finally {
+          clearTimeout(requestTimer);
+          options.signal?.removeEventListener('abort', abortFromCaller);
         }
       }
 
