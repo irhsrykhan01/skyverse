@@ -767,6 +767,7 @@ try {
       return economyDatabase.exec(...args);
     },
     get(...args) { return economyDatabase.get(...args); },
+    all(...args) { return economyDatabase.all(...args); },
     transaction(callback) { return economyDatabase.transaction(callback); },
     persist() { return economyDatabase.persist(); },
   };
