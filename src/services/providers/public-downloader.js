@@ -241,12 +241,21 @@ export function createPublicDownloaderProvider({
     .map((value) => String(value ?? '').replace(/\/+$/, ''))
     .filter(Boolean))];
 
-  async function socialDownload(provider, endpoint, sourceUrl) {
+  async function socialDownload(provider, endpoint, sourceUrl, {
+    timeoutMs = 45_000,
+    retries = 2,
+    serverIndexes = null,
+  } = {}) {
     const failures = [];
-    for (const [index, apiBase] of apiBases.entries()) {
+    const selectedBases = Array.isArray(serverIndexes)
+      ? serverIndexes.map((index) => apiBases[index]).filter(Boolean)
+      : apiBases;
+    for (const [index, apiBase] of selectedBases.entries()) {
       try {
         const url = withUrl(apiBase + '/api/downloader/' + endpoint, sourceUrl);
         const data = await requestJson(client, 'social-api:' + provider + ':' + index, url, {
+          timeoutMs,
+          retries,
           validate: (value) => Boolean(value && typeof value === 'object'),
         });
         apiError(data, provider);
@@ -258,16 +267,24 @@ export function createPublicDownloaderProvider({
     throw new Error(provider + ': semua server API gratis gagal (' + failures.map((error) => String(error?.message ?? error).slice(0, 120)).join(' | ') + ').');
   }
 
+  const TIKTOK_PROVIDER_TIMEOUT_MS = 15_000;
+
   async function tikwm(url) {
     const endpoint = withUrl(tikwmUrl, url);
     endpoint.searchParams.set('hd', '1');
-    return normalizeTikwm(await requestJson(client, 'tikwm', endpoint));
+    return normalizeTikwm(await requestJson(client, 'tikwm', endpoint, {
+      timeoutMs: TIKTOK_PROVIDER_TIMEOUT_MS,
+      retries: 0,
+    }));
   }
 
   async function tiktokWorker(sourceUrl) {
     const endpoint = new URL(tiktokWorkerUrl);
     endpoint.searchParams.set('down', sourceUrl);
-    const data = await requestJson(client, 'tiktok-worker', endpoint);
+    const data = await requestJson(client, 'tiktok-worker', endpoint, {
+      timeoutMs: TIKTOK_PROVIDER_TIMEOUT_MS,
+      retries: 0,
+    });
     apiError(data, 'TikTok Worker');
     const item = data?.data ?? data?.result ?? data;
     const video = item?.download_url ?? item?.video_url ?? item?.video ?? item?.play ?? item?.hdplay;
@@ -289,8 +306,16 @@ export function createPublicDownloaderProvider({
     const providers = [
       ['tikwm', () => tikwm(sourceUrl)],
       ['sl-bjs-worker', () => tiktokWorker(sourceUrl)],
-      ['btch-primary', () => socialDownload('tiktok', 'tiktok', sourceUrl).then((data) => normalizeGenericSocial(data, 'TikTok'))],
-      ['btch-fallback', () => socialDownload('tiktok-fallback', 'ttdl', sourceUrl).then((data) => normalizeGenericSocial(data, 'TikTok'))],
+      ['btch-primary', () => socialDownload('tiktok', 'tiktok', sourceUrl, {
+        timeoutMs: TIKTOK_PROVIDER_TIMEOUT_MS,
+        retries: 0,
+        serverIndexes: [0],
+      }).then((data) => normalizeGenericSocial(data, 'TikTok'))],
+      ['btch-fallback', () => socialDownload('tiktok-fallback', 'ttdl', sourceUrl, {
+        timeoutMs: TIKTOK_PROVIDER_TIMEOUT_MS,
+        retries: 0,
+        serverIndexes: [Math.min(1, apiBases.length - 1)],
+      }).then((data) => normalizeGenericSocial(data, 'TikTok'))],
     ];
     const failures = [];
     for (const [name, run] of providers) {
