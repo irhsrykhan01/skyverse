@@ -3,6 +3,7 @@ import { createProviderHttpClient } from './http.js';
 const USER_AGENT = 'SkyVerseDownloader/1.0 (+WhatsApp bot)';
 const DEFAULT_SOCIAL_API_BASE = 'https://backend1.tioo.eu.org';
 const DEFAULT_SOCIAL_API_FALLBACK_BASE = 'https://backend4.tioo.eu.org';
+const DEFAULT_SOCIAL_API_THIRD_BASE = 'https://backend3.tioo.eu.org';
 const DEFAULT_TIKWM_API = 'https://www.tikwm.com/api/';
 const DEFAULT_TIKTOK_WORKER_API = 'https://tdownv4.sl-bjs.workers.dev/';
 
@@ -223,6 +224,7 @@ function normalizeTikwm(data) {
 export function createPublicDownloaderProvider({
   baseUrl = DEFAULT_SOCIAL_API_BASE,
   fallbackBaseUrl = DEFAULT_SOCIAL_API_FALLBACK_BASE,
+  thirdBaseUrl = DEFAULT_SOCIAL_API_THIRD_BASE,
   tikwmUrl = DEFAULT_TIKWM_API,
   tiktokWorkerUrl = DEFAULT_TIKTOK_WORKER_API,
   fetchImpl = globalThis.fetch,
@@ -237,7 +239,7 @@ export function createPublicDownloaderProvider({
     cooldownMs: 20_000,
     ...httpOptions,
   });
-  const apiBases = [...new Set([baseUrl, fallbackBaseUrl]
+  const apiBases = [...new Set([baseUrl, fallbackBaseUrl, thirdBaseUrl]
     .map((value) => String(value ?? '').replace(/\/+$/, ''))
     .filter(Boolean))];
 
