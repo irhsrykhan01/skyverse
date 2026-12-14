@@ -64,7 +64,7 @@ export function isGroupAdminParticipant(participants, ...senderAliases) {
   return Boolean(participant?.admin);
 }
 
-export function createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, getRuntimeStats, getDatabaseStats, attendance, reminders, scheduleAttendance, scheduleReminder, cancelScheduledReminder, resolveNewsletterMessage, resolveLidPhoneJid }) {
+export function createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, groupModeration, getRuntimeStats, getDatabaseStats, attendance, reminders, scheduleAttendance, scheduleReminder, cancelScheduledReminder, resolveNewsletterMessage, resolveLidPhoneJid }) {
   const chatId = message.key?.remoteJid ?? '';
   const senderJid = resolveSenderJid(message, socket);
   const directPhoneJid = resolveSenderPhoneJid(message, senderJid, resolveLidPhoneJid);
@@ -172,7 +172,7 @@ export function createMessageContext({ socket, message, command, registry, ident
   }
 
   return Object.freeze({
-    socket, message, config, registry, command, parsed, providers, repositories, economy, reminders, scheduleReminder, cancelScheduledReminder,
+    socket, message, config, registry, command, parsed, providers, repositories, economy, groupModeration, reminders, scheduleReminder, cancelScheduledReminder,
     runtime: Object.freeze({ getStats: typeof getRuntimeStats === 'function' ? getRuntimeStats : () => null }),
     database: Object.freeze({ getStats: typeof getDatabaseStats === 'function' ? getDatabaseStats : () => null }),
     chatId, chatType, senderJid, senderPhoneJid, senderNumber: userNumber,
