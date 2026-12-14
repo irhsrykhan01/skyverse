@@ -797,6 +797,7 @@ try {
   const p2 = 'smoke2@s.whatsapp.net';
   assert(economy.getWallet(p1).coins === 100, 'Economy default wallet is not 100 coins.');
   assert(economy.getWallet(p1).limit === 10, 'New wallet must start with 10 daily limits.');
+  assert(economyEnsureExecCount === 1, 'A new wallet must be initialized with one SQLite write.');
   const walletWritesAfterInitialization = economyEnsureExecCount;
   assert(economy.getWallet(p1).coins === 100, 'Reading an initialized wallet changed the coin balance.');
   assert(economy.getWallet(p1).limit === 10, 'Reading an initialized wallet changed the daily limit.');
