@@ -82,7 +82,7 @@ function userInputMessage(error) {
   return prefix ? message.slice(prefix.length).trim() : null;
 }
 
-export function createMessageEngine({ config, logger, identity, registry, repositories, economy, providers, attendance, reminders }) {
+export function createMessageEngine({ config, logger, identity, registry, repositories, economy, providers, database, attendance, reminders }) {
   const assistant = createSkyVerseAssistant({ config, logger, registry });
   const seen = createMessageDeduplicator({ ttlMs: 60_000, maxEntries: MAX_SEEN_MESSAGES });
   const cooldowns = new Map();
