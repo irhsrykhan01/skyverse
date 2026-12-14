@@ -45,8 +45,10 @@ assert.equal(disabled.enabled, false);
 
 // A normal assistant answer must not consume the separate command-error allowance.
 let requestCount = 0;
-const fetchImpl = async () => {
+let capturedRequest = '';
+const fetchImpl = async (_url, options) => {
   requestCount += 1;
+  capturedRequest = options.body;
   return {
     ok: true,
     json: async () => ({
@@ -64,6 +66,9 @@ const incomingHandled = await assistant.handleIncoming({
   send,
 });
 assert.equal(incomingHandled, true);
+assert.match(capturedRequest, /paling banyak satu rekomendasi command/i);
+assert.match(capturedRequest, /Jangan pernah menyarankan \.calculator untuk jokes/i);
+assert.match(capturedRequest, /jokes.*\.quiz/s);
 const errorExplained = await assistant.explainCommandError({
   commandName: 'tiktok',
   safeMessage: 'Provider sedang tidak tersedia.',
