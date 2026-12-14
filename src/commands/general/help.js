@@ -22,7 +22,7 @@ export const command = {
         const suggestions = ctx.registry.suggest(requested);
         await ctx.reply(
           suggestions.length
-            ? `Command tidak ditemukan. Mungkin maksud kamu:\n${suggestions.map(({ name, score }) => `${ctx.config.prefix}${name} (${score}%)`).join('\n')}`
+            ? `Command tidak ditemukan. Mungkin maksud kamu:\n${formatHelpSuggestions(ctx.config.prefix, suggestions)}`
             : `Command ${ctx.config.prefix}${requested} tidak ditemukan.`,
         );
         return;
