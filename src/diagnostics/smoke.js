@@ -1,4 +1,5 @@
 import { createCommandRegistry } from '../commands/registry.js';
+import { getDirectMediaContent } from '../commands/sticker-media/saudio.js';
 import { formatSafeAuthPath, resolveSafeAuthPath } from '../platform/whatsapp/auth.js';
 import { relayChannelSoundSticker } from '../platform/whatsapp/channel-sound-sticker.js';
 import { isLikelyProviderMediaBuffer, downloadMediaSource, replyWithProviderMedia } from '../services/providers/media-response.js';
@@ -59,6 +60,11 @@ const typoSuggestions = suggestNameMatches('calculatr', ['calculator', 'calculat
 assert(typoSuggestions[0]?.name === 'calculator' && typoSuggestions[0]?.score > 80, 'Typo helper must rank the closest command and expose a high similarity percentage.');
 assert(typoSuggestions.every((item) => Number.isInteger(item.score) && item.score >= 45 && item.score <= 100), 'Typo helper similarity scores must be bounded percentages.');
 assert(suggestNameMatches('zzzzzz', ['menu', 'ping']).length === 0, 'Typo helper must not suggest unrelated commands.');
+
+const captionVideoMessage = { message: { videoMessage: { caption: '.saudio', mimetype: 'video/mp4' } } };
+assert(getDirectMediaContent(captionVideoMessage)?.videoMessage?.caption === '.saudio', 'SAudio must recognize video media carrying the command in its caption.');
+assert(getDirectMediaContent({ message: { imageMessage: { caption: '.saudio' } } })?.imageMessage, 'SAudio must recognize image media carrying the command in its caption.');
+assert(getDirectMediaContent({ message: { conversation: '.saudio' } }) === null, 'Plain-text SAudio commands must continue resolving quoted media.');
 
 assert(isSupportedIncomingChat('120363000000000000@g.us'), 'Group message routing must be enabled.');
 assert(isSupportedIncomingChat('628123456789@s.whatsapp.net'), 'Private message routing must be enabled.');
