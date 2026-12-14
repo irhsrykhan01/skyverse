@@ -25,7 +25,8 @@ function getQuotedMessage(message) {
 }
 
 function getNestedVisual(audioMessage) {
-  const audio = audioMessage?.message?.audioMessage;
+  const content = audioMessage?.message;
+  const audio = content?.audioMessage ?? content?.documentMessage;
   const context = audio?.contextInfo;
   if (!context?.quotedMessage || !context?.stanzaId) return null;
   return {
@@ -80,7 +81,12 @@ export const command = {
     }
 
     const media = await ctx.media.download();
-    if (media.type === 'video') {
+    const isVideoSource = media.type === 'video' || (media.type === 'document' && /^video\\//i.test(media.mimetype ?? ''));
+    const isVisualSource = media.type === 'image' || media.type === 'sticker'
+      || (media.type === 'document' && /^image\\//i.test(media.mimetype ?? ''));
+    const isAudioSource = media.type === 'audio' || (media.type === 'document' && /^audio\\//i.test(media.mimetype ?? ''));
+
+    if (isVideoSource) {
       const output = await ctx.media.toChannelSoundSticker(media.buffer);
       if (!output.audio) {
         await askForAudio(ctx, media.message);
@@ -94,12 +100,12 @@ export const command = {
       return;
     }
 
-    if (media.type === 'image' || media.type === 'sticker') {
+    if (isVisualSource) {
       await askForAudio(ctx, media.message);
       return;
     }
 
-    if (media.type !== 'audio') {
+    if (!isAudioSource) {
       throw new Error('Format belum didukung. Gunakan video, gambar, stiker, audio, atau Voice Note.');
     }
 
@@ -110,7 +116,8 @@ export const command = {
     }
 
     const visual = await ctx.media.download(visualMessage, { preferMessage: true });
-    if (!['image', 'sticker', 'video'].includes(visual.type)) {
+    if (!['image', 'sticker', 'video'].includes(visual.type)
+      && !(visual.type === 'document' && /^(image|video)\\//i.test(visual.mimetype ?? ''))) {
       throw new Error('Media yang dibalas oleh audio bukan gambar, stiker, atau video yang didukung.');
     }
 
