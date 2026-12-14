@@ -275,5 +275,20 @@ export function createProviderHttpClient({
     return request(provider, url, { ...options, responseType: 'buffer' });
   }
 
-  return Object.freeze({ request, requestJson, requestBuffer });
+  function getStatus() {
+    const timestamp = now();
+    return [...circuits.entries()].map(([provider, state]) => Object.freeze({
+      provider,
+      state: state.openUntil > timestamp
+        ? 'open'
+        : state.openUntil > 0
+          ? 'half-open'
+          : 'closed',
+      failures: state.failures,
+      retryInMs: Math.max(0, state.openUntil - timestamp),
+      probeInFlight: Boolean(state.probeInFlight),
+    }));
+  }
+
+  return Object.freeze({ request, requestJson, requestBuffer, getStatus });
 }
