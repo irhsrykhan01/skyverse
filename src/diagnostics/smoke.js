@@ -7,7 +7,7 @@ import { extractInviteCode } from '../services/newsletter.js';
 import { findGroupParticipant, participantMatchesAny, getGroupTarget } from '../services/group-target.js';
 import { resolveGroupTargetJids } from '../services/group.js';
 import { classifyDownloaderMedia, fetchPublicMedia, isPrivateAddress, createPinnedLookup, uniqueDownloaderMediaItems } from '../services/providers/downloader-response.js';
-import { getIncomingChatKind, isSupportedIncomingChat, shouldQueueIncomingMessage } from '../message/engine.js';
+import { getIncomingChatKind, isSupportedIncomingChat, shouldQueueIncomingMessage, isMessageQueueAtCapacity } from '../message/engine.js';
 import { createMessageContext, resolveSenderJid, resolveSenderPhoneJid, isGroupAdminParticipant } from '../message/context.js';
 import { loadConfig } from '../config/env.js';
 import { createProviderManager } from '../services/providers/manager.js';
@@ -81,6 +81,9 @@ assert(shouldQueueIncomingMessage({ key: { remoteJid: '123456789@hosted.lid' } }
 assert(shouldQueueIncomingMessage({ key: { remoteJid: '123456789@newsletter' } }), 'Channel messages must enter the queue.');
 assert(!shouldQueueIncomingMessage({ key: { remoteJid: 'status@broadcast' } }), 'Status messages must not enter the queue.');
 assert(!shouldQueueIncomingMessage(null), 'Malformed messages must not enter the queue.');
+assert(!isMessageQueueAtCapacity(249, 49), 'Message queue must accept work below global and per-chat limits.');
+assert(isMessageQueueAtCapacity(250, 0), 'Message queue must enforce the global pending limit.');
+assert(isMessageQueueAtCapacity(0, 50), 'Message queue must enforce per-chat backpressure so one busy chat cannot monopolize pending slots.');
 const safeAuth = resolveSafeAuthPath('./sessions/whatsapp', process.cwd());
 assert(safeAuth === resolve(process.cwd(), './sessions/whatsapp'), 'Safe auth path resolver changed a valid session directory.');
 assert(formatSafeAuthPath('./sessions/whatsapp', process.cwd()) === './sessions/whatsapp', 'Safe auth path formatter exposed or changed the relative session location.');
