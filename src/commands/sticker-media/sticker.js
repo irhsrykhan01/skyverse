@@ -18,7 +18,7 @@ export const command = {
     }
     const output = await ctx.media.toSoundSticker(media.buffer);
     if (output.audio) {
-      await ctx.media.sendSoundSticker(output.sticker, output.audio);
+      await ctx.media.sendSoundSticker(output.sticker, output.audio, { seconds: output.seconds, emoji: '🎵' });
       if (output.trimmed) await ctx.reply(`Video sumber melebihi batas 30 detik. Sound sticker dibuat dari ${output.seconds.toFixed(1)} detik pertama.`);
     } else await ctx.media.send(output.sticker, 'sticker');
   },
