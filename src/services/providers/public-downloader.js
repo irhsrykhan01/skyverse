@@ -392,11 +392,12 @@ export function createPublicDownloaderProvider({
       let completed = false;
       let lastState = 'queued';
       // Newisty documents early 404s while the worker is picking up a job.
-      for (let attempt = 0; attempt < 16; attempt += 1) {
-        if (attempt > 0) await sleep(2_000);
+      const pollDeadline = Date.now() + 25_000;
+      for (let attempt = 0; attempt < 16 && Date.now() < pollDeadline; attempt += 1) {
+        if (attempt > 0) await sleep(Math.min(2_000, Math.max(0, pollDeadline - Date.now())));
         try {
           const progress = await newistyRequest('/video-downloader/progress/' + encodeURIComponent(jobId), {
-            timeoutMs: 8_000,
+            timeoutMs: 5_000,
           });
           const state = progress?.data ?? progress?.result ?? progress;
           lastState = String(state?.status ?? lastState).toLowerCase();
@@ -439,7 +440,7 @@ export function createPublicDownloaderProvider({
 
   async function saveDockMcpRequest(payload, sessionId = null) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(new Error('SaveDock MCP timeout.')), 12_000);
+    const timer = setTimeout(() => controller.abort(new Error('SaveDock MCP timeout.')), 7_000);
     try {
       const headers = {
         'content-type': 'application/json',
@@ -453,6 +454,7 @@ export function createPublicDownloaderProvider({
         signal: controller.signal,
       });
       const text = await response.text();
+      if (text.length > 1024 * 1024) throw new Error('SaveDock MCP response melewati batas ukuran.');
       if (!response.ok) throw new Error('SaveDock MCP HTTP ' + response.status + (text ? ': ' + text.slice(0, 180) : '.'));
       if (!text.trim()) return { result: null, sessionId: response.headers.get('mcp-session-id') ?? sessionId };
       return {
@@ -481,7 +483,11 @@ export function createPublicDownloaderProvider({
     const preferred = new Set(preferredKeys.map((key) => key.toLowerCase()));
     const seen = new Set();
     function visit(item, key = '') {
-      if (typeof item === 'string') return preferred.has(key.toLowerCase()) && isMediaUrl(item) ? item : null;
+      if (typeof item === 'string') {
+        if (preferred.has(key.toLowerCase()) && isMediaUrl(item)) return item;
+        if (key.toLowerCase() === 'text') return item.match(/https?:\\/\\/[^\\s<>"']+/i)?.[0] ?? null;
+        return null;
+      }
       if (!item || typeof item !== 'object' || seen.has(item)) return null;
       seen.add(item);
       for (const [childKey, child] of Object.entries(item)) {
@@ -571,8 +577,9 @@ export function createPublicDownloaderProvider({
       for (const key of Object.keys(statusArgs)) {
         if (/(id|job)/i.test(key)) statusArgs[key] = jobId;
       }
-      for (let attempt = 0; attempt < 12 && !downloadUrl; attempt += 1) {
-        await sleep(2_000);
+      const statusDeadline = Date.now() + 18_000;
+      for (let attempt = 0; attempt < 8 && !downloadUrl && Date.now() < statusDeadline; attempt += 1) {
+        await sleep(Math.min(2_000, Math.max(0, statusDeadline - Date.now())));
         output = await callTool(statusTool, statusArgs);
         downloadUrl = findNamedUrl(output);
         const state = String(output?.status ?? '').toLowerCase();
