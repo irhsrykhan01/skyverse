@@ -185,7 +185,12 @@ export async function toChannelSoundStickerFromBuffers(visualBuffer, audioBuffer
       throw new Error('Audio tambahan tidak memiliki stream audio atau durasinya tidak dapat dibaca.');
     }
     if (!hasVisualStream) throw new Error('Media visual harus berupa gambar, video, atau sticker WebP.');
-    const visualIsTimed = Number.isFinite(visualDuration) && visualDuration > 0.5;
+    const signature = visualBuffer.subarray(0, 12);
+    const isVideoContainer = signature.subarray(4, 8).toString('ascii') === 'ftyp'
+      || signature.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))
+      || (signature.subarray(0, 4).toString('ascii') === 'RIFF' && signature.subarray(8, 12).toString('ascii') !== 'WEBP')
+      || signature.subarray(0, 4).toString('ascii') === 'GIF8';
+    const visualIsTimed = isVideoContainer || (Number.isFinite(visualDuration) && visualDuration > 0.5);
     const duration = Math.min(30, audioDuration, visualIsTimed ? visualDuration : 30);
     const inputArgs = visualIsTimed
       ? ['-i', visualPath, '-i', audioSourcePath]
