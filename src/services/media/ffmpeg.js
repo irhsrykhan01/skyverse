@@ -17,6 +17,15 @@ const MAX_WAITING_PROCESSES = 16;
 let activeProcesses = 0;
 const processWaiters = [];
 
+export function getMediaProcessStats() {
+  return Object.freeze({
+    active: activeProcesses,
+    maxActive: MAX_ACTIVE_PROCESSES,
+    waiting: processWaiters.length,
+    maxWaiting: MAX_WAITING_PROCESSES,
+  });
+}
+
 async function acquireProcessSlot() {
   if (activeProcesses < MAX_ACTIVE_PROCESSES) {
     activeProcesses += 1;
