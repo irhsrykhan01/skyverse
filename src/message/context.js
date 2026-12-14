@@ -174,6 +174,7 @@ export function createMessageContext({ socket, message, command, registry, ident
   return Object.freeze({
     socket, message, config, registry, command, parsed, providers, repositories, economy, reminders, scheduleReminder, cancelScheduledReminder,
     runtime: Object.freeze({ getStats: typeof getRuntimeStats === 'function' ? getRuntimeStats : () => null }),
+    database: Object.freeze({ getStats: typeof getDatabaseStats === 'function' ? getDatabaseStats : () => null }),
     chatId, chatType, senderJid, senderPhoneJid, senderNumber: userNumber,
     user: refreshedUser, isGroup, isChannel, isBroadcast, isPrivate, isOwner,
     capabilities, getGroupMetadata, isAdmin, permissionLevel, reply, react, read, sendPresence,
