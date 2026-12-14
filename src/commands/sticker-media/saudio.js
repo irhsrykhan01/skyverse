@@ -111,7 +111,7 @@ export const command = {
       throw new Error('Audio ditemukan, tetapi tidak ada gambar/stiker/video sumber yang terhubung. Kirim audio sebagai balasan ke media visual, atau mulai dengan .saudio pada media visual terlebih dahulu.');
     }
 
-    const visual = await ctx.media.download(visualMessage);
+    const visual = await ctx.media.download(visualMessage, { preferMessage: true });
     if (!['image', 'sticker', 'video'].includes(visual.type)) {
       throw new Error('Media yang dibalas oleh audio bukan gambar, stiker, atau video yang didukung.');
     }
