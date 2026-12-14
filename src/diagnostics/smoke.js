@@ -242,12 +242,18 @@ const channelRelayCapture = {};
 await relayChannelSoundSticker({
   generateMessageTag: () => 'CHANNEL-STICKER-SMOKE',
   relayMessage: async (...args) => { channelRelayCapture.args = args; },
-}, '123456789@newsletter', { mimetype: 'image/webp', audioMessage: { mimetype: 'audio/ogg; codecs=opus' } });
+}, '123456789@newsletter', { mimetype: 'image/webp', audioMessage: { mimetype: 'audio/ogg; codecs=opus', seconds: 1 } });
 const [relayJid, relayPayload, relayOptions] = channelRelayCapture.args ?? [];
 assert(relayJid === '123456789@newsletter', 'Sound sticker Channel relay used the wrong destination.');
 assert(relayPayload?.audioStickerMessage?.message?.stickerMessage?.audioMessage, 'Sound sticker Channel envelope is missing audioStickerMessage.');
 assert(relayPayload?.messageContextInfo?.messageSecret?.length === 32, 'Sound sticker Channel envelope has an invalid message secret.');
 assert(relayOptions?.messageId === 'CHANNEL-STICKER-SMOKE', 'Sound sticker Channel relay did not use the generated message tag.');
+assert(relayPayload.audioStickerMessage.message.stickerMessage.audioMessage.seconds === 1, 'Channel sound sticker relay must preserve an integer audio duration.');
+let invalidChannelSoundDurationRejected = false;
+try {
+  await relayChannelSoundSticker({ relayMessage: async () => {} }, '123456789@newsletter', { mimetype: 'image/webp', audioMessage: { mimetype: 'audio/ogg; codecs=opus', seconds: 0 } });
+} catch (error) { invalidChannelSoundDurationRejected = /bilangan bulat 1/.test(error?.message ?? ''); }
+assert(invalidChannelSoundDurationRejected, 'Channel relay accepted a zero-second sound sticker audio payload.');
 assertReconnectPolicy();
 assertBoundedCachePolicy();
 await assertProviderHttpClient();
