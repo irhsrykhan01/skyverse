@@ -21,6 +21,7 @@ export function formatHealthReport({
   memory = process.memoryUsage(),
   stats = {},
   providerStatuses = [],
+  mediaProcessStats = {},
 } = {}) {
   const providers = Array.isArray(providerStatuses) ? providerStatuses : [];
   const lines = [
@@ -42,6 +43,10 @@ export function formatHealthReport({
     'RSS: ' + formatMegabytes(memory.rss),
     'Heap: ' + formatMegabytes(memory.heapUsed) + ' / ' + formatMegabytes(memory.heapTotal),
     'External: ' + formatMegabytes(memory.external),
+    '',
+    '*Media Engine (FFmpeg)*',
+    'Proses aktif: ' + (Number(mediaProcessStats.active) || 0) + '/' + (Number(mediaProcessStats.maxActive) || 0),
+    'Antrean media: ' + (Number(mediaProcessStats.waiting) || 0) + '/' + (Number(mediaProcessStats.maxWaiting) || 0),
     '',
     '*Provider Circuit Breaker*',
   ];
@@ -80,6 +85,7 @@ export const command = {
       connected: Boolean(ctx.socket?.user?.id),
       stats: ctx.runtime?.getStats?.() ?? {},
       providerStatuses,
+      mediaProcessStats: ctx.media?.getProcessStats?.() ?? {},
     }));
   },
 };
