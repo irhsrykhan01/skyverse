@@ -181,7 +181,6 @@ export function createProviderHttpClient({
           timeoutError.name = 'TimeoutError';
           requestController.abort(timeoutError);
         }, requestTimeout);
-        requestTimer.unref?.();
         const abortFromCaller = () => requestController.abort(options.signal?.reason);
         if (options.signal?.aborted) abortFromCaller();
         else options.signal?.addEventListener('abort', abortFromCaller, { once: true });
