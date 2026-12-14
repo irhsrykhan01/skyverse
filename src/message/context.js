@@ -120,7 +120,7 @@ export function createMessageContext({ socket, message, command, registry, ident
   async function react(emoji = '👍') { return socket.sendMessage(chatId, { react: { text: emoji, key: message.key } }); }
   async function read() { if (message.key?.id) return socket.readMessages([message.key]); }
   async function sendPresence(type) { return socket.sendPresenceUpdate(type, chatId); }
-  async function downloadMedia(targetMessage = message) { return downloadResolvedMedia({ socket, message: targetMessage, retries: 2, logger: console }); }
+  async function downloadMedia(targetMessage = message, options = {}) { return downloadResolvedMedia({ socket, message: targetMessage, retries: 2, logger: console, preferMessage: options.preferMessage === true }); }
   async function sendMedia(buffer, type, options = {}) {
     if (!Buffer.isBuffer(buffer) || buffer.length < 16) throw new Error('Media hasil proses kosong atau tidak valid.');
     const payload = type === 'sticker' ? { sticker: buffer }
