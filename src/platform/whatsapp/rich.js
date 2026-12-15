@@ -57,12 +57,23 @@ export function htmlToText(html) {
     .trim();
 }
 
-function getProtoType(name) {
-  const type = proto?.[name] ?? proto?.Message?.[name];
-  if (!type || typeof type.create !== 'function') {
-    throw new Error('Skema WAProto ' + name + ' tidak tersedia pada @whiskeysockets/baileys yang terpasang.');
+function requireProtoType(owner, name, label) {
+  const type = owner?.[name];
+  if (!type || typeof type.create !== 'function' || typeof type.encode !== 'function' || typeof type.decode !== 'function') {
+    throw new Error('WAProto ' + label + ' tidak tersedia atau tidak lengkap pada @whiskeysockets/baileys 7.0.0-rc14.');
   }
   return type;
+}
+
+function getRichProtoTypes() {
+  return {
+    Message: requireProtoType(proto, 'Message', 'Message'),
+    RichMessage: requireProtoType(proto, 'AIRichResponseMessage', 'AIRichResponseMessage'),
+    RichSubMessage: requireProtoType(proto, 'AIRichResponseSubMessage', 'AIRichResponseSubMessage'),
+    UnifiedResponse: requireProtoType(proto, 'AIRichResponseUnifiedResponse', 'AIRichResponseUnifiedResponse'),
+    ContextInfo: requireProtoType(proto, 'ContextInfo', 'ContextInfo'),
+    FutureProofMessage: requireProtoType(proto.Message, 'FutureProofMessage', 'Message.FutureProofMessage'),
+  };
 }
 
 function buildUnifiedResponse(htmlPayload, responseId) {
@@ -83,70 +94,87 @@ function buildUnifiedResponse(htmlPayload, responseId) {
   };
 }
 
+function serializeUnifiedResponse(htmlPayload, responseId) {
+  const json = JSON.stringify(buildUnifiedResponse(htmlPayload, responseId));
+  // WAProto's bytes field accepts a base64 string. protobufjs decodes that
+  // string into the exact UTF-8 JSON bytes on the wire.
+  return Buffer.from(json, 'utf8').toString('base64');
+}
+
 /**
- * Build the WAProto envelope using the generated message types shipped by
- * @whiskeysockets/baileys 7.0.0-rc14. AIRichResponse* are top-level schema
- * messages; getProtoType also supports nested generated namespaces.
+ * WAProto 7.0.0-rc14 declares:
+ * Message.richResponseMessage = AIRichResponseMessage (field 97)
+ * Message.botForwardedMessage = FutureProofMessage (field 104)
+ *
+ * WhatsApp's forwarded Rich Response envelope uses botForwardedMessage.message
+ * containing a Message whose richResponseMessage field is AIRichResponseMessage.
  */
 export function createRichResponseEnvelope({ htmlPayload, title = '' } = {}) {
   const html = validateStandaloneHtml(htmlPayload);
-  const AIRichResponseMessage = getProtoType('AIRichResponseMessage');
-  const AIRichResponseSubMessage = getProtoType('AIRichResponseSubMessage');
-  const AIRichResponseUnifiedResponse = getProtoType('AIRichResponseUnifiedResponse');
-  const ContextInfo = getProtoType('ContextInfo');
+  const types = getRichProtoTypes();
   const responseId = randomUUID();
 
   const submessages = title
-    ? [AIRichResponseSubMessage.create({ messageType: 2, messageText: String(title) })]
+    ? [types.RichSubMessage.create({ messageType: 2, messageText: String(title) })]
     : [];
-  const richResponseMessage = AIRichResponseMessage.create({
+
+  const richResponseMessage = types.RichMessage.create({
     messageType: 1,
     submessages,
-    unifiedResponse: AIRichResponseUnifiedResponse.create({
-      data: Buffer.from(JSON.stringify(buildUnifiedResponse(html, responseId)), 'utf8'),
+    unifiedResponse: types.UnifiedResponse.create({
+      data: serializeUnifiedResponse(html, responseId),
     }),
-    contextInfo: ContextInfo.create({
+    contextInfo: types.ContextInfo.create({
       isForwarded: true,
       forwardingScore: 1,
     }),
   });
 
-  return proto.Message.create({
+  const innerMessage = types.Message.create({ richResponseMessage });
+  const forwardedMessage = types.FutureProofMessage.create({ message: innerMessage });
+
+  return types.Message.create({
     messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 },
-    botForwardedMessage: {
-      message: proto.Message.create({ richResponseMessage }),
-    },
+    botForwardedMessage: forwardedMessage,
   });
 }
 
 /**
- * Verify the exact WAProto wire representation by encoding and decoding it
- * before it is passed to relayMessage. This catches fields silently dropped
- * by an incompatible or incomplete protobuf schema.
+ * Encode, decode and inspect the actual protobuf wire bytes before relay.
+ * This explicitly detects silently dropped nested fields and malformed
+ * unifiedResponse data rather than trusting the input JavaScript object.
  */
 export function encodeRichResponseMessage(message, { htmlPayload, title = '' } = {}) {
-  const validationError = proto.Message.verify?.(message);
+  const types = getRichProtoTypes();
+  const validationError = types.Message.verify?.(message);
   if (validationError) {
     throw new Error('Payload Rich Response tidak sesuai skema WAProto: ' + validationError);
   }
 
-  const encoded = proto.Message.encode(message).finish();
+  const encoded = types.Message.encode(message).finish();
   if (!encoded || encoded.length === 0) {
     throw new Error('Encoder WAProto menghasilkan payload Rich Response kosong.');
   }
 
   let decoded;
   try {
-    decoded = proto.Message.decode(encoded);
+    decoded = types.Message.decode(encoded);
   } catch (error) {
     throw new Error('Payload Rich Response gagal di-decode ulang: ' + String(error?.message ?? error));
   }
 
-  const rich = decoded?.botForwardedMessage?.message?.richResponseMessage
-    ?? decoded?.richResponseMessage;
-  if (!rich) throw new Error('Field richResponseMessage hilang setelah protobuf encode/decode.');
-  if (Number(rich.messageType) !== 1) throw new Error('AIRichResponseMessage.messageType tidak ter-encode sebagai STANDARD.');
-  if (!rich.unifiedResponse?.data || Buffer.from(rich.unifiedResponse.data).length === 0) {
+  const forwarded = decoded?.botForwardedMessage;
+  const innerMessage = forwarded?.message;
+  const rich = innerMessage?.richResponseMessage;
+  if (!forwarded || !innerMessage || !rich) {
+    throw new Error('Struktur Message.botForwardedMessage.message.richResponseMessage hilang setelah encoding.');
+  }
+  if (Number(rich.messageType) !== 1) {
+    throw new Error('AIRichResponseMessage.messageType tidak ter-encode sebagai AI_RICH_RESPONSE_TYPE_STANDARD.');
+  }
+
+  const data = rich.unifiedResponse?.data;
+  if (!data || Buffer.from(data).length === 0) {
     throw new Error('AIRichResponseUnifiedResponse.data hilang atau kosong setelah encoding.');
   }
 
@@ -157,24 +185,42 @@ export function encodeRichResponseMessage(message, { htmlPayload, title = '' } =
 
   let unified;
   try {
-    unified = JSON.parse(Buffer.from(rich.unifiedResponse.data).toString('utf8'));
+    unified = JSON.parse(Buffer.from(data).toString('utf8'));
   } catch (error) {
-    throw new Error('AIRichResponseUnifiedResponse.data bukan JSON Unified Response yang valid: ' + String(error?.message ?? error));
+    throw new Error('AIRichResponseUnifiedResponse.data bukan JSON GenAIUnifiedResponse UTF-8 yang valid: ' + String(error?.message ?? error));
   }
-  const encodedHtml = unified?.sections?.[0]?.view_model?.primitive?.payload;
-  if (typeof encodedHtml !== 'string' || (htmlPayload && encodedHtml !== htmlPayload)) {
-    throw new Error('HTML payload tidak utuh setelah protobuf encode/decode.');
+
+  const section = unified?.sections?.[0];
+  const primitive = section?.view_model?.primitive;
+  if (
+    unified?.__typename !== 'GenAIUnifiedResponse'
+    || section?.__typename !== 'GenAIUnifiedResponseSection'
+    || section?.view_model?.__typename !== 'GenAISingleLayoutViewModel'
+    || primitive?.__typename !== 'GenAIaeacdsnwHtmlPrimitive'
+    || typeof primitive.payload !== 'string'
+    || (htmlPayload && primitive.payload !== htmlPayload)
+    || !Array.isArray(primitive.trusted_sources)
+  ) {
+    throw new Error('Struktur GenAIUnifiedResponse / HTML primitive tidak lengkap atau HTML berubah setelah encoding.');
   }
 
   const contextInfo = rich.contextInfo;
   if (contextInfo?.isForwarded !== true || Number(contextInfo?.forwardingScore) !== 1) {
-    throw new Error('ContextInfo forwarding metadata hilang setelah protobuf encode/decode.');
+    throw new Error('AIRichResponseMessage.contextInfo forwarding metadata hilang setelah encoding.');
   }
 
-  const secondEncoding = proto.Message.encode(decoded).finish();
-  if (!secondEncoding?.length) throw new Error('Encode ulang pesan Rich Response menghasilkan payload kosong.');
+  const reencoded = types.Message.encode(decoded).finish();
+  if (!reencoded?.length) {
+    throw new Error('Encode ulang pesan Rich Response menghasilkan payload kosong.');
+  }
 
   return encoded;
+}
+
+function htmlTitle(html) {
+  const match = String(html).match(/<title[^>]*>([\s\S]*?)<\/title>/i)
+    ?? String(html).match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  return match ? htmlToText(match[1]).slice(0, 80) : '';
 }
 
 export async function sendRichMessage(socket, jid, richMessage, { title = '', footer = 'SkyLabs • SkyVerse' } = {}) {
@@ -182,14 +228,16 @@ export async function sendRichMessage(socket, jid, richMessage, { title = '', fo
   if (!jid || !/@(?:g\.us|s\.whatsapp\.net|lid|hosted\.lid)$/.test(jid)) {
     throw new Error('Tujuan Rich Response harus berupa grup atau chat pribadi WhatsApp.');
   }
+  if (richMessage?.trustedSources?.length) {
+    throw new Error('Rich WebView SkyVerse tidak mendukung trusted source eksternal.');
+  }
 
-  if (richMessage?.trustedSources?.length) throw new Error('Rich WebView SkyVerse tidak mendukung trusted source eksternal.');
   const htmlPayload = validateStandaloneHtml(richMessage?.htmlPayload ?? '');
   const responseTitle = String(title || htmlTitle(htmlPayload) || 'SkyVerse');
   const message = createRichResponseEnvelope({ htmlPayload, title: responseTitle });
 
-  // Validate both the constructed WAProto envelope and the exact object
-  // generated by Baileys. relayMessage is called only after both round trips.
+  // Validate the exact envelope and the generated message object. Never relay
+  // when the installed WAProto schema drops any AIRichResponse field.
   encodeRichResponseMessage(message, { htmlPayload, title: responseTitle });
 
   const waMessage = generateWAMessageFromContent(jid, message, {
@@ -205,10 +253,4 @@ export async function sendRichMessage(socket, jid, richMessage, { title = '', fo
   });
 
   return waMessage.key;
-}
-
-function htmlTitle(html) {
-  const match = String(html).match(/<title[^>]*>([\s\S]*?)<\/title>/i)
-    ?? String(html).match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
-  return match ? htmlToText(match[1]).slice(0, 80) : '';
 }
