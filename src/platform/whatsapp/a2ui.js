@@ -428,7 +428,7 @@ export async function sendA2UITicTacToe(socket, jid) {
     text: 'TIC TAC TOE · VS AI\nKamu bermain sebagai X melawan CPU O. Buka kartu untuk mulai bermain.',
   });
   return sendRichMessage(socket, jid, richMessage, {
-    title: 'ⓘ TIC TAC TOE · VS AI',
+    title: 'TIC TAC TOE · VS AI',
     footer: 'SKYVERSE ARCADE',
   });
 }
