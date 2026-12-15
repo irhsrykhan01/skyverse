@@ -29,7 +29,7 @@ import {
 import { renderTicTacToe } from '../platform/whatsapp/tictactoe-canvas.js';
 import { economyDefaults, EconomyManager } from '../economy/manager.js';
 import { normalizePhoneNumber, createIdentity } from '../security/identity.js';
-import { createRichMessage, htmlToText } from '../platform/whatsapp/rich.js';
+import { createRichMessage, htmlToText, sendRichMessage, encodeRichResponseMessage } from '../platform/whatsapp/rich.js';
 import { proto } from '@whiskeysockets/baileys';
 import { installWAPProtoSoundStickerPatch } from '../platform/whatsapp/sound-sticker-proto.js';
 import { setBoundedCacheEntry } from '../utils/bounded-cache.js';
@@ -945,6 +945,26 @@ assert(rich.htmlPayload.includes('<h1>SkyVerse</h1>'), 'Rich htmlPayload contrac
 assert(rich.text.includes('SkyVerse') && rich.text.includes('Hello World'), 'Rich HTML-to-text contract failed.');
 assert(rich.actions[0]?.id === 'rich:play', 'Rich action contract failed.');
 assert(htmlToText('<p>A</p><p>B</p>') === 'A\nB', 'Rich HTML formatter regression failed.');
+
+const richGameHtml = '<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src ' + "'none'" + '; style-src ' + "'unsafe-inline'" + '; script-src ' + "'unsafe-inline'" + '; connect-src ' + "'none'" + '"></head><body><h1>TIC TAC TOE</h1></body></html>';
+const richGameMessage = createRichMessage({ htmlPayload: richGameHtml, text: 'TIC TAC TOE · VS AI' });
+const richRelayCalls = [];
+const richTestSocket = {
+  user: { id: '100000000000000@s.whatsapp.net' },
+  relayMessage: async (jid, message, options) => { richRelayCalls.push({ jid, message, options }); },
+};
+await sendRichMessage(richTestSocket, '120363000000000000@g.us', richGameMessage, { title: 'TIC TAC TOE · VS AI' });
+await sendRichMessage(richTestSocket, '628123456789@s.whatsapp.net', richGameMessage, { title: 'TIC TAC TOE · VS AI' });
+assert(richRelayCalls.length === 2, 'Rich Response must relay to both group and private chats.');
+for (const relay of richRelayCalls) {
+  const richWire = encodeRichResponseMessage(relay.message, { htmlPayload: richGameHtml, title: 'TIC TAC TOE · VS AI' });
+  assert(richWire.length > 0, 'Rich Response relay payload must have non-empty protobuf bytes.');
+  const richDecoded = proto.Message.decode(richWire);
+  const richDecodedMessage = richDecoded.botForwardedMessage?.message?.richResponseMessage;
+  assert(richDecodedMessage?.messageType === 1, 'Rich Response protobuf messageType was lost.');
+  assert(richDecodedMessage?.submessages?.some((item) => item.messageType === 2 && item.messageText === 'TIC TAC TOE · VS AI'), 'Rich Response title submessage was lost.');
+  assert(richDecodedMessage?.contextInfo?.isForwarded === true && richDecodedMessage?.contextInfo?.forwardingScore === 1, 'Rich Response forwarding context was lost.');
+}
 
 const syntheticPtv = { key: { remoteJid: '120000000000000@g.us', id: 'PTV-SMOKE', fromMe: false }, message: { extendedTextMessage: { contextInfo: { stanzaId: 'PTV-QUOTED', participant: '116000000000000@lid', quotedMessage: { ptvMessage: { url: 'https://example.invalid/ptv.mp4', mimetype: 'video/mp4', fileLength: 12345 } } } } } };
 const ptvDescriptor = resolveMediaTarget(syntheticPtv);
