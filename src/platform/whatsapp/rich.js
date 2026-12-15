@@ -72,6 +72,8 @@ function getRichProtoTypes() {
     RichSubMessage: requireProtoType(proto, 'AIRichResponseSubMessage', 'AIRichResponseSubMessage'),
     UnifiedResponse: requireProtoType(proto, 'AIRichResponseUnifiedResponse', 'AIRichResponseUnifiedResponse'),
     ContextInfo: requireProtoType(proto, 'ContextInfo', 'ContextInfo'),
+    MessageContextInfo: requireProtoType(proto, 'MessageContextInfo', 'MessageContextInfo'),
+    BotMetadata: requireProtoType(proto, 'BotMetadata', 'BotMetadata'),
     FutureProofMessage: requireProtoType(proto.Message, 'FutureProofMessage', 'Message.FutureProofMessage'),
   };
 }
@@ -133,8 +135,17 @@ export function createRichResponseEnvelope({ htmlPayload, title = '' } = {}) {
   const innerMessage = types.Message.create({ richResponseMessage });
   const forwardedMessage = types.FutureProofMessage.create({ message: innerMessage });
 
+  const messageContextInfo = types.MessageContextInfo.create({
+    deviceListMetadata: {},
+    deviceListMetadataVersion: 2,
+    botMetadata: types.BotMetadata.create({
+      messageDisclaimerText: '',
+      botResponseId: randomUUID(),
+    }),
+  });
+
   return types.Message.create({
-    messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 },
+    messageContextInfo,
     botForwardedMessage: forwardedMessage,
   });
 }
