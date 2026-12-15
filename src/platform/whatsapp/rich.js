@@ -129,6 +129,12 @@ export function createRichResponseEnvelope({ htmlPayload, title = '' } = {}) {
     contextInfo: types.ContextInfo.create({
       isForwarded: true,
       forwardingScore: 1,
+      // AIRich responses are attributed to WhatsApp's AI bot envelope.
+      // Without this nested bot identity, some clients classify the
+      // botForwardedMessage as an unsupported message variant.
+      forwardedAiBotMessageInfo: {
+        botJid: '867051314767696@bot',
+      },
     }),
   });
 
@@ -216,8 +222,12 @@ export function encodeRichResponseMessage(message, { htmlPayload, title = '' } =
   }
 
   const contextInfo = rich.contextInfo;
-  if (contextInfo?.isForwarded !== true || Number(contextInfo?.forwardingScore) !== 1) {
-    throw new Error('AIRichResponseMessage.contextInfo forwarding metadata hilang setelah encoding.');
+  if (
+    contextInfo?.isForwarded !== true
+    || Number(contextInfo?.forwardingScore) !== 1
+    || contextInfo?.forwardedAiBotMessageInfo?.botJid !== '867051314767696@bot'
+  ) {
+    throw new Error('AIRichResponseMessage.contextInfo forwarding / AI bot metadata hilang setelah encoding.');
   }
 
   const reencoded = types.Message.encode(decoded).finish();
