@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 const MAX_CACHE_ENTRIES = 300;
 const CACHE_TTL_MS = 600000;
 const USER_COOLDOWN_MS = 30000;
-const REQUEST_TIMEOUT_MS = 8000;
+const REQUEST_TIMEOUT_MS = 20000; // Gemini cold starts and slower mobile-hosted connections need more than 8 seconds.
 const MAX_OUTPUT_TOKENS = 300;
 const HELP_INTENT = /(?:gimana|bagaimana|cara|tolong|bantu|bingung|nggak ngerti|tidak mengerti|kok|kenapa|error|gagal|help|tutorial)/i;
 const FEATURE_CONTEXT = /(?:skyverse|bot|command|fitur|menu|download|downloader|stiker|sticker|brat|game|permainan|coin|koin|absen|attendance|antilink|anti.?spam|anti.?badword|antidelete|welcome|goodbye|translate|cuaca|weather|kalkulator|remind|qr|base64|shortlink|tiktok|instagram|youtube|facebook|pinterest|threads|twitter|douyin|kuaishou)/i;
@@ -91,7 +91,7 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
           }),
         });
         if (!response.ok) {
-          logger.warn('SkyVerse Assistant Gemini request failed.', { status: response.status });
+          logger.warn('SkyVerse Assistant Gemini request failed.', { status: response.status, model });
           return null;
         }
         // Keep the abort timer active while the response body is being consumed.
@@ -102,7 +102,11 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
       cache.set(cacheKey, { text: answer, expiresAt: Date.now() + CACHE_TTL_MS }); prune();
       return answer;
     } catch (error) {
-      logger.warn('SkyVerse Assistant unavailable.', { error: error?.name === 'AbortError' ? 'timeout' : 'network_error' });
+      logger.warn('SkyVerse Assistant unavailable.', {
+        error: error?.name === 'AbortError' ? 'timeout' : error instanceof TypeError ? 'network_error' : 'response_error',
+        timeoutMs: Math.max(1, Number(requestTimeoutMs) || REQUEST_TIMEOUT_MS),
+        model,
+      });
       return null;
     } finally { inFlight.delete(rateKey); }
   }
