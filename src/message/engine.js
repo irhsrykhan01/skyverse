@@ -670,11 +670,14 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const mentionedBot = getMentionedJids(message).some((jid) => botIds.includes(String(jid).split(':')[0]));
     const replyToBot = Boolean(quotedContext?.stanzaId && botIds.includes(quotedParticipant));
     if (plainText && !plainText.startsWith(config.prefix)) {
-      const handled = await assistant.handleIncoming({
+      // Assistant calls are deliberately detached from the per-chat message queue.
+      // A slow Gemini response must not block commands or later messages in this chat.
+      void assistant.handleIncoming({
         text: plainText, chatId, senderJid, mentionedBot, replyToBot,
         send: (text) => socket.sendMessage(chatId, { text }, { quoted: message }),
-      }).catch((error) => { logger.warn('SkyVerse Assistant handler failed.', { error: error?.message ?? String(error) }); return false; });
-      if (handled) return;
+      }).catch((error) => {
+        logger.warn('SkyVerse Assistant handler failed.', { error: error?.message ?? String(error) });
+      });
     }
     const quotedStanzaId = quotedContext?.stanzaId ?? null;
     const inviteReply = quotedStanzaId && isGroupChat
