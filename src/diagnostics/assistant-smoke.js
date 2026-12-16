@@ -125,5 +125,22 @@ const slowBodyHandled = await slowBodyAssistant.handleIncoming({
 assert.equal(slowBodyHandled, false, 'A Gemini response body that exceeds the timeout must not be delivered.');
 assert.ok(bodySignal?.aborted && bodyWasAborted, 'Gemini timeout must abort response-body parsing after fetch resolves.');
 
+// Non-2xx provider responses must fail gracefully and log the HTTP status.
+let providerWarning = null;
+const rateLimitedAssistant = createSkyVerseAssistant({
+  config: baseConfig,
+  logger: { warn: (message, details) => { providerWarning = { message, details }; } },
+  registry,
+  fetchImpl: async () => ({ ok: false, status: 429 }),
+});
+const rateLimitedHandled = await rateLimitedAssistant.handleIncoming({
+  text: 'Bagaimana cara menggunakan fitur menu SkyVerse?',
+  chatId: '6281234567892@s.whatsapp.net',
+  senderJid: '6281234567892@s.whatsapp.net',
+  send,
+});
+assert.equal(rateLimitedHandled, false);
+assert.equal(providerWarning?.details?.status, 429);
+
 console.log('SkyVerse Assistant smoke tests passed.');
 
