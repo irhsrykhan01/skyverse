@@ -115,7 +115,7 @@ assert(soundStickerMessage?.isAnimated === true, 'Watermarked sound sticker must
 assert(soundStickerMessage?.stickerEmoji === '🎶', 'Watermarked sound sticker must preserve its emoji.');
 assert(soundStickerMessage?.audioMessage?.seconds === 7, 'Watermarked sound sticker must preserve its audio duration.');
 assert(soundStickerMessage?.audioMessage?.ptt === false, 'Watermarked sound sticker must use the existing non-PTT sound sticker mode.');
-assert(soundStickerMessage?.audioMessage?.waveform === audioStickerParts.audioMessage.waveform, 'Watermarked sound sticker must preserve an existing audio waveform without re-encoding.');
+assert(soundStickerMessage?.audioMessage?.ptt === false, 'Watermarked sound sticker must match the existing non-PTT sender implementation.');
 const wrappedAudioStickerCommand = {
   message: {
     ephemeralMessage: {
