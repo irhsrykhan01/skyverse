@@ -133,6 +133,11 @@ async function sendWatermarkedSoundSticker(ctx, stickerData, stickerBuffer, audi
     return ctx.media.sendSoundSticker(stickerBuffer, audioBuffer, {
       seconds: normalizeSoundStickerSeconds(stickerData?.audioMessage?.seconds),
       emoji: stickerData?.stickerEmoji ?? '🎵',
+      width: stickerData?.width,
+      height: stickerData?.height,
+      isAnimated: stickerData?.isAnimated,
+      stickerSentTs: stickerData?.stickerSentTs,
+      sourceAudio: stickerData?.audioMessage,
     });
   }
 
