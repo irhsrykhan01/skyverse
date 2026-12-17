@@ -1,6 +1,5 @@
 import {
   downloadContentFromMessage,
-  generateWAMessageFromContent,
   normalizeMessageContent,
   prepareWAMessageMedia,
 } from '@whiskeysockets/baileys';
@@ -116,12 +115,7 @@ export function buildSoundStickerMessage(stickerData, stickerContent, audioConte
       ...audioContent.audioMessage,
       mimetype: 'audio/ogg; codecs=opus',
       seconds: normalizeSoundStickerSeconds(sourceAudio.seconds),
-      // Sound stickers use the same non-PTT audio mode as the existing
-      // newsletter and sendSoundSticker implementations.
       ptt: false,
-      ...(sourceAudio.waveform !== undefined && sourceAudio.waveform !== null
-        ? { waveform: sourceAudio.waveform }
-        : {}),
     },
   };
 
@@ -130,9 +124,22 @@ export function buildSoundStickerMessage(stickerData, stickerContent, audioConte
 }
 
 async function sendWatermarkedSoundSticker(ctx, stickerData, stickerBuffer, audioBuffer) {
+  // For private/group chats, use the repository's already-working media
+  // helper. It creates the exact audioStickerMessage envelope used elsewhere.
+  if (!String(ctx.chatId).endsWith('@newsletter')) {
+    if (typeof ctx.media?.sendSoundSticker !== 'function') {
+      throw new Error('Helper pengiriman sound sticker SkyVerse tidak tersedia.');
+    }
+    return ctx.media.sendSoundSticker(stickerBuffer, audioBuffer, {
+      seconds: normalizeSoundStickerSeconds(stickerData?.audioMessage?.seconds),
+      emoji: stickerData?.stickerEmoji ?? '🎵',
+    });
+  }
+
+  // Newsletter/Channel requires its dedicated relay envelope and upload JID.
   const upload = ctx.socket?.waUploadToServer;
   if (typeof upload !== 'function') {
-    throw new Error('Baileys media uploader tidak tersedia untuk mengirim sound sticker.');
+    throw new Error('Baileys media uploader tidak tersedia untuk mengirim sound sticker Channel.');
   }
 
   const [stickerContent, audioContent] = await Promise.all([
@@ -147,25 +154,7 @@ async function sendWatermarkedSoundSticker(ctx, stickerData, stickerBuffer, audi
   ]);
 
   const stickerMessage = buildSoundStickerMessage(stickerData, stickerContent, audioContent);
-
-  // Channel uses its dedicated envelope; private and group chats use the
-  // same audioStickerMessage wrapper used by the existing Baileys context helper.
-  if (String(ctx.chatId).endsWith('@newsletter')) {
-    return relayChannelSoundSticker(ctx.socket, ctx.chatId, stickerMessage);
-  }
-
-  const generated = generateWAMessageFromContent(ctx.chatId, {
-    audioStickerMessage: {
-      message: { stickerMessage },
-    },
-  }, {
-    userJid: ctx.socket.user?.id,
-    ...(ctx.message ? { quoted: ctx.message } : {}),
-  });
-
-  return ctx.socket.relayMessage(ctx.chatId, generated.message, {
-    messageId: generated.key.id,
-  });
+  return relayChannelSoundSticker(ctx.socket, ctx.chatId, stickerMessage);
 }
 
 export const command = {
