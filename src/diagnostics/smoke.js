@@ -1,6 +1,6 @@
 import { createCommandRegistry } from '../commands/registry.js';
 import { getDirectMediaContent } from '../commands/sticker-media/saudio.js';
-import { getAudioStickerParts } from '../commands/sticker/stickerwatermark.js';
+import { buildSoundStickerMessage, getAudioStickerParts } from '../commands/sticker/stickerwatermark.js';
 import { formatSafeAuthPath, resolveSafeAuthPath } from '../platform/whatsapp/auth.js';
 import { relayChannelSoundSticker } from '../platform/whatsapp/channel-sound-sticker.js';
 import { isLikelyProviderMediaBuffer, downloadMediaSource, replyWithProviderMedia } from '../services/providers/media-response.js';
@@ -83,11 +83,15 @@ const audioStickerFixture = {
                 url: 'https://example.invalid/sticker.webp',
                 mimetype: 'image/webp',
                 stickerEmoji: '🎶',
+                width: 512,
+                height: 512,
+                isAnimated: true,
                 audioMessage: {
                   url: 'https://example.invalid/audio.ogg',
                   mimetype: 'audio/ogg; codecs=opus',
                   seconds: 7,
                   ptt: false,
+                  waveform: Buffer.from([1, 2, 3]),
                 },
               },
             },
@@ -100,6 +104,18 @@ const audioStickerFixture = {
 const audioStickerParts = getAudioStickerParts(audioStickerFixture);
 assert(audioStickerParts?.stickerMessage?.stickerEmoji === '🎶', 'Sticker watermark must detect the visual payload of an audio sticker.');
 assert(audioStickerParts?.audioMessage?.seconds === 7, 'Sticker watermark must retain the embedded audio payload and duration.');
+const soundStickerMessage = buildSoundStickerMessage(
+  audioStickerParts.stickerMessage,
+  { stickerMessage: { url: 'https://example.invalid/uploaded.webp', mimetype: 'image/webp' } },
+  { audioMessage: { url: 'https://example.invalid/uploaded.ogg', mimetype: 'audio/ogg; codecs=opus' } },
+);
+assert(soundStickerMessage?.mimetype === 'image/webp', 'Watermarked sound sticker must upload its visual as WebP.');
+assert(soundStickerMessage?.width === 512 && soundStickerMessage?.height === 512, 'Watermarked sound sticker must preserve visual dimensions.');
+assert(soundStickerMessage?.isAnimated === true, 'Watermarked sound sticker must preserve animation metadata.');
+assert(soundStickerMessage?.stickerEmoji === '🎶', 'Watermarked sound sticker must preserve its emoji.');
+assert(soundStickerMessage?.audioMessage?.seconds === 7, 'Watermarked sound sticker must preserve its audio duration.');
+assert(soundStickerMessage?.audioMessage?.ptt === false, 'Watermarked sound sticker must use the existing non-PTT sound sticker mode.');
+assert(soundStickerMessage?.audioMessage?.waveform === audioStickerParts.audioMessage.waveform, 'Watermarked sound sticker must preserve an existing audio waveform without re-encoding.');
 const wrappedAudioStickerCommand = {
   message: {
     ephemeralMessage: {
