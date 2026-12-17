@@ -98,9 +98,9 @@ const audioStickerFixture = {
   },
 };
 const audioStickerParts = getAudioStickerParts(audioStickerFixture);
-assert.equal(audioStickerParts?.stickerMessage?.stickerEmoji, '🎶', 'Sticker watermark must detect the visual payload of an audio sticker.');
-assert.equal(audioStickerParts?.audioMessage?.seconds, 7, 'Sticker watermark must retain the embedded audio payload and duration.');
-assert.equal(getAudioStickerParts({ message: { extendedTextMessage: { contextInfo: { quotedMessage: { stickerMessage: {} } } } } }), null, 'Regular stickers must not be misclassified as audio stickers.');
+assert(audioStickerParts?.stickerMessage?.stickerEmoji === '🎶', 'Sticker watermark must detect the visual payload of an audio sticker.');
+assert(audioStickerParts?.audioMessage?.seconds === 7, 'Sticker watermark must retain the embedded audio payload and duration.');
+assert(getAudioStickerParts({ message: { extendedTextMessage: { contextInfo: { quotedMessage: { stickerMessage: {} } } } } }) === null, 'Regular stickers must not be misclassified as audio stickers.');
 
 assert(isSupportedIncomingChat('120363000000000000@g.us'), 'Group message routing must be enabled.');
 assert(isSupportedIncomingChat('628123456789@s.whatsapp.net'), 'Private message routing must be enabled.');
