@@ -2,7 +2,6 @@ import { normalizePhoneNumber } from '../security/identity.js';
 import { getPermissionLevel } from '../security/permissions.js';
 import { createGroupService, createCapabilityEngine, calculate, createNewsletterService } from '../services/index.js';
 import { toMp3, toImage, toVideo, toSticker, toAnimatedSticker, toAnimatedStickerFromFrames, toSoundSticker, toChannelSoundSticker, toChannelSoundStickerFromBuffers, toVoiceNote, toHd, toStickerWatermark, getMediaProcessStats } from '../services/media/index.js';
-import { prepareWAMessageMedia, generateWAMessageFromContent } from '@whiskeysockets/baileys';
 import { downloadResolvedMedia } from '../services/media/resolver.js';
 
 export function resolveSenderJid(message, socket) {
@@ -132,43 +131,30 @@ export function createMessageContext({ socket, message, command, registry, ident
     return socket.sendMessage(chatId, payload, quote);
   }
   async function sendSoundSticker(stickerBuffer, audioBuffer, options = {}) {
-    if (!Buffer.isBuffer(stickerBuffer) || !Buffer.isBuffer(audioBuffer)) throw new Error('Data sound sticker tidak valid.');
-    const upload = socket.waUploadToServer;
-    if (typeof upload !== 'function') throw new Error('Baileys media uploader tidak tersedia.');
-    const [stickerContent, audioContent] = await Promise.all([
-      prepareWAMessageMedia({ sticker: stickerBuffer, mimetype: 'image/webp' }, { upload, jid: chatId }),
-      prepareWAMessageMedia({ audio: audioBuffer, mimetype: 'audio/ogg; codecs=opus', ptt: false }, { upload, jid: chatId }),
-    ]);
-    if (!stickerContent?.stickerMessage || !audioContent?.audioMessage) throw new Error('Gagal menyiapkan media sound sticker.');
-    const seconds = Math.max(1, Math.min(30, Math.round(Number(options.seconds) || 1)));
-    const visual = stickerContent.stickerMessage;
-    const sourceAudio = options.sourceAudio && typeof options.sourceAudio === 'object' ? options.sourceAudio : {};
-    const stickerMessage = {
-      ...visual,
-      ...(Number.isFinite(Number(options.width)) && Number(options.width) > 0 ? { width: Number(options.width) } : {}),
-      ...(Number.isFinite(Number(options.height)) && Number(options.height) > 0 ? { height: Number(options.height) } : {}),
-      ...(typeof options.isAnimated === 'boolean' ? { isAnimated: options.isAnimated } : {}),
-      ...(Number.isFinite(Number(options.stickerSentTs)) && Number(options.stickerSentTs) > 0
-        ? { stickerSentTs: Number(options.stickerSentTs) } : {}),
-      stickerEmoji: options.emoji ?? '🎵',
-      audioMessage: {
-        ...audioContent.audioMessage,
-        mimetype: 'audio/ogg; codecs=opus',
-        seconds,
-        ptt: false,
-        ...(sourceAudio.waveform ? { waveform: sourceAudio.waveform } : {}),
-      },
-    };
+    if (!Buffer.isBuffer(stickerBuffer) || !Buffer.isBuffer(audioBuffer)) {
+      throw new Error('Data sound sticker tidak valid.');
+    }
+    if (typeof socket?.sendMessage !== 'function') {
+      throw new Error('Baileys sendMessage tidak tersedia untuk mengirim sound sticker.');
+    }
+
+    // Baileys 7.2.2 implements the native sticker+sound pipeline, including
+    // separate uploads, audio validation, and the audioStickerMessage wrapper.
+    // Do not hand-build this protobuf envelope: older Baileys versions silently
+    // dropped its field 134 and delivered only the animated WebP.
     const content = {
-      audioStickerMessage: {
-        message: { stickerMessage },
-      },
+      sticker: stickerBuffer,
+      sound: audioBuffer,
+      ...(typeof options.isAnimated === 'boolean' ? { isAnimated: options.isAnimated } : {}),
+      ...(Number.isFinite(Number(options.width)) && Number(options.width) > 0
+        ? { width: Number(options.width) } : {}),
+      ...(Number.isFinite(Number(options.height)) && Number(options.height) > 0
+        ? { height: Number(options.height) } : {}),
     };
-    const generated = generateWAMessageFromContent(chatId, content, {
-      userJid: socket.user?.id,
-      ...(options.quoted !== false && canQuoteMessage(chatType) ? { quoted: message } : {}),
-    });
-    return socket.relayMessage(chatId, generated.message, { messageId: generated.key.id });
+    const quote = options.quoted !== false && canQuoteMessage(chatType)
+      ? { quoted: message }
+      : {};
+    return socket.sendMessage(chatId, content, quote);
   }
   function getNewsletterReplyTarget() {
     if (!isChannel) return null;
