@@ -100,6 +100,32 @@ const audioStickerFixture = {
 const audioStickerParts = getAudioStickerParts(audioStickerFixture);
 assert(audioStickerParts?.stickerMessage?.stickerEmoji === '🎶', 'Sticker watermark must detect the visual payload of an audio sticker.');
 assert(audioStickerParts?.audioMessage?.seconds === 7, 'Sticker watermark must retain the embedded audio payload and duration.');
+const wrappedAudioStickerCommand = {
+  message: {
+    ephemeralMessage: {
+      message: {
+        extendedTextMessage: {
+          text: '.stickerwatermark SkyVerse',
+          contextInfo: audioStickerFixture.message.extendedTextMessage.contextInfo,
+        },
+      },
+    },
+  },
+};
+assert(getAudioStickerParts(wrappedAudioStickerCommand)?.audioMessage?.seconds === 7, 'Sticker watermark must detect sound stickers quoted by commands inside ephemeral wrappers.');
+const viewOnceAudioStickerCommand = {
+  message: {
+    viewOnceMessageV2: {
+      message: {
+        extendedTextMessage: {
+          text: '.stickerwatermark SkyVerse',
+          contextInfo: audioStickerFixture.message.extendedTextMessage.contextInfo,
+        },
+      },
+    },
+  },
+};
+assert(getAudioStickerParts(viewOnceAudioStickerCommand)?.audioMessage?.seconds === 7, 'Sticker watermark must detect sound stickers quoted by commands inside view-once wrappers.');
 assert(getAudioStickerParts({ message: { extendedTextMessage: { contextInfo: { quotedMessage: { stickerMessage: {} } } } } }) === null, 'Regular stickers must not be misclassified as audio stickers.');
 
 assert(isSupportedIncomingChat('120363000000000000@g.us'), 'Group message routing must be enabled.');
