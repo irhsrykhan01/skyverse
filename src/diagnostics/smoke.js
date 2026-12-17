@@ -1,5 +1,6 @@
 import { createCommandRegistry } from '../commands/registry.js';
 import { getDirectMediaContent } from '../commands/sticker-media/saudio.js';
+import { getAudioStickerParts } from '../commands/sticker/stickerwatermark.js';
 import { formatSafeAuthPath, resolveSafeAuthPath } from '../platform/whatsapp/auth.js';
 import { relayChannelSoundSticker } from '../platform/whatsapp/channel-sound-sticker.js';
 import { isLikelyProviderMediaBuffer, downloadMediaSource, replyWithProviderMedia } from '../services/providers/media-response.js';
@@ -67,6 +68,39 @@ const captionVideoMessage = { message: { videoMessage: { caption: '.saudio', mim
 assert(getDirectMediaContent(captionVideoMessage)?.videoMessage?.caption === '.saudio', 'SAudio must recognize video media carrying the command in its caption.');
 assert(getDirectMediaContent({ message: { imageMessage: { caption: '.saudio' } } })?.imageMessage, 'SAudio must recognize image media carrying the command in its caption.');
 assert(getDirectMediaContent({ message: { conversation: '.saudio' } }) === null, 'Plain-text SAudio commands must continue resolving quoted media.');
+const audioStickerFixture = {
+  key: { remoteJid: '120363000000000000@g.us', id: 'command-message' },
+  message: {
+    extendedTextMessage: {
+      text: '.stickerwatermark SkyVerse',
+      contextInfo: {
+        stanzaId: 'quoted-sound-sticker',
+        participant: '628123456789@s.whatsapp.net',
+        quotedMessage: {
+          audioStickerMessage: {
+            message: {
+              stickerMessage: {
+                url: 'https://example.invalid/sticker.webp',
+                mimetype: 'image/webp',
+                stickerEmoji: '🎶',
+                audioMessage: {
+                  url: 'https://example.invalid/audio.ogg',
+                  mimetype: 'audio/ogg; codecs=opus',
+                  seconds: 7,
+                  ptt: false,
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+};
+const audioStickerParts = getAudioStickerParts(audioStickerFixture);
+assert.equal(audioStickerParts?.stickerMessage?.stickerEmoji, '🎶', 'Sticker watermark must detect the visual payload of an audio sticker.');
+assert.equal(audioStickerParts?.audioMessage?.seconds, 7, 'Sticker watermark must retain the embedded audio payload and duration.');
+assert.equal(getAudioStickerParts({ message: { extendedTextMessage: { contextInfo: { quotedMessage: { stickerMessage: {} } } } } }), null, 'Regular stickers must not be misclassified as audio stickers.');
 
 assert(isSupportedIncomingChat('120363000000000000@g.us'), 'Group message routing must be enabled.');
 assert(isSupportedIncomingChat('628123456789@s.whatsapp.net'), 'Private message routing must be enabled.');
