@@ -1,4 +1,4 @@
-import { downloadMediaMessage, normalizeMessageContent } from '@whiskeysockets/baileys';
+import { downloadContentFromMessage, normalizeMessageContent } from '@whiskeysockets/baileys';
 import { addExif } from '../../services/media/sticker-metadata.js';
 
 function getQuotedMessageContext(message) {
@@ -6,7 +6,9 @@ function getQuotedMessageContext(message) {
   return content?.extendedTextMessage?.contextInfo
     ?? content?.imageMessage?.contextInfo
     ?? content?.videoMessage?.contextInfo
-    ?? content?.conversation?.contextInfo
+    ?? content?.audioMessage?.contextInfo
+    ?? content?.stickerMessage?.contextInfo
+    ?? content?.documentMessage?.contextInfo
     ?? null;
 }
 
@@ -16,39 +18,40 @@ export function getAudioStickerParts(message) {
   if (!quotedRaw) return null;
 
   const quoted = normalizeMessageContent(quotedRaw) ?? quotedRaw;
-  const wrapper = quoted?.audioStickerMessage?.message
-    ?? quoted?.audioStickerMessage?.message?.message
-    ?? null;
-  const stickerMessage = wrapper?.stickerMessage
+  const stickerMessage = quoted?.audioStickerMessage?.message?.stickerMessage
     ?? quoted?.stickerMessage
     ?? null;
-  const audioMessage = stickerMessage?.audioMessage
-    ?? wrapper?.audioMessage
-    ?? quoted?.audioMessage
-    ?? null;
+  const audioMessage = stickerMessage?.audioMessage ?? null;
 
   if (!stickerMessage || !audioMessage) return null;
   return { contextInfo, stickerMessage, audioMessage };
 }
 
-async function downloadAudioStickerAudio(ctx, parts) {
-  const key = {
-    remoteJid: ctx.chatId,
-    id: parts.contextInfo.stanzaId,
-    participant: parts.contextInfo.participant,
-    fromMe: false,
-  };
-  const audio = await downloadMediaMessage(
-    { key, message: { audioMessage: parts.audioMessage } },
-    'buffer',
-    {},
-    { logger: console },
-  );
-  if (!Buffer.isBuffer(audio) || audio.length < 100
-    || audio.subarray(0, 4).toString('ascii') !== 'OggS') {
+async function streamToBuffer(stream, maxBytes, label) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of stream) {
+    total += chunk.length;
+    if (total > maxBytes) throw new Error(label + ' melebihi batas ukuran.');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, total);
+}
+
+async function downloadAudioStickerParts(parts) {
+  const [stickerStream, audioStream] = await Promise.all([
+    downloadContentFromMessage(parts.stickerMessage, 'sticker'),
+    downloadContentFromMessage(parts.audioMessage, 'audio'),
+  ]);
+  const [sticker, audio] = await Promise.all([
+    streamToBuffer(stickerStream, 1024 * 1024, 'Visual sound sticker'),
+    streamToBuffer(audioStream, 2 * 1024 * 1024, 'Audio sound sticker'),
+  ]);
+  if (sticker.length < 16) throw new Error('Visual sound sticker kosong atau tidak valid.');
+  if (audio.length < 100 || audio.subarray(0, 4).toString('ascii') !== 'OggS') {
     throw new Error('Audio pada sound sticker tidak valid atau gagal diunduh.');
   }
-  return audio;
+  return { sticker, audio };
 }
 
 export const command = {
@@ -69,27 +72,30 @@ export const command = {
     if (!pack) throw new Error('Nama pack tidak boleh kosong.');
 
     const audioSticker = getAudioStickerParts(ctx.message);
-    let media;
-    if (audioSticker) {
-      // The visible WebP and its Opus track are separate media payloads.
-      // Keep both so a sound sticker never degrades into a regular sticker.
-      media = await ctx.media.download();
-      if (media.type !== 'sticker') throw new Error('Reply sound sticker yang ingin diubah metadata-nya.');
-    } else {
-      media = await ctx.media.download();
-      if (media.type !== 'sticker') throw new Error('Reply sticker yang ingin diubah metadata-nya.');
-    }
-
     await ctx.react('⏳');
     try {
-      const output = await addExif(media.buffer, {
+      let stickerBuffer;
+      let audioBuffer = null;
+
+      if (audioSticker) {
+        // Download both payloads directly: a sound sticker is a WebP visual
+        // plus a separate Opus track inside its audioStickerMessage envelope.
+        const parts = await downloadAudioStickerParts(audioSticker);
+        stickerBuffer = parts.sticker;
+        audioBuffer = parts.audio;
+      } else {
+        const media = await ctx.media.download();
+        if (media.type !== 'sticker') throw new Error('Reply sticker yang ingin diubah metadata-nya.');
+        stickerBuffer = media.buffer;
+      }
+
+      const output = await addExif(stickerBuffer, {
         packname: pack.slice(0, 100),
         author: (author || 'SkyVerse').slice(0, 100),
       });
 
       if (audioSticker) {
-        const audio = await downloadAudioStickerAudio(ctx, audioSticker);
-        await ctx.media.sendSoundSticker(output, audio, {
+        await ctx.media.sendSoundSticker(output, audioBuffer, {
           seconds: audioSticker.audioMessage.seconds,
           emoji: audioSticker.stickerMessage.stickerEmoji ?? '🎵',
         });
