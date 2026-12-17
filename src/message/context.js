@@ -141,20 +141,27 @@ export function createMessageContext({ socket, message, command, registry, ident
     ]);
     if (!stickerContent?.stickerMessage || !audioContent?.audioMessage) throw new Error('Gagal menyiapkan media sound sticker.');
     const seconds = Math.max(1, Math.min(30, Math.round(Number(options.seconds) || 1)));
+    const visual = stickerContent.stickerMessage;
+    const sourceAudio = options.sourceAudio && typeof options.sourceAudio === 'object' ? options.sourceAudio : {};
+    const stickerMessage = {
+      ...visual,
+      ...(Number.isFinite(Number(options.width)) && Number(options.width) > 0 ? { width: Number(options.width) } : {}),
+      ...(Number.isFinite(Number(options.height)) && Number(options.height) > 0 ? { height: Number(options.height) } : {}),
+      ...(typeof options.isAnimated === 'boolean' ? { isAnimated: options.isAnimated } : {}),
+      ...(Number.isFinite(Number(options.stickerSentTs)) && Number(options.stickerSentTs) > 0
+        ? { stickerSentTs: Number(options.stickerSentTs) } : {}),
+      stickerEmoji: options.emoji ?? '🎵',
+      audioMessage: {
+        ...audioContent.audioMessage,
+        mimetype: 'audio/ogg; codecs=opus',
+        seconds,
+        ptt: false,
+        ...(sourceAudio.waveform ? { waveform: sourceAudio.waveform } : {}),
+      },
+    };
     const content = {
       audioStickerMessage: {
-        message: {
-          stickerMessage: {
-            ...stickerContent.stickerMessage,
-            audioMessage: {
-              ...audioContent.audioMessage,
-              mimetype: 'audio/ogg; codecs=opus',
-              seconds,
-              ptt: false,
-            },
-            stickerEmoji: options.emoji ?? '🎵',
-          },
-        },
+        message: { stickerMessage },
       },
     };
     const generated = generateWAMessageFromContent(chatId, content, {
