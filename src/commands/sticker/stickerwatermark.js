@@ -8,7 +8,7 @@ import { addExif } from '../../services/media/sticker-metadata.js';
 
 const MAX_SOUND_STICKER_BYTES = 500 * 1024;
 const MAX_STICKER_DOWNLOAD_BYTES = 1024 * 1024;
-const MAX_AUDIO_DOWNLOAD_BYTES = 2 * 1024 * 1024;
+const MAX_AUDIO_DOWNLOAD_BYTES = 1_000_000;
 
 function getQuotedMessageContext(message) {
   const root = normalizeMessageContent(message?.message ?? message) ?? message?.message ?? message;
@@ -124,7 +124,15 @@ export function buildSoundStickerMessage(stickerData, stickerContent, audioConte
 }
 
 async function sendWatermarkedSoundSticker(ctx, stickerData, stickerBuffer, audioBuffer) {
-  // For private/group chats, use the repository's already-working media
+  const seconds = Number(stickerData?.audioMessage?.seconds);
+  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 30) {
+    throw new Error('Audio sound sticker harus berdurasi 1–30 detik. Audio asli tidak dikirim agar hasil tidak menjadi stiker bisu.');
+  }
+  if (audioBuffer.length > 1_000_000) {
+    throw new Error('Audio sound sticker melebihi batas 1 MB. Audio asli tidak dikirim agar hasil tidak menjadi stiker bisu.');
+  }
+
+  // For private/group chats, use Baileys native sound-sticker sender.
   // helper. It creates the exact audioStickerMessage envelope used elsewhere.
   if (!String(ctx.chatId).endsWith('@newsletter')) {
     if (typeof ctx.media?.sendSoundSticker !== 'function') {
