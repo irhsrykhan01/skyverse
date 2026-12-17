@@ -2,14 +2,37 @@ import { downloadContentFromMessage, normalizeMessageContent } from '@whiskeysoc
 import { addExif } from '../../services/media/sticker-metadata.js';
 
 function getQuotedMessageContext(message) {
-  const content = normalizeMessageContent(message?.message ?? message) ?? message?.message ?? message;
-  return content?.extendedTextMessage?.contextInfo
-    ?? content?.imageMessage?.contextInfo
-    ?? content?.videoMessage?.contextInfo
-    ?? content?.audioMessage?.contextInfo
-    ?? content?.stickerMessage?.contextInfo
-    ?? content?.documentMessage?.contextInfo
-    ?? null;
+  const root = normalizeMessageContent(message?.message ?? message) ?? message?.message ?? message;
+  const queue = [root];
+  const visited = new Set();
+  const contextKeys = [
+    'extendedTextMessage', 'imageMessage', 'videoMessage', 'ptvMessage',
+    'audioMessage', 'stickerMessage', 'documentMessage',
+  ];
+  const wrapperKeys = [
+    'ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2',
+    'viewOnceMessageV2Extension', 'documentWithCaptionMessage',
+    'editedMessage', 'protocolMessage',
+  ];
+
+  while (queue.length) {
+    const current = queue.shift();
+    if (!current || typeof current !== 'object' || visited.has(current)) continue;
+    visited.add(current);
+
+    for (const key of contextKeys) {
+      const contextInfo = current[key]?.contextInfo;
+      if (contextInfo?.quotedMessage) return contextInfo;
+    }
+    if (current.contextInfo?.quotedMessage) return current.contextInfo;
+
+    for (const key of wrapperKeys) {
+      const nested = current[key]?.message ?? current[key];
+      if (nested && typeof nested === 'object') queue.push(nested);
+    }
+    if (current.message && typeof current.message === 'object') queue.push(current.message);
+  }
+  return null;
 }
 
 export function getAudioStickerParts(message) {
