@@ -151,10 +151,9 @@ export function createMessageContext({ socket, message, command, registry, ident
       ...(Number.isFinite(Number(options.height)) && Number(options.height) > 0
         ? { height: Number(options.height) } : {}),
     };
-    const quote = options.quoted !== false && canQuoteMessage(chatType)
-      ? { quoted: message }
-      : {};
-    return socket.sendMessage(chatId, content, quote);
+    // Baileys 7.2.2 intentionally omits sound when a sound sticker is quoted.
+    // Send without a quoted-message context so WhatsApp receives the audioStickerMessage.
+    return socket.sendMessage(chatId, content);
   }
   function getNewsletterReplyTarget() {
     if (!isChannel) return null;
