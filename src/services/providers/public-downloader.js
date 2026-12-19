@@ -280,11 +280,18 @@ export function normalizeTikTokResponse(response, sourceUrl) {
   if (!preferredVideo) {
     throw new Error('Provider TikTok tidak mengembalikan URL video yang valid.');
   }
-  return buildResponse({
+  const normalized = buildResponse({
     title: data?.title ?? data?.desc ?? 'TikTok',
     author: data?.author?.nickname ?? data?.author?.unique_id ?? data?.creator ?? null,
     medias: [mediaItem(preferredVideo, 'video'), mediaItem(preferredAudio, 'audio')],
   });
+  return {
+    result: {
+      ...normalized.result,
+      video: preferredVideo,
+      audio: preferredAudio ?? null,
+    },
+  };
 }
 
 export function normalizePinterestResponse(response) {
