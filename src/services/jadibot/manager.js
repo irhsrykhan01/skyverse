@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createWhatsAppConnection, normalizePairingNumber } from '../../platform/whatsapp/connection.js';
@@ -268,6 +268,80 @@ export function createJadibotManager({
     }
   }
 
+  async function remove(numberValue) {
+    const number = normalizeJadibotNumber(numberValue);
+    if (!number) throw new Error('Format nomor tidak valid. Gunakan nomor internasional, contoh: 6281234567890.');
+    if (pendingAdds.has(number)) throw new Error('Pairing nomor ini masih berlangsung. Tunggu sampai proses selesai sebelum menghapus session.');
+    const entry = entries.get(number);
+    const session = sessions.get(number);
+    if (!entry && !session) return { ok: true, removed: false, number };
+
+    entries.delete(number);
+    try {
+      await persistManifest();
+    } catch (error) {
+      if (entry) entries.set(number, entry);
+      throw error;
+    }
+
+    if (session) {
+      sessions.delete(number);
+      await session.connection.stop().catch((error) => {
+        logger.warn('Gagal menghentikan koneksi JadiBot saat penghapusan.', {
+          number, error: error?.message ?? String(error),
+        });
+      });
+    }
+
+    const authPath = authPathFor(number);
+    await rm(authPath, { recursive: true, force: true });
+    return { ok: true, removed: true, number };
+  }
+
+  async function removeAll() {
+    if (pendingAdds.size) {
+      throw new Error('Masih ada proses pairing JadiBot yang berlangsung. Tunggu sampai selesai sebelum menghapus semua session.');
+    }
+
+    const previousEntries = [...entries.entries()];
+    const previousSessions = [...sessions.entries()];
+    if (!previousEntries.length && !previousSessions.length) return { ok: true, removed: 0 };
+
+    entries.clear();
+    try {
+      await persistManifest();
+    } catch (error) {
+      for (const [number, entry] of previousEntries) entries.set(number, entry);
+      throw error;
+    }
+
+    sessions.clear();
+    await Promise.allSettled(previousSessions.map(async ([, session]) => {
+      await session.connection.stop();
+    }));
+
+    const managedNumbers = new Set([
+      ...previousEntries.map(([number]) => number),
+      ...previousSessions.map(([number]) => number),
+    ]);
+    for (const number of managedNumbers) {
+      await rm(authPathFor(number), { recursive: true, force: true });
+    }
+
+    // Remove stale numeric session directories too, but never remove the
+    // manifest/root or any path outside the validated JadiBot directory.
+    const rootEntries = await readdir(root, { withFileTypes: true }).catch((error) => {
+      if (error?.code === 'ENOENT') return [];
+      throw error;
+    });
+    for (const item of rootEntries) {
+      if (!item.isDirectory() || !/^62\\d{7,15}$/.test(item.name)) continue;
+      const safePath = authPathFor(item.name);
+      await rm(safePath, { recursive: true, force: true });
+    }
+    return { ok: true, removed: managedNumbers.size };
+  }
+
   async function stopAll() {
     if (stopped) return;
     stopped = true;
@@ -279,6 +353,8 @@ export function createJadibotManager({
 
   return Object.freeze({
     add,
+    remove,
+    removeAll,
     setPrimarySocket,
     restoreRegisteredSessions,
     stopAll,
