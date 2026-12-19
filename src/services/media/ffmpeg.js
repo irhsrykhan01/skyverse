@@ -697,11 +697,22 @@ export async function toSoundSticker(buffer) {
       .then(async () => ({ audio: await readFileBounded(audioPath, 950 * 1024, "Audio sound sticker") }))
       .then((result) => ({ result }), (error) => ({ error }));
 
-    const encoded = await encodeSoundStickerWebp(inputPath, outputPath, seconds);
+    let encoded = null;
+    let encodeError = null;
+    try {
+      encoded = await encodeSoundStickerWebp(inputPath, outputPath, seconds);
+    } catch (error) {
+      encodeError = error;
+    }
+
+    // Both FFmpeg jobs share this temporary directory. Always await the audio
+    // worker before cleanup, even when WebP encoding fails first.
+    const audioResult = await audioResultPromise;
+    if (encodeError) throw encodeError;
+    if (audioResult.error) throw audioResult.error;
+
     const sticker = await injectStickerExif(encoded.sticker);
     if (sticker.length > SOUND_STICKER_MAX_BYTES) throw new Error("Sound sticker melewati batas 500 KB setelah metadata EXIF ditambahkan.");
-    const audioResult = await audioResultPromise;
-    if (audioResult.error) throw audioResult.error;
     const audio = audioResult.result.audio;
     if (audio.length < 100 || audio.subarray(0, 4).toString("ascii") !== "OggS") {
       throw new Error("Audio Opus hasil konversi tidak valid.");
