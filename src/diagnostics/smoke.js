@@ -59,6 +59,14 @@ import { migrateReminderSchema, createReminderService, getReminderDeliveryTarget
 import { createGroupModerationService } from '../services/group-moderation.js';
 import { markBotInitiatedDelete, clearBotInitiatedDelete, isBotInitiatedDelete } from '../utils/bot-delete-tracker.js';
 
+for (let index = 0; index < 5_100; index += 1) {
+  markBotInitiatedDelete('120363000000000000@g.us', 'bounded-delete-' + index);
+}
+assert.equal(isBotInitiatedDelete('120363000000000000@g.us', 'bounded-delete-0'), false, 'Bot-delete suppression must evict the oldest entry at capacity.');
+assert.equal(isBotInitiatedDelete('120363000000000000@g.us', 'bounded-delete-5099'), true, 'Bot-delete suppression must retain the newest entry.');
+clearBotInitiatedDelete('120363000000000000@g.us', 'bounded-delete-5099');
+assert.equal(isBotInitiatedDelete('120363000000000000@g.us', 'bounded-delete-5099'), false, 'Bot-delete suppression must support explicit cleanup.');
+
 const typoSuggestions = suggestNameMatches('calculatr', ['calculator', 'calculation', 'menu', 'ping'], 3);
 assert(typoSuggestions[0]?.name === 'calculator' && typoSuggestions[0]?.score > 80, 'Typo helper must rank the closest command and expose a high similarity percentage.');
 assert(typoSuggestions.every((item) => Number.isInteger(item.score) && item.score >= 45 && item.score <= 100), 'Typo helper similarity scores must be bounded percentages.');
