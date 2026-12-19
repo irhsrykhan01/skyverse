@@ -7,6 +7,7 @@ export const command = {
   aliases: [],
   usage: 'igstory <url>',
   permission: 'user',
+  access: 'premium',
   minArgs: 1,
   maxArgs: 1,
   cooldown: 5000,
