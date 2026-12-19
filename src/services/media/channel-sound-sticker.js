@@ -8,7 +8,11 @@ const MAX_STICKER_BYTES = 500 * 1024;
 const MAX_AUDIO_BYTES = 950 * 1024;
 
 async function run(command, args, options = {}) {
-  return (await runProcess(command, args, options)).stdout;
+  return (await runProcess(command, args, {
+    timeoutMs: 15_000,
+    queueWaitTimeoutMs: 10_000,
+    ...options,
+  })).stdout;
 }
 
 async function validateOpusAudio(path, expectedDuration) {
