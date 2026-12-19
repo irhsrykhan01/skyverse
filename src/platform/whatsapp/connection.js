@@ -57,6 +57,7 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
   let reconnectTimer = null;
   let reconnectAttempt = 0;
   let connectPromise = null;
+  let authSavePromise = Promise.resolve();
   const baileysLogger = createWhatsAppLogger(config.whatsappLogLevel);
 
   function isCurrentSocket(candidate) {
@@ -203,13 +204,13 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
     currentSocket.skyverseCacheMessage = cacheStoredMessage;
     socket = currentSocket;
 
-    currentSocket.ev.on('creds.update', async () => {
-      if (stopping) return;
-      try {
-        await saveCreds();
-      } catch (error) {
+    currentSocket.ev.on('creds.update', () => {
+      // Baileys may emit credential updates rapidly. Serialize filesystem writes
+      // so an older write cannot finish after and overwrite a newer session state.
+      if (socket !== currentSocket && !stopping) return;
+      authSavePromise = authSavePromise.then(() => saveCreds()).catch((error) => {
         logger.error('Gagal menyimpan kredensial WhatsApp = ' + (error?.message ?? String(error)));
-      }
+      });
     });
 
     currentSocket.ev.on('connection.update', (update) => {
@@ -316,6 +317,7 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
     if (pending) {
       try { await pending; } catch {}
     }
+    await authSavePromise;
   }
 
   return Object.freeze({
