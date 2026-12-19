@@ -1,4 +1,9 @@
+import { runMigrations } from '../database/migrations.js';
+
 export function migrateGameSchema(database) {
+  return runMigrations(database, [{
+    id: 'games.schema.v1',
+    up(db) {
   const statements = [
     `CREATE TABLE IF NOT EXISTS game_sessions (
       chat_id TEXT PRIMARY KEY,
@@ -30,5 +35,7 @@ export function migrateGameSchema(database) {
     )`,
     'CREATE INDEX IF NOT EXISTS idx_game_cache_expiry ON game_cache(expires_at)',
   ];
-  for (const statement of statements) database.exec(statement);
+      for (const statement of statements) db.exec(statement);
+    },
+  }]);
 }
