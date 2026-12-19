@@ -6,6 +6,7 @@ export const command = {
   usage: 'removebg (reply/kirim gambar)',
   examples: ['removebg'],
   permission: 'user',
+  access: 'premium',
   minArgs: 0,
   maxArgs: 0,
   cooldown: 5000,
