@@ -18,6 +18,17 @@ const LOSE_REWARDS = Object.freeze([
 
 const SESSION_TIMEOUT_MS = 15 * 60 * 1000;
 const sessions = new Map();
+const MAX_ACTIVE_SESSIONS = 5_000;
+
+function pruneExpiredSessions(now = Date.now()) {
+  for (const [userId, session] of sessions) {
+    if (now - session.lastActionAt > SESSION_TIMEOUT_MS) sessions.delete(userId);
+  }
+}
+
+export function getBombSessionStats() {
+  return Object.freeze({ activeSessions: sessions.size, maxActiveSessions: MAX_ACTIVE_SESSIONS });
+}
 
 function randomInt(min, max) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -51,6 +62,8 @@ function makeBoard(opened = new Set()) {
 }
 
 export function startBombGame(userId, { chatId = null, gameMessageId = null, now = Date.now() } = {}) {
+  pruneExpiredSessions(now);
+  if (sessions.size >= MAX_ACTIVE_SESSIONS && !sessions.has(userId)) return null;
   const session = {
     userId,
     chatId,
