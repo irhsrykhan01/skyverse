@@ -1,4 +1,4 @@
-import { startBombGame, getBombGame } from '../../games/bomb.js';
+import { startBombGame, getBombGame, stopBombGame, updateBombMessage } from '../../games/bomb.js';
 
 const BOARD = `1️⃣ 2️⃣ 3️⃣
 4️⃣ 5️⃣ 6️⃣
@@ -24,19 +24,28 @@ export const command = {
     const receipt = ctx.economy.consumeLimit(ctx.senderJid, { pushName: ctx.message?.pushName ?? null });
     if (!receipt.ok) { await ctx.reply('Limit kamu habis. Tunggu reset harian atau beli tambahan di .shop.'); return; }
 
+    const session = startBombGame(ctx.senderJid, { chatId: ctx.chatId });
+    if (!session) {
+      ctx.economy.refundLimit(ctx.senderJid, receipt);
+      await ctx.economy.persist();
+      await ctx.reply('Server sedang mencapai kapasitas sesi game. Coba lagi setelah ada sesi yang berakhir.');
+      return;
+    }
+
     let sent;
     try { sent = await ctx.socket.sendMessage(ctx.chatId, {
       text: ['💣 *BOMB GAME*', '', 'Pilih Angka di bawah ini untuk di buka isinya!.', '', BOARD, '', 'Ketikkan Angka dan Reply pesan ini.'].join('\n'),
-    }, { quoted: ctx.message }); } catch (error) { ctx.economy.refundLimit(ctx.senderJid, receipt); await ctx.economy.persist(); throw error; }
+    }, { quoted: ctx.message }); } catch (error) { stopBombGame(ctx.senderJid); ctx.economy.refundLimit(ctx.senderJid, receipt); await ctx.economy.persist(); throw error; }
 
     if (!sent?.key?.id) {
+      stopBombGame(ctx.senderJid);
       ctx.economy.refundLimit(ctx.senderJid, receipt);
       await ctx.economy.persist();
       await ctx.reply('Game gagal dimulai karena pesan game tidak mendapatkan ID.');
       return;
     }
 
-    startBombGame(ctx.senderJid, { chatId: ctx.chatId, gameMessageId: sent.key.id });
+    updateBombMessage(ctx.senderJid, sent.key.id);
     await ctx.economy.persist();
   },
 };
