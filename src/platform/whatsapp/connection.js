@@ -3,7 +3,6 @@ import makeWASocket, {
   Browsers,
   DisconnectReason,
   fetchLatestBaileysVersion,
-  fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
 } from '@whiskeysockets/baileys';
 import { Boom } from '@hapi/boom';
@@ -15,7 +14,7 @@ import { getReconnectDelay } from './retry.js';
 export function normalizePairingNumber(value) {
   const rawDigits = String(value ?? '').replace(/\D/g, '');
   const digits = rawDigits.startsWith('0') ? '62' + rawDigits.slice(1) : rawDigits;
-  return digits.length >= 8 ? digits : null;
+  return digits.length >= 8 && digits.length <= 15 ? digits : null;
 }
 
 function formatPairingCode(value) {
@@ -74,36 +73,69 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
     } catch (error) {
       logger.warn('Gagal mengambil versi Baileys = ' + (error?.message ?? String(error)));
     }
-
-    try {
-      const result = await fetchLatestWaWebVersion();
-      if (Array.isArray(result?.version) && result.version.length === 3) {
-        logger.warn('Fallback ke versi WhatsApp Web live: ' + result.version.join('.'));
-        return result.version;
-      }
-    } catch (error) {
-      logger.warn('Gagal mengambil versi fallback WhatsApp Web live = ' + (error?.message ?? String(error)));
-    }
-
     logger.warn('Versi WhatsApp tidak berhasil diperbarui; Baileys akan menggunakan versi bawaannya.');
     return undefined;
   }
 
-  async function handleQr(currentSocket, qr, pairingModeRequested) {
-    if (!isCurrentSocket(currentSocket)) return;
-    if (pairingModeRequested) {
-      logger.info('Pairing Code aktif; QR tidak akan ditampilkan.');
-      return;
-    }
+  function renderQr(qr) {
     logger.info('Scan QR WhatsApp untuk menghubungkan perangkat.');
     qrcode.generate(qr, { small: true });
   }
 
-  async function handleConnectionUpdate(currentSocket, update, pairingModeRequested, pairingState) {
+  async function handleQr(currentSocket, qr, pairingEnabled, pairingState) {
+    if (!isCurrentSocket(currentSocket)) return;
+    pairingState.latestQr = qr;
+
+    if (pairingEnabled && !pairingState.failed) {
+      logger.info('Pairing Code aktif; menunggu kode. QR disimpan sebagai fallback.');
+      return;
+    }
+
+    renderQr(qr);
+  }
+
+  function schedulePairingRequest(currentSocket, pairingState) {
+    if (!pairingState.enabled || pairingState.requested || pairingState.timer
+      || stopping || !isCurrentSocket(currentSocket)) return;
+
+    pairingState.timer = setTimeout(async () => {
+      pairingState.timer = null;
+      if (stopping || !isCurrentSocket(currentSocket) || pairingState.requested) return;
+
+      pairingState.requested = true;
+      try {
+        const phoneNumber = normalizePairingNumber(config.pairingNumber);
+        if (!phoneNumber) throw new Error('PAIRING_NUMBER kosong/tidak valid.');
+
+        logger.info('Meminta pairing code WhatsApp...');
+        const code = await currentSocket.requestPairingCode(phoneNumber);
+        if (!isCurrentSocket(currentSocket)) return;
+
+        pairingState.failed = false;
+        logger.info('Kode pairing WhatsApp: ' + formatPairingCode(code));
+        logger.info('Masukkan kode tersebut dari WhatsApp → Perangkat tertaut → Tautkan perangkat → Tautkan dengan nomor telepon.');
+      } catch (error) {
+        pairingState.requested = false;
+        pairingState.failed = true;
+        if (!stopping) {
+          logger.error('Gagal meminta pairing code = ' + (error?.message ?? String(error)));
+          if (pairingState.latestQr && isCurrentSocket(currentSocket)) {
+            logger.warn('Pairing Code gagal; beralih ke QR Code sebagai fallback.');
+            renderQr(pairingState.latestQr);
+          }
+        }
+      }
+    }, 2500);
+  }
+
+  async function handleConnectionUpdate(currentSocket, update, pairingEnabled, pairingState) {
     if (!isCurrentSocket(currentSocket)) return;
 
     const { connection, lastDisconnect, qr } = update ?? {};
-    if (qr) await handleQr(currentSocket, qr, pairingModeRequested);
+    if (qr) await handleQr(currentSocket, qr, pairingEnabled, pairingState);
+    if (pairingEnabled && (connection === 'connecting' || qr)) {
+      schedulePairingRequest(currentSocket, pairingState);
+    }
     if (!isCurrentSocket(currentSocket)) return;
 
     if (connection === 'open') {
@@ -114,6 +146,11 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
 
     if (connection !== 'close') return;
 
+    if (pairingState.timer) {
+      clearTimeout(pairingState.timer);
+      pairingState.timer = null;
+    }
+
     const statusCode = getDisconnectStatus(lastDisconnect?.error);
     logger.warn('Detail penutupan koneksi WhatsApp: ' + describeDisconnect(lastDisconnect?.error, statusCode));
     const statusSuffix = statusCode ? ' (kode ' + statusCode + ')' : '';
@@ -121,6 +158,10 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
 
     if (statusCode === DisconnectReason.restartRequired) {
       reconnectAttempt = 0;
+      // The final creds.update is emitted as part of the pairing handshake.
+      // Wait for queued disk writes before creating a socket from the saved state.
+      await authSavePromise;
+      if (stopping) return;
       logger.info('WhatsApp meminta restart setelah handshake. Menyambungkan ulang dalam 500 ms.');
       scheduleReconnect(statusCode, 500);
       return;
@@ -169,7 +210,7 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
       + ', pairingActive=' + (pairingEnabled ? 'true' : 'false')
       + ', AUTH_PATH=' + formatSafeAuthPath(authPath)
     );
-    const pairingState = { requested: false };
+    const pairingState = { requested: false, enabled: pairingEnabled, failed: false, timer: null, latestQr: null };
     const pollMessageStore = new Map();
     const getStoredMessage = async (key) => pollMessageStore.get(String(key?.remoteJid || '') + ':' + String(key?.id || ''));
     const cacheStoredMessage = (message) => {
@@ -227,24 +268,7 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
 
     try {
       if (onSocket) await onSocket(currentSocket);
-      if (pairingEnabled) {
-        setTimeout(async () => {
-          if (!isCurrentSocket(currentSocket) || stopping || pairingState.requested) return;
-          pairingState.requested = true;
-          try {
-            const phoneNumber = normalizePairingNumber(config.pairingNumber);
-            if (!phoneNumber) throw new Error('PAIRING_NUMBER kosong/tidak valid.');
-            logger.info('Meminta pairing code WhatsApp...');
-            const code = await currentSocket.requestPairingCode(phoneNumber);
-            if (!isCurrentSocket(currentSocket)) return;
-            logger.info('Kode pairing WhatsApp: ' + formatPairingCode(code));
-            logger.info('Masukkan kode tersebut dari WhatsApp → Perangkat tertaut → Tautkan perangkat → Tautkan dengan nomor telepon.');
-          } catch (error) {
-            pairingState.requested = false;
-            if (!stopping) logger.error('Gagal meminta pairing code = ' + (error?.message ?? String(error)));
-          }
-        }, 2500);
-      }
+
     } catch (error) {
       if (socket === currentSocket) socket = null;
       try { currentSocket.end(error); } catch {}
@@ -282,7 +306,13 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
     reconnectTimer = setTimeout(async () => {
       reconnectTimer = null;
       try {
-        await connect();
+        // A close event may arrive while createSocket() is still resolving.
+        // Let that attempt settle before deciding whether another socket is needed.
+        const pending = connectPromise;
+        if (pending) {
+          try { await pending; } catch {}
+        }
+        if (!stopping && !socket) await connect();
       } catch (error) {
         logger.error('Error reconnect = ' + (error?.message ?? String(error)));
         scheduleReconnect();
