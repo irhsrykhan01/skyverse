@@ -1,13 +1,17 @@
 import { randomUUID } from 'node:crypto';
+import { runMigrations } from '../database/migrations.js';
 
 export const ATTENDANCE_REWARDS = Object.freeze({ Hadir: 20, Izin: 8, Sakit: 8, Alpha: 0 });
 export const ATTENDANCE_STATUSES = Object.freeze(Object.keys(ATTENDANCE_REWARDS));
 export const ATTENDANCE_DURATION_MS = 15 * 60 * 1000;
 
 export function migrateAttendanceSchema(database) {
+  return runMigrations(database, [{
+    id: 'attendance.schema.v1',
+    up(db) {
   // The database adapter's exec() prepares one SQL statement at a time.
   // Keep each DDL statement separate so every table and index is actually created.
-  database.exec(`
+  db.exec(`
     CREATE TABLE IF NOT EXISTS attendance_sessions (
       id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, subject TEXT, started_by TEXT NOT NULL,
       poll_message_id TEXT, report_message_id TEXT, started_at INTEGER NOT NULL,
@@ -15,24 +19,25 @@ export function migrateAttendanceSchema(database) {
       closed_at INTEGER, close_reason TEXT
     )
   `);
-  database.exec('CREATE INDEX IF NOT EXISTS idx_attendance_chat_status ON attendance_sessions(chat_id, status)');
-  database.exec(`
+  db.exec('CREATE INDEX IF NOT EXISTS idx_attendance_chat_status ON attendance_sessions(chat_id, status)');
+  db.exec(`
     CREATE TABLE IF NOT EXISTS attendance_members (
       session_id TEXT NOT NULL, user_jid TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Alpha',
       updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, user_jid),
       FOREIGN KEY (session_id) REFERENCES attendance_sessions(id) ON DELETE CASCADE
     )
   `);
-  database.exec(`
+  db.exec(`
     CREATE TABLE IF NOT EXISTS attendance_member_aliases (
       session_id TEXT NOT NULL, alias_jid TEXT NOT NULL, user_jid TEXT NOT NULL,
       PRIMARY KEY (session_id, alias_jid),
       FOREIGN KEY (session_id, user_jid) REFERENCES attendance_members(session_id, user_jid) ON DELETE CASCADE
     )
   `);
-  database.exec('CREATE INDEX IF NOT EXISTS idx_attendance_members_session ON attendance_members(session_id, status)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_attendance_members_session ON attendance_members(session_id, status)');
+    },
+  }]);
 }
-
 export function createAttendanceService({ database, economy, repositories }) {
   const getSession = (id) => id ? database.get('SELECT * FROM attendance_sessions WHERE id = ?', [id]) : null;
   const getActive = (chatId) => database.get("SELECT * FROM attendance_sessions WHERE chat_id = ? AND status IN ('active','closing') ORDER BY started_at DESC LIMIT 1", [chatId]) ?? null;
