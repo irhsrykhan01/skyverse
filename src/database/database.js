@@ -64,6 +64,7 @@ export async function createDatabase(databasePath, logger) {
   }
 
   database.exec('PRAGMA foreign_keys = ON');
+  let migrated = false;
   database.exec('BEGIN IMMEDIATE');
   try {
     database.exec(`
@@ -119,7 +120,6 @@ export async function createDatabase(databasePath, logger) {
     ['last_claim_at', 'ALTER TABLE users ADD COLUMN last_claim_at INTEGER NOT NULL DEFAULT 0'],
   ];
 
-  let migrated = false;
   for (const [name, sql] of migrations) {
     if (!columns.includes(name)) {
       database.exec(sql);
