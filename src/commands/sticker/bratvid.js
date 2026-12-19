@@ -5,6 +5,7 @@ export const command = {
   aliases: [],
   usage: 'bratvid <teks>',
   permission: 'user',
+  access: 'premium',
   minArgs: 1,
   cooldown: 5000,
   async execute(ctx) {
