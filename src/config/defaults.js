@@ -8,6 +8,8 @@ export const defaults = Object.freeze({
   bratBaseUrl: 'https://aqul-brat.hf.space',
   removeBgBaseUrl: 'https://clearbackdrop.com/api/v1',
   downloaderBaseUrl: 'https://backend1.tioo.eu.org',
+  fastSaverApiKey: null,
+  boxlandApiKey: null,
   tikwmApiUrl: 'https://www.tikwm.com/api/',
   whatsappLogLevel: 'silent',
   autoRead: true,
