@@ -10,7 +10,7 @@ export const command = {
   permission: 'user',
   cooldown: 3000,
   async execute(ctx) {
-    const membership = ctx.premium.getByJid(ctx.senderJid);
+    const membership = ctx.premium.getByJid(ctx.senderJid) ?? (ctx.senderNumber ? ctx.premium.getByNumber(ctx.senderNumber) : null);
     if (!membership?.active) {
       await ctx.reply('Status Premium: *Free*\nKamu belum memiliki membership Premium aktif. Ketik .premium untuk informasi pembelian.');
       return;
