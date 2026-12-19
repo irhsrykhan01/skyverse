@@ -7,6 +7,7 @@ import {
   staticStickerQualityProfiles,
   gifSettings,
   compressionSettings,
+  compressionProfiles,
   getMediaProcessStats,
   toGif,
   toCompress,
@@ -28,6 +29,13 @@ assert.deepEqual(gifSettings(), { fps: 12, width: 480, maxDuration: 10 });
 assert.deepEqual(gifSettings({ fps: 99, width: 9999, maxDuration: 60 }), { fps: 15, width: 640, maxDuration: 10 });
 assert.deepEqual(compressionSettings(), { maxDuration: 90, maxWidth: 1280, crf: 30 });
 assert.deepEqual(compressionSettings({ maxWidth: 100, crf: 50 }), { maxDuration: 90, maxWidth: 320, crf: 36 });
+const adaptiveProfiles = compressionProfiles({ maxWidth: 1280, crf: 30 });
+assert.deepEqual(adaptiveProfiles.slice(0, 3), [
+  { maxWidth: 1280, crf: 30 },
+  { maxWidth: 1280, crf: 33 },
+  { maxWidth: 1280, crf: 36 },
+], 'Compression must increase bitrate reduction before downscaling resolution.');
+assert.deepEqual(adaptiveProfiles.slice(3).map((profile) => profile.maxWidth), [960, 720, 480]);
 
 
 
