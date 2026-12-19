@@ -8,6 +8,9 @@ const MAX_STATIC_STICKER_BYTES = 100 * 1024;
 const MAX_ANIMATED_STICKER_BYTES = 500 * 1024;
 const MAX_ANIMATED_FRAMES = 180;
 const MAX_MEDIA_OUTPUT_BYTES = 50 * 1024 * 1024;
+const MAX_TEMP_MEDIA_INPUT_BYTES = 200 * 1024 * 1024;
+const MAX_BRATVID_FRAME_BYTES = 8 * 1024 * 1024;
+const MAX_BRATVID_TOTAL_FRAME_BYTES = 96 * 1024 * 1024;
 
 const PROCESS_TIMEOUT_MS = 120_000;
 const PROCESS_KILL_GRACE_MS = 2_000;
@@ -203,6 +206,9 @@ async function withTempMedia(input, outputExtension, buildArgs, maxOutputBytes =
   const outputPath = join(dir, `output${outputExtension}`);
   try {
     if (!Buffer.isBuffer(input) || input.length < 16) throw new Error('Input media kosong atau tidak valid.');
+    if (input.length > MAX_TEMP_MEDIA_INPUT_BYTES) {
+      throw new Error('Input media melewati batas pemrosesan sementara 200 MB.');
+    }
     await writeFile(inputPath, input);
     const args = buildArgs(inputPath, outputPath);
     addOutputFileLimit(args, outputPath, maxOutputBytes);
@@ -329,10 +335,14 @@ async function framesToAnimatedWebp(frames) {
 
   const dir = await mkdtemp(join(tmpdir(), 'skyverse-bratvid-'));
   try {
+    let totalFrameBytes = 0;
     for (let index = 0; index < frames.length; index += 1) {
       const frame = frames[index];
       if (!isSupportedImageBuffer(frame)) {
         throw new Error(`Frame BratVid ${index + 1} bukan gambar PNG, JPEG, WebP, atau GIF yang valid. Periksa respons API Brat.`);
+      }
+      if (frame.length > MAX_BRATVID_FRAME_BYTES) {
+        throw new Error(`Frame BratVid ${index + 1} melewati batas input 8 MB.`);
       }
       const inputPath = join(dir, `source-${String(index + 1).padStart(4, '0')}.input`);
       const normalizedPath = join(dir, `frame-${String(index + 1).padStart(4, '0')}.png`);
@@ -344,7 +354,11 @@ async function framesToAnimatedWebp(frames) {
         '-vf', `${scaleFilter()},format=rgba`,
         '-f', 'image2', normalizedPath,
       ]);
-      const normalized = await readFileBounded(normalizedPath, 12 * 1024 * 1024, `Frame BratVid ${index + 1}`);
+      const normalized = await readFileBounded(normalizedPath, MAX_BRATVID_FRAME_BYTES, `Frame BratVid ${index + 1}`);
+      totalFrameBytes += normalized.length;
+      if (totalFrameBytes > MAX_BRATVID_TOTAL_FRAME_BYTES) {
+        throw new Error('Total frame BratVid melewati batas temporary storage 96 MB.');
+      }
       if (!normalized.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
         throw new Error(`Normalisasi frame BratVid ${index + 1} gagal menghasilkan PNG yang valid.`);
       }
