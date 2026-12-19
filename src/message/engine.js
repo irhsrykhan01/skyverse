@@ -18,7 +18,7 @@ import { formatCommandError } from '../utils/errors.js';
 import { reportError } from '../utils/error-handler.js';
 import { createMessageDeduplicator } from '../utils/idempotency.js';
 import { isGameSessionReply, handleGameSessionReply } from '../games/manager.js';
-import { createGroupModerationService, isGroupModerationEnabled } from '../services/group-moderation.js';
+import { createGroupModerationService, isGroupModerationEnabled, shouldBlockGroupMessage } from '../services/group-moderation.js';
 import { createGroupWarningService, kickAfterWarningLimit, GROUP_WARNING_LIMIT } from '../services/group-warnings.js';
 import { findGroupParticipant } from '../services/group-target.js';
 import { getReminderDeliveryTarget } from '../services/reminders.js';
@@ -347,7 +347,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
           logger.warn('Group moderation outage notice failed.', { chatId, error: noticeError?.message ?? String(noticeError) });
         }
       }
-      return true;
+      return shouldBlockGroupMessage(settings, { metadataAvailable: false, botIsAdmin: false });
     }
 
     const participants = metadata?.participants ?? [];
@@ -369,7 +369,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         }
       }
       // Do not execute bot commands while enabled moderation cannot verify admin state.
-      return true;
+      return shouldBlockGroupMessage(settings, { metadataAvailable: true, botIsAdmin: false });
     }
 
     const violation = isPrivilegedSender
