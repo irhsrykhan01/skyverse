@@ -613,6 +613,8 @@ assert(registry.resolve('createcode')?.permission === 'owner', 'Redeem code crea
 assert(resolveMenuCategory('explore') === 'explore', 'Explore category must resolve from the A2UI category selector.');
 assert(getMenuCategoryLabel('explore') === 'Explore', 'Explore category must have a visible menu label.');
 const visibleNames = new Set(visibleCommands.map((command) => command.name));
+assert(['vimeo', 'dailymotion', 'reddit', 'likee', 'igstory'].every((name) => visibleNames.has(name)), 'One or more new downloader commands are missing from the command registry.');
+assert(['vimeo', 'dailymotion', 'reddit', 'likee', 'instagramStory'].every((name) => typeof providers.downloader[name] === 'function'), 'One or more new downloader provider methods are not registered.');
 assert(['persen', 'konversi', 'readqr', 'base64', 'remind', 'shortlink'].every((name) => visibleNames.has(name)), 'One or more requested utility commands are missing.');
 assert(registry.resolve('b64')?.name === 'base64', 'Base64 alias must resolve.');
 assert(registry.resolve('qrread')?.name === 'readqr', 'QR reader alias must resolve.');
