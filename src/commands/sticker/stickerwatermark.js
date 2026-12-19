@@ -3,6 +3,7 @@ import {
   normalizeMessageContent,
 } from '@whiskeysockets/baileys';
 import { addExif } from '../../services/media/sticker-metadata.js';
+import { DEFAULT_STICKER_PACK_AUTHOR } from '../../services/media/sticker-exif.js';
 
 const MAX_SOUND_STICKER_BYTES = 500 * 1024;
 const MAX_STICKER_DOWNLOAD_BYTES = 1024 * 1024;
@@ -146,7 +147,7 @@ export const command = {
   async execute(ctx) {
     const raw = ctx.parsed.args.join(' ').trim();
     if (!raw) throw new Error('Masukkan nama pack. Contoh: stickerwatermark SkyVerse | rashii');
-    const [pack = '', author = 'SkyVerse'] = raw.split('|', 2).map((value) => value.trim());
+    const [pack = '', author = DEFAULT_STICKER_PACK_AUTHOR] = raw.split('|', 2).map((value) => value.trim());
     if (!pack) throw new Error('Nama pack tidak boleh kosong.');
 
     const audioSticker = getAudioStickerParts(ctx.message);
@@ -158,7 +159,7 @@ export const command = {
         // bytes are passed through unchanged to preserve audio compatibility.
         const watermarkedSticker = await addExif(parts.stickerBuffer, {
           packname: pack.slice(0, 100),
-          author: (author || 'SkyVerse').slice(0, 100),
+          author: (author || DEFAULT_STICKER_PACK_AUTHOR).slice(0, 100),
         });
 
         if (watermarkedSticker.length > MAX_SOUND_STICKER_BYTES) {
