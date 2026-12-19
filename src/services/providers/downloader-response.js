@@ -287,6 +287,11 @@ function isLikelyMediaBuffer(buffer, kind) {
     || buffer.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
 }
 
+export function isRetryableMediaStatus(status) {
+  const code = Number(status);
+  return Number.isInteger(code) && (code >= 500 || [408, 425, 429].includes(code));
+}
+
 async function downloadUrl(url, { maxBytes = MAX_DOWNLOADER_VIDEO_BYTES, retries = 2, kind = 'video' } = {}) {
   let lastError = null;
 
@@ -296,7 +301,7 @@ async function downloadUrl(url, { maxBytes = MAX_DOWNLOADER_VIDEO_BYTES, retries
       if (!response.ok) {
         const error = new Error(`Gagal mengambil media provider (${response.status}).`);
         error.status = response.status;
-        error.retryable = response.status >= 500 || [408, 425, 429].includes(response.status);
+        error.retryable = isRetryableMediaStatus(response.status);
         throw error;
       }
       const length = Number(response.headers.get('content-length') ?? 0);
