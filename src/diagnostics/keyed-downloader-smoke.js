@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { createKeyedDownloaderProvider } from '../services/providers/keyed-downloader.js';
+
+const calls = [];
+const provider = createKeyedDownloaderProvider({
+  fastSaverApiKey: 'fs_test_secret',
+  boxlandApiKey: 'bxl_test_secret',
+  httpOptions: { retries: 0 },
+  fetchImpl: async (input, options = {}) => {
+    const url = new URL(input);
+    calls.push({
+      host: url.host,
+      path: url.pathname,
+      method: options.method ?? 'GET',
+      fastKey: options.headers?.['X-Api-Key'] === 'fs_test_secret',
+      boxKey: options.headers?.['X-API-Key'] === 'bxl_test_secret',
+      hasKeyInUrl: url.href.includes('test_secret'),
+    });
+
+    if (url.host === 'api.fastsaver.io' && url.pathname.endsWith('/fetch')) {
+      const source = url.searchParams.get('url') ?? '';
+      if (source.includes('instagram.com')) {
+        return Response.json({
+          ok: true,
+          type: 'album',
+          caption: 'Authorized Instagram album',
+          items: [
+            { type: 'image', download_url: 'https://cdn.example.test/photo-1.jpg' },
+            { type: 'image', download_url: 'https://cdn.example.test/photo-2.jpg' },
+          ],
+        });
+      }
+      if (source.includes('tiktok.com')) {
+        return Response.json({
+          ok: true,
+          type: 'video',
+          caption: 'Authorized TikTok video',
+          download_url: 'https://cdn.example.test/tiktok.mp4',
+          music_url: 'https://cdn.example.test/tiktok.mp3',
+        });
+      }
+      if (source.includes('facebook.com')) {
+        return new Response('temporary upstream error', { status: 503 });
+      }
+      throw new Error('Unexpected FastSaver URL: ' + source);
+    }
+
+    if (url.host === 'boxland.app' && url.pathname.endsWith('/video/info')) {
+      return Response.json({
+        type: 'video',
+        site: 'Facebook',
+        title: 'Authorized Facebook video',
+        formats: [
+          { label: 'HD', kind: 'video', ext: 'mp4', download_url: 'https://boxland.app/dl/video.mp4' },
+          { label: 'Audio', kind: 'audio', ext: 'm4a', download_url: 'https://boxland.app/dl/audio.m4a' },
+        ],
+      });
+    }
+
+    if (url.host === 'api.fastsaver.io' && url.pathname.endsWith('/youtube/download')) {
+      assert.equal(options.method, 'POST');
+      assert.deepEqual(JSON.parse(options.body), {
+        url: 'https://www.youtube.com/watch?v=video12345',
+        format: '1080p',
+      });
+      return Response.json({
+        ok: true,
+        filename: 'authorized-video.mp4',
+        download_url: 'https://drogon.fastsaver.io/dl/video12345',
+      });
+    }
+
+    throw new Error('Unexpected provider request: ' + url.href);
+  },
+});
+
+const instagram = await provider.instagram('https://www.instagram.com/p/ABC123/');
+assert.equal(instagram.result.title, 'Authorized Instagram album');
+assert.equal(instagram.result.medias.length, 2);
+assert.ok(instagram.result.medias.every((item) => item.type === 'image'));
+
+const tiktok = await provider.tiktok('https://www.tiktok.com/@owner/video/1234567890');
+assert.equal(tiktok.result.video, 'https://cdn.example.test/tiktok.mp4');
+assert.equal(tiktok.result.audio, 'https://cdn.example.test/tiktok.mp3');
+
+const facebook = await provider.facebook('https://www.facebook.com/watch/?v=123');
+assert.equal(facebook.result.title, 'Authorized Facebook video');
+assert.equal(facebook.result.medias.length, 2);
+
+const youtube = await provider.youtube('https://www.youtube.com/watch?v=video12345', '1080p');
+assert.equal(youtube.result.video, 'https://drogon.fastsaver.io/dl/video12345');
+
+assert.ok(calls.every((call) => !call.hasKeyInUrl), 'API keys must never be sent in query strings.');
+assert.ok(calls.some((call) => call.fastKey), 'FastSaver API key must be sent in X-Api-Key header.');
+assert.ok(calls.some((call) => call.boxKey), 'Boxland API key must be sent in X-API-Key header.');
+assert.equal(calls.filter((call) => call.path.endsWith('/video/info')).length, 1, 'Boxland fallback should run only after FastSaver fails.');
+assert.equal(calls.filter((call) => call.path.endsWith('/youtube/download')).length, 1);
+
+const unconfigured = createKeyedDownloaderProvider({ fetchImpl: async () => {
+  throw new Error('No request should be made without API keys.');
+} });
+assert.equal(unconfigured.isConfigured(), false);
+await assert.rejects(unconfigured.instagram('https://www.instagram.com/p/ABC123/'), /belum dikonfigurasi/i);
+
+console.log('Keyed downloader smoke tests passed: FastSaver, Boxland fallback, albums, audio and secret handling.');
