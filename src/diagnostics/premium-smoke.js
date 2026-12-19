@@ -41,6 +41,13 @@ try {
   assert.equal(extended.ok, true);
   assert.equal(extended.membership.expires_at, now + 10 * DAY);
 
+  repositories.users.upsert({ jid: 'premium-lid@lid', phoneJid: '6282222222222@s.whatsapp.net', pushName: 'LID Premium' });
+  const lidGrant = premium.grant('0822222222222', '1d', 'owner@s.whatsapp.net', now);
+  assert.equal(lidGrant.ok, true);
+  assert.equal(lidGrant.membership.jid, 'premium-lid@lid');
+  assert.equal(premium.isActive('premium-lid@lid', now), true);
+  assert.equal(premium.getByNumber('6282222222222', now).active, true);
+
   const lifetime = premium.grant('6289876543210', 'lifetime', 'owner@s.whatsapp.net', now);
   assert.equal(lifetime.ok, true);
   assert.equal(lifetime.membership.expires_at, null);
