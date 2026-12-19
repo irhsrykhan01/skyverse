@@ -462,7 +462,27 @@ export function toGif(buffer, options = {}) {
   ], 12 * 1024 * 1024);
 }
 
-export function toCompress(buffer, { sourceType = 'video', ...options } = {}) {
+export function compressionProfiles({ maxWidth = 1280, crf = 30 } = {}) {
+  const width = Math.max(320, Math.min(1920, Math.floor(Number(maxWidth) || 1280)));
+  const quality = Math.max(24, Math.min(36, Math.floor(Number(crf) || 30)));
+  const widths = [...new Set([width, Math.min(width, 960), Math.min(width, 720), Math.min(width, 480)])];
+  const profiles = [];
+  for (const candidateCrf of [...new Set([quality, Math.min(36, quality + 3), 36])]) {
+    profiles.push({ maxWidth: width, crf: candidateCrf });
+  }
+  for (const candidateWidth of widths.slice(1)) {
+    profiles.push({ maxWidth: candidateWidth, crf: 36 });
+  }
+  return profiles;
+}
+
+export async function toCompress(buffer, {
+  sourceType = 'video',
+  maxOutputBytes = 20 * 1024 * 1024,
+  ...options
+} = {}) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 16) throw new Error('Input media kosong atau tidak valid.');
+  const safeMaxOutputBytes = Math.max(1024 * 1024, Math.min(100 * 1024 * 1024, Math.floor(Number(maxOutputBytes) || 20 * 1024 * 1024)));
   const settings = compressionSettings(options);
   if (sourceType === 'image') {
     return withTempMedia(buffer, '.jpg', (input, output) => [
@@ -470,19 +490,29 @@ export function toCompress(buffer, { sourceType = 'video', ...options } = {}) {
       '-vf', `scale='min(${settings.maxWidth},iw)':-2:flags=lanczos`,
       '-frames:v', '1', '-map_metadata', '-1',
       '-c:v', 'mjpeg', '-q:v', '5', '-f', 'image2', output,
-    ], 20 * 1024 * 1024);
+    ], safeMaxOutputBytes);
   }
-  if (sourceType === 'video') {
-    return withTempMedia(buffer, '.mp4', (input, output) => [
-      '-i', input, '-t', String(settings.maxDuration),
-      '-map', '0:v:0', '-map', '0:a:0?',
-      '-vf', `scale='min(${settings.maxWidth},iw)':-2:flags=lanczos,setsar=1,format=yuv420p`,
-      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(settings.crf),
-      '-c:a', 'aac', '-b:a', '96k', '-ar', '44100', '-ac', '2',
-      '-movflags', '+faststart', '-pix_fmt', 'yuv420p', '-f', 'mp4', output,
-    ], 20 * 1024 * 1024);
+  if (sourceType !== 'video') throw new Error('compress hanya mendukung gambar atau video.');
+
+  let lastError = null;
+  for (const profile of compressionProfiles(settings)) {
+    try {
+      const output = await withTempMedia(buffer, '.mp4', (input, path) => [
+        '-i', input, '-t', String(settings.maxDuration),
+        '-map', '0:v:0', '-map', '0:a:0?',
+        '-vf', `scale='min(${profile.maxWidth},iw)':-2:flags=lanczos,setsar=1,format=yuv420p`,
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(profile.crf),
+        '-c:a', 'aac', '-b:a', '96k', '-ar', '44100', '-ac', '2',
+        '-movflags', '+faststart', '-pix_fmt', 'yuv420p', '-f', 'mp4', path,
+      ], safeMaxOutputBytes);
+      if (output.length < buffer.length || buffer.length <= safeMaxOutputBytes) return output.length < buffer.length ? output : buffer;
+    } catch (error) {
+      lastError = error;
+      if (!/melewati batas ukuran/i.test(error?.message ?? '')) throw error;
+    }
   }
-  throw new Error('compress hanya mendukung gambar atau video.');
+  if (buffer.length <= safeMaxOutputBytes) return buffer;
+  throw new Error(`Video tetap melewati target ukuran ${describeByteLimit(safeMaxOutputBytes)} setelah seluruh profil kompresi dicoba. ${lastError?.message ?? ''}`.trim());
 }
 export function toMp3(buffer) { return withTempMedia(buffer, '.mp3', (input, output) => ['-i', input, '-map', '0:a:0', '-vn', '-map_metadata', '-1', '-c:a', 'libmp3lame', '-ar', '44100', '-ac', '2', '-b:a', '192k', '-id3v2_version', '3', '-write_xing', '0', '-f', 'mp3', output]); }
 export async function toImage(buffer) { const source = isAnimatedWebp(buffer) ? await animatedWebpToFirstFrame(buffer) : buffer; return withTempMedia(source, '.jpg', (input, output) => ['-i', input, '-frames:v', '1', '-map_metadata', '-1', '-c:v', 'mjpeg', '-q:v', '3', '-f', 'image2', output]); }
