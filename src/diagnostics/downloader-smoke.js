@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict';
-import { createPublicDownloaderProvider } from '../services/providers/public-downloader.js';
-import { isWhatsAppMediaSizeError, sendDownloaderMedia } from '../services/providers/downloader-response.js';
+import {
+  createPublicDownloaderProvider,
+  normalizePinterestResponse,
+  normalizeTikTokResponse,
+} from '../services/providers/public-downloader.js';
+import {
+  isRetryableMediaStatus,
+  isWhatsAppMediaSizeError,
+  sendDownloaderMedia,
+} from '../services/providers/downloader-response.js';
 
 const calls = [];
 const downloader = createPublicDownloaderProvider({
   baseUrl: 'https://primary-api.example',
   fallbackBaseUrl: 'https://fallback-api.example',
+  thirdBaseUrl: 'https://third-api.example',
   tikwmUrl: 'https://tikwm.example/api/',
   tiktokWorkerUrl: 'https://worker.example/download',
   fetchImpl: async (input, options = {}) => {
@@ -24,13 +33,71 @@ await assert.rejects(
   /semua provider gratis gagal/i,
 );
 assert.deepEqual(calls.map(({ host, pathname }) => [host, pathname]), [
-  ['tikwm.example', '/api/'],
-  ['worker.example', '/download'],
-  ['primary-api.example', '/api/downloader/tiktok'],
+  ['primary-api.example', '/api/downloader/ttdl'],
   ['fallback-api.example', '/api/downloader/ttdl'],
-], 'TikTok fallback should try each configured provider once and route the final attempt to the alternate API server.');
+  ['third-api.example', '/api/downloader/ttdl'],
+], 'TikTok fallback must skip providers already confirmed to fail and try each documented Tioo server once.');
 assert.ok(calls.every((call) => call.signal), 'Every TikTok provider request must retain an abort timeout signal.');
-assert.equal(calls.length, 4, 'A failed TikTok chain must not multiply provider retries.');
+assert.equal(calls.length, 3, 'A failed TikTok chain must not multiply provider retries.');
+
+const tiktokVideo = normalizeTikTokResponse({
+  status: true,
+  title: 'TikTok video',
+  video: ['https://cdn.example.test/video.mp4'],
+  audio: ['https://cdn.example.test/audio.m4a'],
+  creator: 'skyverse',
+}, 'https://www.tiktok.com/@skyverse/video/123456789');
+assert.equal(tiktokVideo.result.medias.length, 2, 'TikTok video and soundtrack must both normalize.');
+assert.equal(tiktokVideo.result.medias[0].type, 'video');
+assert.equal(tiktokVideo.result.medias[1].mimeType, 'audio/mp4', 'M4A must not be mislabeled as MP3.');
+
+const tiktokSlideshow = normalizeTikTokResponse({
+  status: true,
+  title: 'TikTok photo post',
+  data: {
+    image_post_info: {
+      images: [
+        { display_image: { url_list: ['https://cdn.example.test/slide-1.jpg'] } },
+        { display_image: { url_list: ['https://cdn.example.test/slide-2.jpg'] } },
+      ],
+    },
+  },
+}, 'https://www.tiktok.com/@skyverse/photo/123456789');
+assert.equal(tiktokSlideshow.result.medias.length, 2, 'TikTok slideshow images must be preserved.');
+assert.ok(tiktokSlideshow.result.medias.every((item) => item.type === 'image'));
+
+const pinterestVideo = normalizePinterestResponse({
+  success: true,
+  result: {
+    title: 'Pinterest video',
+    is_video: true,
+    image: 'https://cdn.example.test/poster.jpg',
+    images: { orig: { url: 'https://cdn.example.test/poster-original.jpg' } },
+    videos: { video_list: { V_720P: { url: 'https://cdn.example.test/pinterest.mp4' } } },
+  },
+});
+assert.equal(pinterestVideo.result.medias.length, 1, 'Pinterest video must not send its poster as a second media item.');
+assert.equal(pinterestVideo.result.medias[0].url, 'https://cdn.example.test/pinterest.mp4');
+
+const pinterestImage = normalizePinterestResponse({
+  success: true,
+  result: {
+    title: 'Pinterest image',
+    is_video: false,
+    images: {
+      orig: { url: 'https://cdn.example.test/original.jpg' },
+      '736x': { url: 'https://cdn.example.test/736.jpg' },
+      '474x': { url: 'https://cdn.example.test/474.jpg' },
+    },
+  },
+});
+assert.equal(pinterestImage.result.medias.length, 1, 'Pinterest image pins must use one best-quality image, not every thumbnail size.');
+assert.equal(pinterestImage.result.medias[0].url, 'https://cdn.example.test/original.jpg');
+
+assert.equal(isRetryableMediaStatus(404), false, 'Permanent HTTP 404 must not be retried.');
+assert.equal(isRetryableMediaStatus(422), false, 'Permanent HTTP 422 must not be retried.');
+assert.equal(isRetryableMediaStatus(429), true, 'HTTP 429 should be retryable.');
+assert.equal(isRetryableMediaStatus(503), true, 'HTTP 5xx should be retryable.');
 
 
 
@@ -130,7 +197,8 @@ assert(isWhatsAppMediaSizeError(new Error('Request Entity Too Large')), 'Request
 assert(!isWhatsAppMediaSizeError(new Error('Connection reset by peer')), 'Network failures must not trigger unnecessary video recompression.');
 
 const originalVideo = Buffer.alloc(1024, 1);
-const compressedVideo = Buffer.alloc(512, 2);
+const compressedVideo = Buffer.alloc(512);
+compressedVideo.write('ftyp', 4, 'ascii');
 const sendAttempts = [];
 let compressionCalls = 0;
 await sendDownloaderMedia({
