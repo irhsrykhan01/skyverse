@@ -61,22 +61,24 @@ export function createRepositories(database) {
 
   function incrementCommand(command, userJid = null) {
     const now = Date.now();
-    database.exec(
-      `INSERT INTO command_stats (command, usage_count, updated_at)
-       VALUES (?, 1, ?)
-       ON CONFLICT(command) DO UPDATE SET usage_count = usage_count + 1, updated_at = excluded.updated_at`,
-      [command, now],
-    );
-
-    if (userJid) {
+    database.transaction(() => {
       database.exec(
-        `INSERT INTO user_command_stats (user_jid, command, usage_count, updated_at)
-         VALUES (?, ?, 1, ?)
-         ON CONFLICT(user_jid, command)
-         DO UPDATE SET usage_count = usage_count + 1, updated_at = excluded.updated_at`,
-        [userJid, command, now],
+        `INSERT INTO command_stats (command, usage_count, updated_at)
+         VALUES (?, 1, ?)
+         ON CONFLICT(command) DO UPDATE SET usage_count = usage_count + 1, updated_at = excluded.updated_at`,
+        [command, now],
       );
-    }
+
+      if (userJid) {
+        database.exec(
+          `INSERT INTO user_command_stats (user_jid, command, usage_count, updated_at)
+           VALUES (?, ?, 1, ?)
+           ON CONFLICT(user_jid, command)
+           DO UPDATE SET usage_count = usage_count + 1, updated_at = excluded.updated_at`,
+          [userJid, command, now],
+        );
+      }
+    });
   }
 
   function getSetting(scope, scopeId, key, fallback = null) {
