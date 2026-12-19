@@ -1,5 +1,4 @@
-import { normalizeMessageContent, prepareWAMessageMedia, downloadContentFromMessage } from '@whiskeysockets/baileys';
-import { relayChannelSoundSticker } from '../platform/whatsapp/channel-sound-sticker.js';
+import { normalizeMessageContent } from '@whiskeysockets/baileys';
 import { extractMotionPhoto } from './media/motion-photo.js';
 import { downloadResolvedMedia, resolveMediaTarget } from './media/resolver.js';
 
@@ -75,78 +74,6 @@ function getContextInfo(message) {
 
 function getQuotedMessage(message) {
   return getContextInfo(message)?.quotedMessage ?? null;
-}
-
-function getSoundStickerData(message) {
-  const quoted = normalizeMessageContent(getQuotedMessage(message));
-  return quoted?.audioStickerMessage?.message?.stickerMessage
-    ?? quoted?.stickerMessage
-    ?? null;
-}
-
-async function streamToBuffer(stream, maxBytes) {
-  const chunks = [];
-  let total = 0;
-  for await (const chunk of stream) {
-    total += chunk.length;
-    if (total > maxBytes) throw new Error('Media sound sticker terlalu besar untuk diproses.');
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks, total);
-}
-
-async function uploadQuotedSoundSticker(context, channelJid, stickerData) {
-  if (!stickerData?.audioMessage) return false;
-  const [stickerStream, audioStream] = await Promise.all([
-    downloadContentFromMessage(stickerData, 'sticker'),
-    downloadContentFromMessage(stickerData.audioMessage, 'audio'),
-  ]);
-  const [stickerBuffer, audioBuffer] = await Promise.all([
-    streamToBuffer(stickerStream, 1024 * 1024),
-    streamToBuffer(audioStream, 10 * 1024 * 1024),
-  ]);
-  if (stickerBuffer.length < 16 || audioBuffer.length < 100) {
-    throw new Error('Data sound sticker dari pesan asal tidak lengkap.');
-  }
-  if (audioBuffer.subarray(0, 4).toString('ascii') !== 'OggS') {
-    throw new Error('Audio sound sticker Channel bukan stream OGG yang valid; pengiriman dibatalkan agar tidak terkirim bisu.');
-  }
-  const audioSeconds = Math.max(1, Math.min(30, Math.round(Number(stickerData.audioMessage.seconds) || 1)));
-
-  const upload = context.socket.waUploadToServer;
-  if (typeof upload !== 'function') throw new Error('Baileys media uploader tidak tersedia.');
-  const [stickerMedia, audioMedia] = await Promise.all([
-    prepareWAMessageMedia(
-      { sticker: stickerBuffer, mimetype: 'image/webp' },
-      { upload, jid: channelJid },
-    ),
-    prepareWAMessageMedia(
-      { audio: audioBuffer, mimetype: 'audio/ogg; codecs=opus', ptt: false },
-      { upload, jid: channelJid },
-    ),
-  ]);
-  if (!stickerMedia?.stickerMessage || !audioMedia?.audioMessage) {
-    throw new Error('Gagal menyiapkan media sound sticker untuk Channel.');
-  }
-
-  const stickerMessage = {
-    ...stickerMedia.stickerMessage,
-    mimetype: 'image/webp',
-    width: Number(stickerData.width) || 512,
-    height: Number(stickerData.height) || 512,
-    isAnimated: stickerData.isAnimated !== false,
-    stickerSentTs: Date.now(),
-    audioMessage: {
-      ...audioMedia.audioMessage,
-      mimetype: 'audio/ogg; codecs=opus',
-      seconds: audioSeconds,
-      ptt: false,
-    },
-  };
-  if (stickerData.stickerEmoji) stickerMessage.stickerEmoji = stickerData.stickerEmoji;
-
-  await relayChannelSoundSticker(context.socket, channelJid, stickerMessage);
-  return true;
 }
 
 function getQuotedText(message) {
@@ -289,12 +216,6 @@ export function createNewsletterService() {
     if (!saved) throw new Error(`Channel belum diatur. Gunakan ${context.config.prefix}setchannel <link/JID>.`);
     const latest = await resolveReference(context.socket, saved.id);
     await assertCanPost(context, latest);
-
-    const soundSticker = getSoundStickerData(context.message);
-    if (soundSticker?.audioMessage) {
-      await uploadQuotedSoundSticker(context, latest.id, soundSticker);
-      return;
-    }
 
     const quotedContent = await buildQuotedContent(context);
     const bodyText = String(text).trim();
