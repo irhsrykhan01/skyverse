@@ -285,6 +285,7 @@ export function createPremiumService({ database, repositories, logger = console 
   return Object.freeze({
     grant, extend, revoke, expire, dueNotifications, processNotifications,
     getByJid, getByNumber, list, stats, history,
+    persist: () => database.persist(),
     isActive: (jid, now = Date.now()) => Boolean(getByJid(jid, now)?.active),
     formatPhone,
   });
