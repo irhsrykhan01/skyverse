@@ -31,6 +31,13 @@ const provider = createKeyedDownloaderProvider({
           ],
         });
       }
+      if (source.includes('/photo/')) {
+        return Response.json({
+          ok: true,
+          type: 'slideshow',
+          items: [{ type: 'audio', download_url: 'https://cdn.example.test/slideshow-music.m4a' }],
+        });
+      }
       if (source.includes('tiktok.com')) {
         return Response.json({
           ok: true,
@@ -40,6 +47,20 @@ const provider = createKeyedDownloaderProvider({
           music_url: 'https://cdn.example.test/tiktok.mp3',
         });
       }
+      if (source.includes('instagram.com/stories/')) {
+        return Response.json({
+          ok: true,
+          type: 'video',
+          download_url: 'https://cdn.example.test/story.mp4',
+        });
+      }
+      if (source.includes('likee.video')) {
+        return Response.json({
+          ok: true,
+          type: 'video',
+          download_url: 'https://cdn.example.test/likee.mp4',
+        });
+      }
       if (source.includes('facebook.com')) {
         return new Response('temporary upstream error', { status: 503 });
       }
@@ -47,6 +68,17 @@ const provider = createKeyedDownloaderProvider({
     }
 
     if (url.host === 'boxland.app' && url.pathname.endsWith('/video/info')) {
+      const source = url.searchParams.get('url') ?? '';
+      if (source.includes('/photo/')) {
+        return Response.json({
+          type: 'photos',
+          title: 'Authorized TikTok slideshow',
+          photos: [
+            { download_url: 'https://boxland.app/dl/slide-1.jpg' },
+            { download_url: 'https://boxland.app/dl/slide-2.jpg' },
+          ],
+        });
+      }
       return Response.json({
         type: 'video',
         site: 'Facebook',
@@ -84,6 +116,19 @@ const tiktok = await provider.tiktok('https://www.tiktok.com/@owner/video/123456
 assert.equal(tiktok.result.video, 'https://cdn.example.test/tiktok.mp4');
 assert.equal(tiktok.result.audio, 'https://cdn.example.test/tiktok.mp3');
 
+const slideshow = await provider.tiktok('https://www.tiktok.com/@owner/photo/1234567890');
+assert.equal(slideshow.result.medias.length, 2, 'Unsupported FastSaver slideshow must fall through to Boxland.');
+assert.ok(slideshow.result.medias.every((item) => item.type === 'image'), 'Boxland slideshow photos were not normalized as images.');
+assert.equal(slideshow.result.medias[0].mimeType, 'image/jpeg');
+
+const story = await provider.instagramStory('https://www.instagram.com/stories/owner/1234567890/');
+assert.equal(story.result.video, 'https://cdn.example.test/story.mp4');
+const likee = await provider.likee('https://likee.video/v/123456789');
+assert.equal(likee.result.video, 'https://cdn.example.test/likee.mp4');
+assert.equal((await provider.vimeo('https://vimeo.com/123456789')).result.video, 'https://boxland.app/dl/video.mp4');
+assert.equal((await provider.dailymotion('https://www.dailymotion.com/video/x123abc')).result.video, 'https://boxland.app/dl/video.mp4');
+assert.equal((await provider.reddit('https://www.reddit.com/r/test/comments/abc/post/')).result.video, 'https://boxland.app/dl/video.mp4');
+
 const facebook = await provider.facebook('https://www.facebook.com/watch/?v=123');
 assert.equal(facebook.result.title, 'Authorized Facebook video');
 assert.equal(facebook.result.medias.length, 2);
@@ -94,7 +139,7 @@ assert.equal(youtube.result.video, 'https://drogon.fastsaver.io/dl/video12345');
 assert.ok(calls.every((call) => !call.hasKeyInUrl), 'API keys must never be sent in query strings.');
 assert.ok(calls.some((call) => call.fastKey), 'FastSaver API key must be sent in X-Api-Key header.');
 assert.ok(calls.some((call) => call.boxKey), 'Boxland API key must be sent in X-API-Key header.');
-assert.equal(calls.filter((call) => call.path.endsWith('/video/info')).length, 1, 'Boxland fallback should run only after FastSaver fails.');
+assert.equal(calls.filter((call) => call.path.endsWith('/video/info')).length, 4, 'Boxland should run for unsupported TikTok slideshow and Boxland-only platform methods.');
 assert.equal(calls.filter((call) => call.path.endsWith('/youtube/download')).length, 1);
 
 const unconfigured = createKeyedDownloaderProvider({ fetchImpl: async () => {
@@ -123,4 +168,4 @@ await assert.rejects(
 );
 assert.equal(limitedCalls.length, 9, 'FastSaver local guard must stop the tenth request in a rolling minute.');
 
-console.log('Keyed downloader smoke tests passed: FastSaver, Boxland fallback, albums, audio, secret handling and rate guard.');
+console.log('Keyed downloader smoke tests passed: FastSaver, Boxland fallback, Instagram albums, TikTok slideshow capability fallback, Pinterest-compatible media, audio formats, new platforms, secret handling and rate guard.');
