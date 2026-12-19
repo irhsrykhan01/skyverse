@@ -19,10 +19,13 @@ try {
 
   assert.equal(parsePremiumDuration('1d').milliseconds, DAY);
   assert.equal(parsePremiumDuration('3d').milliseconds, 3 * DAY);
+  assert.equal(parsePremiumDuration('1w').milliseconds, 7 * DAY);
+  assert.equal(parsePremiumDuration('1mo').milliseconds, 30 * DAY);
   assert.equal(parsePremiumDuration('1y').milliseconds, 365 * DAY);
   assert.equal(parsePremiumDuration('lifetime').lifetime, true);
   assert.throws(() => parsePremiumDuration('0d'), /minimal 1 hari/);
   assert.throws(() => parsePremiumDuration('30'), /Durasi tidak valid/);
+  assert.throws(() => parsePremiumDuration('1m'), /Durasi tidak valid/);
   assert.throws(() => parsePremiumDuration('11y'), /maksimal 10 tahun/);
 
   const now = Date.now();
@@ -56,6 +59,8 @@ try {
   assert.equal(repositories.users.get('6281111111111@s.whatsapp.net').is_premium, 0);
 
   const registry = await createCommandRegistry();
+  assert.equal(registry.availableForChat('private', 'user').some((item) => item.access === 'premium'), false);
+  assert.equal(registry.availableForChat('private', 'user', { isPremium: true }).some((item) => item.access === 'premium'), true);
   for (const name of ['stickerwatermark', 'bratvid', 'hd', 'removebg', 'igstory']) {
     assert.equal(registry.resolve(name)?.access, 'premium', name + ' must be Premium-only');
   }
