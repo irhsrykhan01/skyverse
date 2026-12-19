@@ -133,5 +133,5 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
     return true;
   }
 
-  return Object.freeze({ enabled, handleIncoming, explainCommandError, status: () => ({ enabled, model, commandCount: registry.all({ includeHidden: false }).length }) });
+  return Object.freeze({ enabled, handleIncoming, explainCommandError, getStats: () => Object.freeze({ cacheEntries: cache.size, cooldownEntries: cooldowns.size, inFlight: inFlight.size }), status: () => ({ enabled, model, commandCount: registry.all({ includeHidden: false }).length }) });
 }
