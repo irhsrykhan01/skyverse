@@ -105,10 +105,18 @@ export function createJadibotManager({
       pairingNumber: pairing ? number : '',
     });
 
+    const connectionState = { value: 'connecting' };
     const connection = connectionFactory({
       config: childConfig,
       logger,
-      onSocket: async (socket) => childEngine.attach(socket),
+      onSocket: async (socket) => {
+        socket.ev?.on('connection.update', ({ connection: nextState } = {}) => {
+          if (nextState === 'open') connectionState.value = 'connected';
+          else if (nextState === 'close') connectionState.value = 'disconnected';
+          else if (nextState === 'connecting') connectionState.value = 'connecting';
+        });
+        await childEngine.attach(socket);
+      },
       onPairingCode: async (code) => {
         if (!pairing || !ownerJid || !primarySocket) {
           throw new Error('Session utama belum siap untuk mengirim pairing code secara privat.');
@@ -123,7 +131,7 @@ export function createJadibotManager({
       onPairingError: (error) => onPairingError?.(error),
     });
 
-    const session = { number, authPath, connection, childEngine, pairing };
+    const session = { number, authPath, connection, childEngine, pairing, connectionState };
     sessions.set(number, session);
     try {
       await connection.start();
@@ -358,6 +366,33 @@ export function createJadibotManager({
     setPrimarySocket,
     restoreRegisteredSessions,
     stopAll,
+    async list() {
+      await restoreRegisteredSessions();
+      const result = [];
+      for (const entry of entries.values()) {
+        const authPath = authPathFor(entry.number);
+        let registered = false;
+        try {
+          const { state } = await loadAuthState(authPath);
+          registered = Boolean(state?.creds?.registered);
+        } catch (error) {
+          logger.warn('Gagal memeriksa status kredensial JadiBot.', {
+            number: entry.number,
+            error: error?.message ?? String(error),
+          });
+          continue;
+        }
+        if (!registered) continue;
+        const session = sessions.get(entry.number);
+        const connectionStatus = session?.connectionState?.value ?? 'disconnected';
+        result.push(Object.freeze({
+          number: entry.number,
+          status: connectionStatus === 'connected' ? 'connected'
+            : connectionStatus === 'connecting' ? 'connecting' : 'disconnected',
+        }));
+      }
+      return result.sort((a, b) => a.number.localeCompare(b.number));
+    },
     getStats: () => Object.freeze({
       configured: entries.size,
       active: sessions.size,
