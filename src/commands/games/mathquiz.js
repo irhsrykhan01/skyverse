@@ -21,6 +21,10 @@ export const command = {
       return;
     }
     const session = startMathQuiz(ctx.senderJid, { chatId: ctx.chatId });
+    if (!session) {
+      await ctx.reply('Server sedang mencapai kapasitas sesi game. Coba lagi setelah ada sesi yang berakhir.');
+      return;
+    }
     let sent;
     try {
       sent = await ctx.socket.sendMessage(ctx.chatId, {
