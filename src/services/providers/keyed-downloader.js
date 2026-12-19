@@ -180,7 +180,7 @@ export function createKeyedDownloaderProvider({
     throw new Error(failures.join(' | ') || 'Provider API Key belum dikonfigurasi.');
   }
 
-  async function youtube(sourceUrl, format = '1080p') {
+  async function youtube(sourceUrl, format = '720p') {
     if (!fastKey) throw new Error('FASTSAVER_API_KEY belum dikonfigurasi.');
     reserveFastSaverRequest();
     const data = await requestJson('fastsaver:youtube', FASTSAVER_BASE_URL + '/youtube/download', {
@@ -221,7 +221,7 @@ export function createKeyedDownloaderProvider({
     facebook: (url) => social(url, 'facebook'),
     pinterest: (url) => social(url, 'pinterest'),
     twitter: (url) => social(url, 'twitter'),
-    youtube: (url, format = '1080p') => youtube(url, format),
+    youtube: (url, format = '720p') => youtube(url, format),
     youtubeMp3: (url) => youtube(url, 'audio'),
     balance,
     getStatus: client.getStatus,
