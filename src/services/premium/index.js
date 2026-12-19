@@ -9,7 +9,7 @@ export function parsePremiumDuration(input) {
   if (value === 'lifetime' || value === 'permanent' || value === 'forever') {
     return Object.freeze({ lifetime: true, milliseconds: null, label: 'Lifetime' });
   }
-  const match = /^(\d{1,4})(d|y)$/.exec(value);
+  const match = /^(\d{1,4})(mo|d|w|y)$/.exec(value);
   if (!match) throw new Error('Durasi tidak valid. Gunakan contoh 1d, 7d, 30d, 90d, 1w, 1y, atau lifetime.');
   const amount = Number(match[1]);
   const unit = match[2];
