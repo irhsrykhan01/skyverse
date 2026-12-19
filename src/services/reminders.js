@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { runMigrations } from '../database/migrations.js';
 
 export function migrateReminderSchema(database) {
-  database.exec(`
+  return runMigrations(database, [{
+    id: 'reminders.schema.v1',
+    up(db) {
+  db.exec(`
     CREATE TABLE IF NOT EXISTS reminders (
       id TEXT PRIMARY KEY,
       user_jid TEXT NOT NULL,
@@ -13,10 +17,11 @@ export function migrateReminderSchema(database) {
       delivered_at INTEGER
     )
   `);
-  database.exec('CREATE INDEX IF NOT EXISTS idx_reminders_pending_due ON reminders(status, due_at)');
-  database.exec('CREATE INDEX IF NOT EXISTS idx_reminders_user ON reminders(user_jid, status, due_at)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_reminders_pending_due ON reminders(status, due_at)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_reminders_user ON reminders(user_jid, status, due_at)');
+    },
+  }]);
 }
-
 const MAX_PENDING_REMINDERS_PER_USER = 10;
 
 export function getReminderDeliveryTarget(reminder) {
