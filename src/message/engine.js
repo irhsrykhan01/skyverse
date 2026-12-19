@@ -98,6 +98,9 @@ function userInputMessage(error) {
 export function createMessageEngine({ config, logger, identity, registry, repositories, economy, providers, database, attendance, reminders }) {
   const assistant = createSkyVerseAssistant({ config, logger, registry });
   const seen = createMessageDeduplicator({ ttlMs: 60_000, maxEntries: MAX_SEEN_MESSAGES });
+  // Ingress idempotency prevents duplicate upsert deliveries from triggering
+  // poll side effects or entering the command queue more than once.
+  const ingressSeen = createMessageDeduplicator({ ttlMs: 120_000, maxEntries: MAX_SEEN_MESSAGES });
   const cooldowns = new Map();
   const newsletterMessages = new Map();
   const groupMessages = new Map();
@@ -594,6 +597,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       groupMetadataCacheEntries: groupMetadataCache.size,
       cacheEntries: Object.freeze({
         deduplication: seen.size,
+        ingressDeduplication: ingressSeen.size,
         commandCooldowns: cooldowns.size,
         newsletterMessages: newsletterMessages.size,
         groupMessages: [...groupMessages.values()].reduce((total, messages) => total + messages.size, 0),
@@ -821,7 +825,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
     const parsed = parseIncomingMessage(message, config.prefix);
     if (!parsed) return;
-    logger.info(`Dari ${displaySender(senderJid, senderPhoneJid, chatId)} = ${parsed.raw}`);
+    logger.info(`Dari ${displaySender(senderJid, senderPhoneJid, chatId)} = ${parsed.raw}`, { pid: process.pid, chatId, messageId });
     const command = registry.resolve(parsed.name);
     if (!command) {
       const suggestions = registry.suggest(parsed.name);
@@ -876,13 +880,14 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }
       repositories.commands.increment(command.name, senderJid);
       slowReactionTimer = setTimeout(async () => { slowReactionShown = true; await safeReact(context, '⏳'); }, slowCommandDelay);
+      logger.debug('Command execution started.', { pid: process.pid, chatId, messageId, command: command.name });
       await command.execute(context);
       if (command.name === 'tictactoe') {
         const game = getTicTacToe(chatId);
         if (game) scheduleTicTacToeTimeout(chatId, game.lastActionAt);
       }
       if (slowReactionShown) await safeReact(context, '✅');
-      logger.info(`Bot = ${command.name} selesai`);
+      logger.info(`Bot = ${command.name} selesai`, { pid: process.pid, chatId, messageId });
     } catch (error) {
       const code = errorCode(error);
       const friendly = userInputMessage(error);
@@ -1019,6 +1024,16 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     socket.ev.on('messages.upsert', ({ messages, type } = {}) => {
       if (socket !== activeSocket || (type && type !== 'notify')) return;
       for (const message of messages ?? []) {
+        const incomingChatId = message?.key?.remoteJid;
+        const incomingMessageId = message?.key?.id;
+        if (incomingChatId && incomingMessageId && !ingressSeen.claim(`${incomingChatId}:${incomingMessageId}`)) {
+          logger.debug('Duplicate WhatsApp message delivery ignored at ingress.', {
+            chatId: incomingChatId,
+            messageId: incomingMessageId,
+            pid: process.pid,
+          });
+          continue;
+        }
         if (message?.message?.pollUpdateMessage) void handleAttendancePollUpdate(socket, message).catch((error) => reportError(logger, error, { context: 'attendance-vote' }));
         if (message?.message?.pollCreationMessage || message?.message?.pollCreationMessageV2 || message?.message?.pollCreationMessageV3) socket.skyverseCacheMessage?.(message);
         // Cache group messages synchronously on receipt, before command queue work.
