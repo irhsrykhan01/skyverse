@@ -5,6 +5,19 @@ const playerGames = new Map();
 export const TICTACTOE_CHALLENGE_TIMEOUT_MS = 60 * 1000;
 export const TICTACTOE_TURN_TIMEOUT_MS = 5 * 60 * 1000;
 const SESSION_TIMEOUT_MS = TICTACTOE_TURN_TIMEOUT_MS;
+const MAX_ACTIVE_GAMES = 5_000;
+const MAX_ACTIVE_CHALLENGES = 5_000;
+
+function pruneExpiredSessions(now = Date.now()) {
+  for (const game of games.values()) expireGame(game, now);
+  for (const challenge of challenges.values()) {
+    if (now >= challenge.expiresAt) releaseChallenge(challenge);
+  }
+}
+
+export function getTicTacToeSessionStats() {
+  return Object.freeze({ activeGames: games.size, activeChallenges: challenges.size, trackedPlayers: playerGames.size });
+}
 
 function checkWinner(board) {
   for (const [a, b, c] of WIN_LINES) {
@@ -31,6 +44,8 @@ function releaseChallenge(challenge) {
 }
 
 export function createTicTacToeChallenge(chatId, { player1, player2, now = Date.now() } = {}) {
+  pruneExpiredSessions(now);
+  if (challenges.size >= MAX_ACTIVE_CHALLENGES && !challenges.has(chatId)) return null;
   if (!chatId || !player1 || !player2 || player1 === player2 || games.has(chatId) || challenges.has(chatId)) return null;
   for (const player of [player1, player2]) {
     const existingChat = playerGames.get(player);
@@ -84,6 +99,8 @@ export function respondTicTacToeChallenge(chatId, jid, stanzaId, accepted, now =
 }
 
 export function startTicTacToe(chatId, { player1, player2, player2Bot = false, gameMessageId = null, now = Date.now() } = {}) {
+  pruneExpiredSessions(now);
+  if (games.size >= MAX_ACTIVE_GAMES && !games.has(chatId)) return null;
   if (!chatId || !player1 || !player2 || player1 === player2 || challenges.has(chatId)) return null;
   for (const player of (player2Bot ? [player1] : [player1, player2])) {
     const existingChat = playerGames.get(player);
