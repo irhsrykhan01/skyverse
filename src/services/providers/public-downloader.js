@@ -229,6 +229,7 @@ export function createPublicDownloaderProvider({
   tiktokWorkerUrl = DEFAULT_TIKTOK_WORKER_API,
   fetchImpl = globalThis.fetch,
   httpOptions = {},
+  keyedProvider = null,
 } = {}) {
   const client = createProviderHttpClient({
     fetchImpl,
@@ -320,6 +321,10 @@ export function createPublicDownloaderProvider({
       }).then((data) => normalizeGenericSocial(data, 'TikTok'))],
     ];
     const failures = [];
+    if (keyedProvider?.isConfigured()) {
+      try { return await keyedProvider.tiktok(sourceUrl); }
+      catch (error) { failures.push('API Key: ' + String(error?.message ?? error).slice(0, 160)); }
+    }
     for (const [name, run] of providers) {
       try {
         return await run();
@@ -331,7 +336,11 @@ export function createPublicDownloaderProvider({
   }
 
   async function instagram(url) {
-    const data = await socialDownload('instagram', 'igdl', normalizeInstagramUrl(url));
+    const sourceUrl = normalizeInstagramUrl(url);
+    if (keyedProvider?.isConfigured()) {
+      try { return await keyedProvider.instagram(sourceUrl); } catch {}
+    }
+    const data = await socialDownload('instagram', 'igdl', sourceUrl);
     const rows = Array.isArray(data) ? data : Array.isArray(data?.result) ? data.result : Array.isArray(data?.data) ? data.data : [data];
     const medias = rows.flatMap((row) => {
       const candidate = row?.url ?? row?.download_url ?? row?.video;
@@ -595,6 +604,10 @@ export function createPublicDownloaderProvider({
   async function youtube(url) {
     const sourceUrl = normalizeYouTubeUrl(url);
     const failures = [];
+    if (keyedProvider?.hasFastSaver()) {
+      try { return await keyedProvider.youtube(sourceUrl, '1080p'); }
+      catch (error) { failures.push('FastSaver: ' + String(error?.message ?? error).slice(0, 160)); }
+    }
     try {
       const data = await socialDownload('youtube', 'youtube', sourceUrl);
       const video = data?.mp4 ?? data?.video ?? data?.url;
@@ -625,6 +638,10 @@ export function createPublicDownloaderProvider({
   async function youtubeMp3(url) {
     const sourceUrl = normalizeYouTubeUrl(url);
     const failures = [];
+    if (keyedProvider?.hasFastSaver()) {
+      try { return await keyedProvider.youtubeMp3(sourceUrl); }
+      catch (error) { failures.push('FastSaver: ' + String(error?.message ?? error).slice(0, 160)); }
+    }
     try {
       const data = await socialDownload('youtube-mp3', 'youtube', sourceUrl);
       const audio = data?.mp3 ?? data?.audio;
@@ -649,7 +666,11 @@ export function createPublicDownloaderProvider({
   }
 
   async function pinterest(url) {
-    const data = await socialDownload('pinterest', 'pinterest', normalizePinterestUrl(url));
+    const sourceUrl = normalizePinterestUrl(url);
+    if (keyedProvider?.isConfigured()) {
+      try { return await keyedProvider.pinterest(sourceUrl); } catch {}
+    }
+    const data = await socialDownload('pinterest', 'pinterest', sourceUrl);
     const pin = data?.result && typeof data.result === 'object' ? data.result : data;
     const images = pin?.images && typeof pin.images === 'object' ? pin.images : {};
     const videoCandidates = [
@@ -668,7 +689,11 @@ export function createPublicDownloaderProvider({
   }
 
   async function twitter(url) {
-    const data = await socialDownload('twitter', 'twitter', normalizeTwitterUrl(url));
+    const sourceUrl = normalizeTwitterUrl(url);
+    if (keyedProvider?.isConfigured()) {
+      try { return await keyedProvider.twitter(sourceUrl); } catch {}
+    }
+    const data = await socialDownload('twitter', 'twitter', sourceUrl);
     const variants = Array.isArray(data?.url) ? data.url : Array.isArray(data?.result?.url) ? data.result.url : [];
     const medias = variants.flatMap((entry) => {
       if (typeof entry === 'string') return [mediaItem(entry, 'video')];
@@ -682,6 +707,9 @@ export function createPublicDownloaderProvider({
 
   async function facebook(url) {
     const sourceUrl = normalizeAllowedUrl(url, ['facebook.com', 'fb.watch'], 'Masukkan URL video Facebook publik yang valid.');
+    if (keyedProvider?.isConfigured()) {
+      try { return await keyedProvider.facebook(sourceUrl); } catch {}
+    }
     const data = await socialDownload('facebook', 'fbdown', sourceUrl);
     return normalizeGenericSocial(data, 'Facebook');
   }
