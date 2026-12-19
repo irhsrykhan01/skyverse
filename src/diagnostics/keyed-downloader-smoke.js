@@ -61,6 +61,13 @@ const provider = createKeyedDownloaderProvider({
           download_url: 'https://cdn.example.test/likee.mp4',
         });
       }
+      if (source.includes('pinterest.com')) {
+        return Response.json({
+          ok: true,
+          type: 'video',
+          download_url: 'https://cdn.example.test/pinterest-video.mp4',
+        });
+      }
       if (source.includes('facebook.com')) {
         return new Response('temporary upstream error', { status: 503 });
       }
@@ -121,6 +128,10 @@ assert.equal(slideshow.result.medias.length, 2, 'Unsupported FastSaver slideshow
 assert.ok(slideshow.result.medias.every((item) => item.type === 'image'), 'Boxland slideshow photos were not normalized as images.');
 assert.equal(slideshow.result.medias[0].mimeType, 'image/jpeg');
 
+const pinterest = await provider.pinterest('https://www.pinterest.com/pin/123456789/');
+assert.equal(pinterest.result.video, 'https://cdn.example.test/pinterest-video.mp4', 'Pinterest video was not normalized.');
+assert.equal(pinterest.result.medias[0].mimeType, 'video/mp4');
+
 const story = await provider.instagramStory('https://www.instagram.com/stories/owner/1234567890/');
 assert.equal(story.result.video, 'https://cdn.example.test/story.mp4');
 const likee = await provider.likee('https://likee.video/v/123456789');
@@ -132,6 +143,7 @@ assert.equal((await provider.reddit('https://www.reddit.com/r/test/comments/abc/
 const facebook = await provider.facebook('https://www.facebook.com/watch/?v=123');
 assert.equal(facebook.result.title, 'Authorized Facebook video');
 assert.equal(facebook.result.medias.length, 2);
+assert.equal(facebook.result.medias.find((item) => item.type === 'audio')?.mimeType, 'audio/mp4', 'M4A MIME type must not be mislabeled as MP3.');
 
 const youtube = await provider.youtube('https://www.youtube.com/watch?v=video12345');
 assert.equal(youtube.result.video, 'https://drogon.fastsaver.io/dl/video12345');
@@ -139,7 +151,7 @@ assert.equal(youtube.result.video, 'https://drogon.fastsaver.io/dl/video12345');
 assert.ok(calls.every((call) => !call.hasKeyInUrl), 'API keys must never be sent in query strings.');
 assert.ok(calls.some((call) => call.fastKey), 'FastSaver API key must be sent in X-Api-Key header.');
 assert.ok(calls.some((call) => call.boxKey), 'Boxland API key must be sent in X-API-Key header.');
-assert.equal(calls.filter((call) => call.path.endsWith('/video/info')).length, 4, 'Boxland should run for unsupported TikTok slideshow and Boxland-only platform methods.');
+assert.equal(calls.filter((call) => call.path.endsWith('/video/info')).length, 5, 'Boxland should run for unsupported TikTok slideshow and Boxland-only platform methods.');
 assert.equal(calls.filter((call) => call.path.endsWith('/youtube/download')).length, 1);
 
 const unconfigured = createKeyedDownloaderProvider({ fetchImpl: async () => {
