@@ -856,7 +856,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const permission = await context.permissionLevel(command.permission);
     if ((PERMISSION_ORDER[permission] ?? 0) < (PERMISSION_ORDER[command.permission] ?? 0)) { await context.reply('Kamu tidak memiliki izin untuk menggunakan command ini.'); return; }
     if (command.access === 'premium' && !context.isOwner && !context.isPremium) {
-      await context.reply('🔒 *Command Premium*\\nCommand ini hanya tersedia untuk member Premium. Ketik .premium untuk informasi pembelian.');
+      await context.reply('🔒 *Command Premium*\nCommand ini hanya tersedia untuk member Premium. Ketik .premium untuk informasi pembelian.');
       return;
     }
     if (command.cost > 0 && !context.isOwner) {
