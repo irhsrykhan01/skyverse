@@ -7,13 +7,22 @@ function isHttpUrl(value) {
   return typeof value === 'string' && /^https?:\/\/\S+$/i.test(value);
 }
 
-function media(url, type, label) {
+function media(url, type, label, explicitMime = null) {
   if (!isHttpUrl(url)) return null;
   const normalizedType = ['image', 'audio', 'video'].includes(type) ? type : 'video';
+  const pathname = (() => { try { return new URL(url).pathname.toLowerCase(); } catch { return ''; } })();
+  const extension = pathname.match(/\\.([a-z0-9]{2,5})$/)?.[1] ?? '';
+  const mimeByExtension = {
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
+    mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4a: 'audio/mp4', aac: 'audio/aac',
+    ogg: 'audio/ogg', opus: 'audio/ogg; codecs=opus', wav: 'audio/wav', flac: 'audio/flac',
+    mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime',
+  };
+  const fallbackMime = normalizedType === 'image' ? 'image/jpeg' : normalizedType === 'audio' ? 'audio/mpeg' : 'video/mp4';
   return {
     label: label ?? (normalizedType === 'image' ? 'Image' : normalizedType === 'audio' ? 'Audio' : 'Video'),
     type: normalizedType,
-    mimeType: normalizedType === 'image' ? 'image/jpeg' : normalizedType === 'audio' ? 'audio/mpeg' : 'video/mp4',
+    mimeType: typeof explicitMime === 'string' && explicitMime.includes('/') ? explicitMime : mimeByExtension[extension] ?? fallbackMime,
     url,
   };
 }
@@ -31,34 +40,76 @@ function buildResult({ title = null, author = null, medias = [], extra = {} } = 
   return { result };
 }
 
+function collectFastSaverRows(data) {
+  const candidates = [
+    data?.items, data?.medias, data?.media, data?.result?.items, data?.result?.medias,
+    data?.data?.items, data?.data?.medias, data?.images, data?.photos,
+  ];
+  return candidates.find(Array.isArray) ?? [];
+}
+
 function normalizeFastSaver(data, platform) {
-  if (!data || data.ok === false) {
+  if (!data || data.ok === false || data.success === false) {
     throw new Error(String(data?.detail ?? data?.message ?? 'FastSaver menolak permintaan.'));
   }
-  const rows = Array.isArray(data.items) ? data.items : [];
+  const rows = collectFastSaverRows(data);
   const medias = [];
-  if (rows.length) {
-    for (const [index, row] of rows.entries()) {
-      const url = row?.download_url ?? row?.url ?? row?.media_url;
-      const type = String(row?.type ?? row?.kind ?? '').toLowerCase();
-      const ext = String(row?.ext ?? row?.format ?? url ?? '').toLowerCase();
-      const mediaType = type.includes('image') || /\.(?:jpe?g|png|webp|gif)(?:[?#]|$)/.test(ext)
-        ? 'image'
-        : type.includes('audio') || /\.(?:mp3|m4a|aac|ogg|opus)(?:[?#]|$)/.test(ext)
-          ? 'audio'
-          : 'video';
-      medias.push(media(url, mediaType, row?.label ?? `Media ${index + 1}`));
-    }
-  } else {
-    medias.push(media(data.download_url, data.type === 'image' ? 'image' : data.type === 'audio' ? 'audio' : 'video'));
+  for (const [index, row] of rows.entries()) {
+    const url = typeof row === 'string' ? row : row?.download_url ?? row?.url ?? row?.media_url ?? row?.src;
+    const type = String(row?.type ?? row?.kind ?? row?.media_type ?? '').toLowerCase();
+    const ext = String(row?.ext ?? row?.format ?? row?.mime_type ?? url ?? '').toLowerCase();
+    const mediaType = type.includes('image') || type.includes('photo') || /image\\//.test(ext)
+      || /\\.(?:jpe?g|png|webp|gif)(?:[?#]|$)/.test(ext)
+      ? 'image'
+      : type.includes('audio') || /audio\\//.test(ext)
+        || /\\.(?:mp3|m4a|aac|ogg|opus|wav|flac)(?:[?#]|$)/.test(ext)
+        ? 'audio'
+        : 'video';
+    medias.push(media(url, mediaType, row?.label ?? row?.title ?? `Media ${index + 1}`, row?.mime_type ?? row?.mimeType));
   }
-  if (platform === 'tiktok') {
-    medias.push(media(data.music_url ?? data.music, 'audio', 'TikTok Audio'));
+
+  const directUrl = data.download_url ?? data.url ?? data.media_url
+    ?? data.result?.download_url ?? data.data?.download_url;
+  if (!rows.length && directUrl) {
+    const type = String(data.type ?? data.media_type ?? '').toLowerCase();
+    const mediaType = type.includes('image') ? 'image' : type.includes('audio') ? 'audio' : 'video';
+    medias.push(media(directUrl, mediaType, null, data.mime_type ?? data.mimeType));
   }
+
+  const musicUrl = data.music_url ?? data.music ?? data.audio_url ?? data.result?.music_url;
+  if (platform === 'tiktok' && musicUrl) medias.push(media(musicUrl, 'audio', 'TikTok Audio'));
+
+  const declaredKind = String(data.type ?? data.kind ?? data.media_type ?? '').toLowerCase();
+  const slideshow = platform === 'tiktok'
+    && (/(slide|photo|album|carousel)/.test(declaredKind)
+      || Array.isArray(data.images) || Array.isArray(data.photos)
+      || rows.some((row) => /image|photo/.test(String(row?.type ?? row?.kind ?? ''))));
+  const unique = [];
+  const seen = new Set();
+  for (const item of medias.filter(Boolean)) {
+    if (seen.has(item.url)) continue;
+    seen.add(item.url);
+    unique.push(item);
+  }
+  const images = unique.filter((item) => item.type === 'image');
+  const videos = unique.filter((item) => item.type === 'video');
+  if (platform === 'tiktok' && slideshow && images.length === 0) {
+    throw new Error('UNSUPPORTED_MEDIA: FastSaver tidak mengembalikan foto slideshow TikTok yang valid.');
+  }
+  if (platform === 'tiktok' && !slideshow && videos.length === 0) {
+    throw new Error('UNSUPPORTED_MEDIA: FastSaver tidak mengembalikan video TikTok yang valid.');
+  }
+  if (platform === 'instagram' && /album|carousel/.test(declaredKind) && unique.length < 2) {
+    throw new Error('INCOMPLETE_MEDIA: FastSaver tidak mengembalikan seluruh item album Instagram.');
+  }
+  if (platform === 'pinterest' && !unique.some((item) => ['video', 'image'].includes(item.type))) {
+    throw new Error('EMPTY_MEDIA: FastSaver tidak mengembalikan media Pinterest yang valid.');
+  }
+
   return buildResult({
-    title: data.caption ?? data.title ?? (platform === 'youtube' ? 'YouTube' : platform),
+    title: data.caption ?? data.title ?? data.result?.title ?? (platform === 'youtube' ? 'YouTube' : platform),
     author: data.author?.nickname ?? data.author?.name ?? data.author ?? data.creator ?? null,
-    medias,
+    medias: unique,
     extra: {
       thumbnail: data.thumbnail_url ?? data.thumbnail ?? null,
       duration: Number.isFinite(Number(data.duration)) ? Number(data.duration) : null,
@@ -217,10 +268,30 @@ export function createKeyedDownloaderProvider({
     hasFastSaver: () => Boolean(fastKey),
     hasBoxland: () => Boolean(boxKey),
     instagram: (url) => social(url, 'instagram'),
+    instagramStory: async (url) => {
+      if (!fastKey) throw new Error('FASTSAVER_API_KEY belum dikonfigurasi untuk Instagram Story.');
+      return fastSaverFetch(url, 'instagram');
+    },
     tiktok: (url) => social(url, 'tiktok'),
     facebook: (url) => social(url, 'facebook'),
     pinterest: (url) => social(url, 'pinterest'),
     twitter: (url) => social(url, 'twitter'),
+    vimeo: async (url) => {
+      if (!boxKey) throw new Error('BOXLAND_API_KEY belum dikonfigurasi untuk Vimeo.');
+      return boxlandFetch(url, 'vimeo');
+    },
+    dailymotion: async (url) => {
+      if (!boxKey) throw new Error('BOXLAND_API_KEY belum dikonfigurasi untuk Dailymotion.');
+      return boxlandFetch(url, 'dailymotion');
+    },
+    reddit: async (url) => {
+      if (!boxKey) throw new Error('BOXLAND_API_KEY belum dikonfigurasi untuk Reddit.');
+      return boxlandFetch(url, 'reddit');
+    },
+    likee: async (url) => {
+      if (!fastKey) throw new Error('FASTSAVER_API_KEY belum dikonfigurasi untuk Likee.');
+      return fastSaverFetch(url, 'likee');
+    },
     youtube: (url, format = '720p') => youtube(url, format),
     youtubeMp3: (url) => youtube(url, 'audio'),
     balance,
