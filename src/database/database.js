@@ -9,7 +9,7 @@ const WASM_DIR = join(MODULE_DIR, '../../node_modules/sql.js/dist');
 const BACKUP_INTERVAL_MS = 60 * 60 * 1000;
 
 function inspectIntegrity(database) {
-  const quickCheck = database.exec('PRAGMA quick_check;').flatMap((result) => result.values ?? []).map((row) => String(row[0]));
+  const quickCheck = database.exec('PRAGMA integrity_check;').flatMap((result) => result.values ?? []).map((row) => String(row[0]));
   const foreignKeyViolations = database.exec('PRAGMA foreign_key_check;').flatMap((result) => result.values ?? []);
   const ok = quickCheck.length > 0 && quickCheck.every((entry) => entry === 'ok') && foreignKeyViolations.length === 0;
   return Object.freeze({ ok, quickCheck, foreignKeyViolations: foreignKeyViolations.length });
