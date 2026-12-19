@@ -83,6 +83,7 @@ try {
   await assert.rejects(readFile(join(secondAuthPath, 'creds.json')), { code: 'ENOENT' });
   const emptyManifest = JSON.parse(await readFile(join(temporaryRoot, 'sessions', 'jadibot', 'instances.json'), 'utf8'));
   assert.deepEqual(emptyManifest.sessions, []);
+  assert.deepEqual(await manager.list(), []);
 
   const markerContent = await readFile(primaryMarker, 'utf8');
   assert.equal(markerContent, 'primary-session-must-remain-untouched');
