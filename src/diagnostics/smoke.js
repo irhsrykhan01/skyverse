@@ -764,6 +764,26 @@ const mediaContext = createMessageContext({
 });
 assert(typeof mediaContext.media.toHd === 'function', 'Message context is missing the toHd media helper.');
 assert(typeof mediaContext.media.toAnimatedStickerFromFrames === 'function', 'Message context is missing the animated sticker frame helper.');
+const nativeStickerBuffer = Buffer.alloc(32, 1);
+const nativeSoundBuffer = Buffer.alloc(160);
+nativeSoundBuffer.write('OggS', 0, 'ascii');
+nativeSoundBuffer.write('OpusHead', 24, 'ascii');
+const nativeSoundCalls = [];
+const nativeSoundContext = createMessageContext({
+  socket: {
+    user: { id: 'bot@s.whatsapp.net' },
+    sendMessage: async (...args) => { nativeSoundCalls.push(args); return { key: { id: 'native-sound-smoke' } }; },
+  },
+  message: { key: { remoteJid: '120363000000000000@g.us', id: 'NATIVE-SOUND-CONTEXT-SMOKE' } },
+  command: {}, registry, identity: { isOwner: () => false }, config, parsed: {}, providers,
+  repositories: { users: { get: () => null } },
+});
+await nativeSoundContext.media.sendSoundSticker(nativeStickerBuffer, nativeSoundBuffer);
+assert(nativeSoundCalls.length === 1, 'Native sound sticker helper must send exactly one WhatsApp message.');
+assert(nativeSoundCalls[0][0] === '120363000000000000@g.us', 'Native sound sticker helper used the wrong chat.');
+assert(nativeSoundCalls[0][1]?.sticker === nativeStickerBuffer, 'Native sound sticker helper omitted the WebP visual.');
+assert(nativeSoundCalls[0][1]?.sound === nativeSoundBuffer, 'Native sound sticker helper omitted the original Opus audio.');
+assert(nativeSoundCalls[0].length === 2, 'Native sound sticker helper must not attach a quoted-message context.');
 assert(registry.resolve('tt')?.name === 'tiktok', 'TikTok command alias regression.');
 assert(registry.resolve('tiktok')?.name === 'tiktok', 'TikTok command name regression.');
 assert(registry.resolve('ig')?.name === 'instagram', 'Instagram command alias regression.');
