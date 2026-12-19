@@ -1,6 +1,6 @@
 import { createCommandRegistry } from '../commands/registry.js';
 import { getDirectMediaContent } from '../commands/sticker-media/saudio.js';
-import { buildSoundStickerMessage, getAudioStickerParts } from '../commands/sticker/stickerwatermark.js';
+import { buildSoundStickerMessage, getAudioStickerParts, sendWatermarkedSoundSticker } from '../commands/sticker/stickerwatermark.js';
 import { formatSafeAuthPath, resolveSafeAuthPath } from '../platform/whatsapp/auth.js';
 import { relayChannelSoundSticker } from '../platform/whatsapp/channel-sound-sticker.js';
 import { isLikelyProviderMediaBuffer, downloadMediaSource, replyWithProviderMedia } from '../services/providers/media-response.js';
@@ -116,6 +116,21 @@ assert(soundStickerMessage?.stickerEmoji === '🎶', 'Watermarked sound sticker 
 assert(soundStickerMessage?.audioMessage?.seconds === 7, 'Watermarked sound sticker must preserve its audio duration.');
 assert(soundStickerMessage?.audioMessage?.ptt === false, 'Watermarked sound sticker must use the existing non-PTT sound sticker mode.');
 assert(soundStickerMessage?.audioMessage?.ptt === false, 'Watermarked sound sticker must match the existing non-PTT sender implementation.');
+const watermarkStickerBytes = Buffer.from('RIFF-watermarked-webp');
+const originalSoundBytes = Buffer.from('OggS-original-opus-audio');
+let watermarkSoundSend = null;
+let regularStickerSendCount = 0;
+await sendWatermarkedSoundSticker({
+  chatId: '120363000000000000@g.us',
+  media: {
+    sendSoundSticker: async (...args) => { watermarkSoundSend = args; },
+    send: async () => { regularStickerSendCount += 1; },
+  },
+}, audioStickerParts.stickerMessage, watermarkStickerBytes, originalSoundBytes);
+assert(watermarkSoundSend?.[0] === watermarkStickerBytes, 'Sticker watermark must send the EXIF-updated WebP visual.'); 
+assert(watermarkSoundSend?.[1] === originalSoundBytes, 'Sticker watermark must preserve and forward the original Opus audio bytes unchanged.');
+assert(watermarkSoundSend?.[2]?.seconds === 7, 'Sticker watermark must preserve the original sound sticker duration.');
+assert(regularStickerSendCount === 0, 'Watermarked sound sticker must never fall through to the regular sticker sender.');
 const wrappedAudioStickerCommand = {
   message: {
     ephemeralMessage: {
