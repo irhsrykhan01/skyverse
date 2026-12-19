@@ -11,7 +11,7 @@ function media(url, type, label, explicitMime = null) {
   if (!isHttpUrl(url)) return null;
   const normalizedType = ['image', 'audio', 'video'].includes(type) ? type : 'video';
   const pathname = (() => { try { return new URL(url).pathname.toLowerCase(); } catch { return ''; } })();
-  const extension = pathname.match(/\\.([a-z0-9]{2,5})$/)?.[1] ?? '';
+  const extension = pathname.match(/\.([a-z0-9]{2,5})$/)?.[1] ?? '';
   const mimeByExtension = {
     jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
     mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4a: 'audio/mp4', aac: 'audio/aac',
