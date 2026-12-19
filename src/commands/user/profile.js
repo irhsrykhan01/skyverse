@@ -20,7 +20,7 @@ export const command = {
     const target = getTarget(ctx);
     const user = ctx.repositories.users.get(target);
     const commandUsage = ctx.repositories.commands.userCommandUsage(target);
-    const premium = ctx.premium.getByJid(target);
+    const premium = ctx.premium.getByJid(target) ?? (user?.number ? ctx.premium.getByNumber(user.number) : null);
     const premiumStatus = premium?.active ? (premium.expires_at == null ? 'Premium Lifetime' : 'Premium sampai ' + new Date(Number(premium.expires_at)).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' })) : 'Free';
     const afkRaw = ctx.repositories.settings.get('user', target, 'user.afk', null);
     let afkText = 'Tidak';
