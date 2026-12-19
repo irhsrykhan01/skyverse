@@ -20,6 +20,13 @@ const provider = createKeyedDownloaderProvider({
 
     if (url.host === 'api.fastsaver.io' && url.pathname.endsWith('/fetch')) {
       const source = url.searchParams.get('url') ?? '';
+      if (source.includes('instagram.com/stories/')) {
+        return Response.json({
+          ok: true,
+          type: 'video',
+          download_url: 'https://cdn.example.test/story.mp4',
+        });
+      }
       if (source.includes('instagram.com')) {
         return Response.json({
           ok: true,
@@ -45,13 +52,6 @@ const provider = createKeyedDownloaderProvider({
           caption: 'Authorized TikTok video',
           download_url: 'https://cdn.example.test/tiktok.mp4',
           music_url: 'https://cdn.example.test/tiktok.mp3',
-        });
-      }
-      if (source.includes('instagram.com/stories/')) {
-        return Response.json({
-          ok: true,
-          type: 'video',
-          download_url: 'https://cdn.example.test/story.mp4',
         });
       }
       if (source.includes('likee.video')) {
