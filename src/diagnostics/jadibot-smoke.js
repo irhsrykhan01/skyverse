@@ -60,6 +60,8 @@ try {
   assert.match(sentMessages[0].payload.text, /ABCD-1234/);
   assert.equal(manager.getStats().active, 1);
   assert.equal(manager.getStats().configured, 1);
+  const manifest = JSON.parse(await readFile(join(temporaryRoot, 'sessions', 'jadibot', 'instances.json'), 'utf8'));
+  assert.deepEqual(manifest.sessions.map((item) => item.number), ['6281234567890']);
 
   const markerContent = await readFile(primaryMarker, 'utf8');
   assert.equal(markerContent, 'primary-session-must-remain-untouched');
