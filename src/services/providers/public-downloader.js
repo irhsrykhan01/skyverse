@@ -720,6 +720,42 @@ export function createPublicDownloaderProvider({
     return normalizeGenericSocial(data, 'Threads');
   }
 
+  async function vimeo(url) {
+    const sourceUrl = normalizeAllowedUrl(url, ['vimeo.com'], 'Masukkan URL video Vimeo publik yang valid.');
+    if (!keyedProvider?.hasBoxland?.()) throw new Error('Vimeo membutuhkan BOXLAND_API_KEY.');
+    return keyedProvider.vimeo(sourceUrl);
+  }
+
+  async function dailymotion(url) {
+    const sourceUrl = normalizeAllowedUrl(url, ['dailymotion.com', 'dai.ly'], 'Masukkan URL video Dailymotion publik yang valid.');
+    if (!keyedProvider?.hasBoxland?.()) throw new Error('Dailymotion membutuhkan BOXLAND_API_KEY.');
+    return keyedProvider.dailymotion(sourceUrl);
+  }
+
+  async function reddit(url) {
+    const sourceUrl = normalizeAllowedUrl(url, ['reddit.com', 'redd.it'], 'Masukkan URL postingan Reddit publik yang valid.');
+    if (!keyedProvider?.hasBoxland?.()) throw new Error('Reddit membutuhkan BOXLAND_API_KEY.');
+    return keyedProvider.reddit(sourceUrl);
+  }
+
+  async function likee(url) {
+    const sourceUrl = normalizeAllowedUrl(url, ['likee.video', 'likee.com'], 'Masukkan URL video Likee publik yang valid.');
+    if (!new URL(sourceUrl).pathname.split('/').includes('v')) {
+      throw new Error('Gunakan link berbagi Likee dengan format /v/.');
+    }
+    if (!keyedProvider?.hasFastSaver?.()) throw new Error('Likee membutuhkan FASTSAVER_API_KEY.');
+    return keyedProvider.likee(sourceUrl);
+  }
+
+  async function instagramStory(url) {
+    const sourceUrl = normalizeAllowedUrl(url, ['instagram.com'], 'Masukkan URL Instagram Story publik yang valid.');
+    if (!/^\\/stories\\/[A-Za-z0-9._-]+\\/\\d+/i.test(new URL(sourceUrl).pathname)) {
+      throw new Error('Gunakan URL Instagram Story dengan format /stories/username/id.');
+    }
+    if (!keyedProvider?.hasFastSaver?.()) throw new Error('Instagram Story membutuhkan FASTSAVER_API_KEY.');
+    return keyedProvider.instagramStory(sourceUrl);
+  }
+
   async function snackvideo(url) {
     const sourceUrl = normalizeAllowedUrl(url, ['snackvideo.com', 'sck.io'], 'Masukkan URL SnackVideo publik yang valid.');
     const data = await socialDownload('snackvideo', 'snackvideo', sourceUrl);
@@ -758,5 +794,5 @@ export function createPublicDownloaderProvider({
     });
   }
 
-  return Object.freeze({ tiktok, youtube, youtubeMp3, instagram, pinterest, capcut, twitter, facebook, threads, snackvideo, rednote, douyin, kuaishou, getStatus: () => [...client.getStatus(), ...(keyedProvider?.getStatus?.() ?? [])] });
+  return Object.freeze({ tiktok, youtube, youtubeMp3, instagram, instagramStory, pinterest, capcut, twitter, facebook, threads, vimeo, dailymotion, reddit, likee, snackvideo, rednote, douyin, kuaishou, getStatus: () => [...client.getStatus(), ...(keyedProvider?.getStatus?.() ?? [])] });
 }
