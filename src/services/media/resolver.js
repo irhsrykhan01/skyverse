@@ -2,6 +2,18 @@ import { downloadMediaMessage, getContentType, normalizeMessageContent } from '@
 
 export const USER_INPUT_MEDIA_ERROR_PREFIX = 'USER_INPUT_MEDIA:';
 const MAX_WHATSAPP_MEDIA_BYTES = 50 * 1024 * 1024;
+const MEDIA_DOWNLOAD_TIMEOUT_MS = 45_000;
+
+function withTimeout(promise, timeoutMs, label) {
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(label + " melewati batas waktu " + Math.ceil(timeoutMs / 1000) + " detik.")), timeoutMs);
+      timer.unref?.();
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
 
 function unwrapContextInfo(content) {
   return content?.extendedTextMessage?.contextInfo ??
@@ -117,8 +129,11 @@ export async function downloadResolvedMedia({ socket, message, retries = 2, logg
 
   let target = originalTarget;
   let lastError = null;
+  const deadline = Date.now() + MEDIA_DOWNLOAD_TIMEOUT_MS;
 
   for (let attempt = 1; attempt <= retries + 1; attempt += 1) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
     const descriptor = describeMedia(target);
     if (!descriptor) throw new Error(`${USER_INPUT_MEDIA_ERROR_PREFIX}Reply/Kirimkan gambar, video, audio, sticker, atau dokumen media terlebih dahulu!`);
 
@@ -128,15 +143,19 @@ export async function downloadResolvedMedia({ socket, message, retries = 2, logg
         throw new Error(`Media terlalu besar. Batas unduhan ${Math.round(MAX_WHATSAPP_MEDIA_BYTES / 1024 / 1024)} MB.`);
       }
 
-      const buffer = await downloadMediaMessage(
+      const buffer = await withTimeout(downloadMediaMessage(
         descriptor.message,
         'buffer',
         {},
         {
           logger,
-          reuploadRequest: async (requestMessage) => socket.updateMediaMessage(requestMessage),
+          reuploadRequest: async (requestMessage) => withTimeout(
+            socket.updateMediaMessage(requestMessage),
+            Math.max(1, Math.min(10_000, deadline - Date.now())),
+            'Permintaan upload ulang media',
+          ),
         },
-      );
+      ), remainingMs, 'Unduhan media WhatsApp');
 
       if (!Buffer.isBuffer(buffer) || buffer.length > MAX_WHATSAPP_MEDIA_BYTES) {
         throw new Error(`Media terlalu besar atau hasil unduhan tidak valid. Batas ${Math.round(MAX_WHATSAPP_MEDIA_BYTES / 1024 / 1024)} MB.`);
@@ -152,8 +171,14 @@ export async function downloadResolvedMedia({ socket, message, retries = 2, logg
       lastError = error;
       if (attempt > retries) break;
 
+      const refreshRemainingMs = deadline - Date.now();
+      if (refreshRemainingMs <= 0) break;
       try {
-        const refreshed = await socket.updateMediaMessage(target);
+        const refreshed = await withTimeout(
+          socket.updateMediaMessage(target),
+          Math.min(10_000, refreshRemainingMs),
+          'Refresh media WhatsApp',
+        );
         if (refreshed?.message) target = refreshed;
       } catch (refreshError) {
         logger?.warn?.({ error: refreshError?.message }, 'Media refresh failed; retrying download');
@@ -161,5 +186,8 @@ export async function downloadResolvedMedia({ socket, message, retries = 2, logg
     }
   }
 
+  if (Date.now() >= deadline) {
+    throw new Error(`Unduhan media WhatsApp dihentikan setelah batas waktu ${Math.ceil(MEDIA_DOWNLOAD_TIMEOUT_MS / 1000)} detik. Coba kirim ulang medianya.`);
+  }
   throw new Error(`Gagal mengunduh media setelah ${retries + 1} percobaan: ${lastError?.message ?? 'unknown error'}`);
 }
