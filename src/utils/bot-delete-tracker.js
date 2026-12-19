@@ -1,4 +1,5 @@
 const SUPPRESSION_TTL_MS = 120_000;
+const MAX_SUPPRESSED_DELETES = 5_000;
 const suppressedDeletes = new Map();
 
 function keyOf(chatId, messageId) {
@@ -16,7 +17,11 @@ export function markBotInitiatedDelete(chatId, messageId) {
   if (!key) return false;
   const now = Date.now();
   prune(now);
+  suppressedDeletes.delete(key);
   suppressedDeletes.set(key, now + SUPPRESSION_TTL_MS);
+  while (suppressedDeletes.size > MAX_SUPPRESSED_DELETES) {
+    suppressedDeletes.delete(suppressedDeletes.keys().next().value);
+  }
   return true;
 }
 
