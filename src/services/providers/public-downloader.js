@@ -605,7 +605,7 @@ export function createPublicDownloaderProvider({
     const sourceUrl = normalizeYouTubeUrl(url);
     const failures = [];
     if (keyedProvider?.hasFastSaver()) {
-      try { return await keyedProvider.youtube(sourceUrl, '1080p'); }
+      try { return await keyedProvider.youtube(sourceUrl, '720p'); }
       catch (error) { failures.push('FastSaver: ' + String(error?.message ?? error).slice(0, 160)); }
     }
     try {
