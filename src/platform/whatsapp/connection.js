@@ -204,13 +204,16 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
     currentSocket.skyverseCacheMessage = cacheStoredMessage;
     socket = currentSocket;
 
-    currentSocket.ev.on('creds.update', () => {
-      // Baileys may emit credential updates rapidly. Serialize filesystem writes
-      // so an older write cannot finish after and overwrite a newer session state.
-      if (socket !== currentSocket && !stopping) return;
+    currentSocket.ev.on('creds.update', async () => {
+      // Status 515 can invalidate the socket before the final credential update
+      // arrives. Do not discard that update merely because this socket is stale.
+      if (stopping) return;
+
+      // Serialize writes so rapid credential updates cannot overwrite newer state.
       authSavePromise = authSavePromise.then(() => saveCreds()).catch((error) => {
         logger.error('Gagal menyimpan kredensial WhatsApp = ' + (error?.message ?? String(error)));
       });
+      await authSavePromise;
     });
 
     currentSocket.ev.on('connection.update', (update) => {
