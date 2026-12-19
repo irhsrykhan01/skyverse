@@ -19,8 +19,21 @@ function createQuestion() {
 
 const sessions = new Map();
 const SESSION_TIMEOUT_MS = 5 * 60 * 1000;
+const MAX_ACTIVE_SESSIONS = 5_000;
+
+function pruneExpiredSessions(now = Date.now()) {
+  for (const [userId, session] of sessions) {
+    if (now - session.lastActionAt > SESSION_TIMEOUT_MS) sessions.delete(userId);
+  }
+}
+
+export function getMathQuizSessionStats() {
+  return Object.freeze({ activeSessions: sessions.size, maxActiveSessions: MAX_ACTIVE_SESSIONS });
+}
 
 export function startMathQuiz(userId, { chatId = null, gameMessageId = null, now = Date.now() } = {}) {
+  pruneExpiredSessions(now);
+  if (sessions.size >= MAX_ACTIVE_SESSIONS && !sessions.has(userId)) return null;
   const question = createQuestion();
   const session = { ...question, chatId, gameMessageId, startedAt: now, lastActionAt: now };
   sessions.set(userId, session);
