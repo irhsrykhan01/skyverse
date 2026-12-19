@@ -5,6 +5,9 @@ import http from 'node:http';
 import https from 'node:https';
 import { Readable } from 'node:stream';
 
+const MAX_DOWNLOADER_VIDEO_BYTES = 180 * 1024 * 1024;
+const COMPRESSED_VIDEO_TARGET_BYTES = 20 * 1024 * 1024;
+
 function isMediaUrl(value) {
   return typeof value === 'string' && /^https?:\/\//i.test(value);
 }
@@ -284,7 +287,7 @@ function isLikelyMediaBuffer(buffer, kind) {
     || buffer.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
 }
 
-async function downloadUrl(url, { maxBytes = 30 * 1024 * 1024, retries = 2, kind = 'video' } = {}) {
+async function downloadUrl(url, { maxBytes = MAX_DOWNLOADER_VIDEO_BYTES, retries = 2, kind = 'video' } = {}) {
   let lastError = null;
 
   for (let attempt = 0; attempt <= retries; attempt += 1) {
@@ -316,6 +319,47 @@ async function downloadUrl(url, { maxBytes = 30 * 1024 * 1024, retries = 2, kind
   throw lastError ?? new Error('Gagal mengambil media provider.');
 }
 
+export function isWhatsAppMediaSizeError(error) {
+  const candidates = [
+    error?.message,
+    error?.code,
+    error?.status,
+    error?.output?.statusCode,
+    error?.data?.statusCode,
+    error?.response?.status,
+    error?.cause?.message,
+  ];
+  const text = candidates.filter((value) => value !== undefined && value !== null)
+    .map((value) => String(value)).join(' ').toLowerCase();
+  return /413|payload too large|request entity too large|file.{0,12}too large|media.{0,12}too large|message.{0,12}too large|size.{0,12}limit|larger than.{0,20}allowed|exceeds.{0,20}(?:size|limit)/i.test(text);
+}
+
+export async function sendDownloaderMedia(ctx, buffer, type, options = {}) {
+  try {
+    return await ctx.media.send(buffer, type, options);
+  } catch (error) {
+    if (type !== 'video' || !isWhatsAppMediaSizeError(error)) throw error;
+    if (typeof ctx.media?.toCompress !== 'function') {
+      throw new Error('WhatsApp menolak ukuran video asli dan Media Compressor tidak tersedia untuk fallback.');
+    }
+    const compressed = await ctx.media.toCompress(buffer, {
+      sourceType: 'video',
+      maxOutputBytes: COMPRESSED_VIDEO_TARGET_BYTES,
+    });
+    if (!Buffer.isBuffer(compressed) || compressed.length < 16 || compressed.length >= buffer.length) {
+      throw new Error('WhatsApp menolak video asli. Media Compressor tidak menghasilkan video yang lebih kecil dan valid.');
+    }
+    try {
+      return await ctx.media.send(compressed, 'video', options);
+    } catch (compressionError) {
+      if (isWhatsAppMediaSizeError(compressionError)) {
+        throw new Error('WhatsApp tetap menolak video setelah kompresi adaptif. Ukuran hasil: ' + (compressed.length / 1024 / 1024).toFixed(2) + ' MB.');
+      }
+      throw compressionError;
+    }
+  }
+}
+
 export async function replyWithDownloaderMedia(ctx, response, { kind = 'video', caption = null, filename = null } = {}) {
   const result = response?.result ?? response?.data ?? response;
   const mediaItems = Array.isArray(result) ? result
@@ -330,7 +374,7 @@ export async function replyWithDownloaderMedia(ctx, response, { kind = 'video', 
       if (kind === 'video' && mediaKind === 'audio') continue;
       if (kind === 'audio' && mediaKind !== 'audio') continue;
       if (kind === 'image' && mediaKind !== 'image') continue;
-      const maxBytes = mediaKind === 'image' ? 15 * 1024 * 1024 : mediaKind === 'audio' ? 50 * 1024 * 1024 : 30 * 1024 * 1024;
+      const maxBytes = mediaKind === 'image' ? 15 * 1024 * 1024 : mediaKind === 'audio' ? 50 * 1024 * 1024 : MAX_DOWNLOADER_VIDEO_BYTES;
       const media = await downloadUrl(url, { kind: mediaKind, maxBytes });
       // Different provider URLs can still point to identical bytes. Avoid
       // sending the same file more than once while preserving real carousels.
@@ -343,7 +387,7 @@ export async function replyWithDownloaderMedia(ctx, response, { kind = 'video', 
         : mediaKind === 'image'
           ? { mimetype: item?.mimeType ?? item?.mimetype ?? 'image/jpeg', caption }
           : { mimetype: item?.mimeType ?? item?.mimetype ?? 'video/mp4', caption };
-      await ctx.media.send(media, mediaKind, sendOptions);
+      await sendDownloaderMedia(ctx, media, mediaKind, sendOptions);
       sent += 1;
     }
     if (!sent) throw new Error('Provider tidak mengembalikan media yang cocok dengan jenis permintaan.');
@@ -357,7 +401,7 @@ export async function replyWithDownloaderMedia(ctx, response, { kind = 'video', 
       const contentHash = createHash('sha256').update(media).digest('hex');
       if (sentImages.has(contentHash)) continue;
       sentImages.add(contentHash);
-      await ctx.media.send(media, 'image', { caption });
+      await sendDownloaderMedia(ctx, media, 'image', { caption });
     }
     return;
   }
@@ -374,10 +418,10 @@ export async function replyWithDownloaderMedia(ctx, response, { kind = 'video', 
   const mediaKind = kind === 'auto'
     ? (imagePath || /\\.(?:jpe?g|png|webp)(?:$|\\?)/i.test(url) ? 'image' : 'video')
     : kind;
-  const media = await downloadUrl(url, { kind: mediaKind, maxBytes: mediaKind === 'image' ? 15 * 1024 * 1024 : 30 * 1024 * 1024 });
-  if (mediaKind === 'audio') return ctx.media.send(media, 'audio', { mimetype: 'audio/mpeg', fileName: filename, caption });
-  if (mediaKind === 'image') return ctx.media.send(media, 'image', { mimetype: 'image/jpeg', caption });
-  return ctx.media.send(media, 'video', { mimetype: 'video/mp4', fileName: filename, caption });
+  const media = await downloadUrl(url, { kind: mediaKind, maxBytes: mediaKind === 'image' ? 15 * 1024 * 1024 : MAX_DOWNLOADER_VIDEO_BYTES });
+  if (mediaKind === 'audio') return sendDownloaderMedia(ctx, media, 'audio', { mimetype: 'audio/mpeg', fileName: filename, caption });
+  if (mediaKind === 'image') return sendDownloaderMedia(ctx, media, 'image', { mimetype: 'image/jpeg', caption });
+  return sendDownloaderMedia(ctx, media, 'video', { mimetype: 'video/mp4', fileName: filename, caption });
 }
 
 export async function replyWithDownloaderAudio(ctx, response, { caption = null, filename = 'skyverse-audio.mp3' } = {}) {
