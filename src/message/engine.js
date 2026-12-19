@@ -18,7 +18,7 @@ import { formatCommandError } from '../utils/errors.js';
 import { reportError } from '../utils/error-handler.js';
 import { createMessageDeduplicator } from '../utils/idempotency.js';
 import { isGameSessionReply, handleGameSessionReply } from '../games/manager.js';
-import { createGroupModerationService } from '../services/group-moderation.js';
+import { createGroupModerationService, isGroupModerationEnabled } from '../services/group-moderation.js';
 import { createGroupWarningService, kickAfterWarningLimit, GROUP_WARNING_LIMIT } from '../services/group-warnings.js';
 import { findGroupParticipant } from '../services/group-target.js';
 import { getReminderDeliveryTarget } from '../services/reminders.js';
@@ -327,14 +327,27 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
   async function enforceGroupModeration(socket, message, chatId, senderJid, senderPhoneJid, text) {
     const settings = groupModeration.get(chatId);
-    if (!settings.antilink && !settings.antispam && !settings.antibadword) return false;
+    if (!isGroupModerationEnabled(settings)) return false;
 
     let metadata;
     try {
       metadata = await getCachedGroupMetadata(socket, chatId);
     } catch (error) {
-      logger.warn('Group moderation skipped: metadata unavailable.', { chatId, error: error?.message ?? String(error) });
-      return false;
+      const now = Date.now();
+      if ((moderationNoticeAt.get(chatId) ?? 0) <= now) {
+        moderationNoticeAt.set(chatId, now + 60_000);
+        logger.warn('Group moderation fail-closed: metadata unavailable; message processing is blocked.', {
+          chatId, error: error?.message ?? String(error),
+        });
+        try {
+          await socket.sendMessage(chatId, {
+            text: '⚠️ *SKYVERSE GROUP SECURITY*\\nModerasi sementara tidak dapat memverifikasi metadata grup. Pemrosesan pesan bot dihentikan sementara demi keamanan. Coba lagi sebentar.',
+          });
+        } catch (noticeError) {
+          logger.warn('Group moderation outage notice failed.', { chatId, error: noticeError?.message ?? String(noticeError) });
+        }
+      }
+      return true;
     }
 
     const participants = metadata?.participants ?? [];
@@ -348,7 +361,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         moderationNoticeAt.set(chatId, now + 10 * 60 * 1000);
         logger.warn('Group moderation is enabled but SkyVerse is not a group admin.', { chatId });
       }
-      return false;
+      // Do not execute bot commands while enabled moderation cannot verify admin state.
+      return true;
     }
 
     const violation = isPrivilegedSender
