@@ -296,7 +296,7 @@ async function downloadUrl(url, { maxBytes = MAX_DOWNLOADER_VIDEO_BYTES, retries
       if (!response.ok) {
         const error = new Error(`Gagal mengambil media provider (${response.status}).`);
         error.status = response.status;
-        if (![408, 425, 429].includes(response.status) && response.status < 500) throw error;
+        error.retryable = response.status >= 500 || [408, 425, 429].includes(response.status);
         throw error;
       }
       const length = Number(response.headers.get('content-length') ?? 0);
@@ -346,7 +346,8 @@ export async function sendDownloaderMedia(ctx, buffer, type, options = {}) {
       sourceType: 'video',
       maxOutputBytes: COMPRESSED_VIDEO_TARGET_BYTES,
     });
-    if (!Buffer.isBuffer(compressed) || compressed.length < 16 || compressed.length >= buffer.length) {
+    if (!Buffer.isBuffer(compressed) || compressed.length < 16 || compressed.length >= buffer.length
+      || !isLikelyMediaBuffer(compressed, 'video')) {
       throw new Error('WhatsApp menolak video asli. Media Compressor tidak menghasilkan video yang lebih kecil dan valid.');
     }
     try {
