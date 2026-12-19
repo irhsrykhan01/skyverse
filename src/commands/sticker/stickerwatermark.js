@@ -114,8 +114,8 @@ export async function sendWatermarkedSoundSticker(ctx, stickerData, stickerBuffe
   if (audioBuffer.length > MAX_AUDIO_DOWNLOAD_BYTES) {
     throw new Error('Audio sound sticker melebihi batas 1 MB.');
   }
-  if (String(ctx.chatId).endsWith('@newsletter') || ctx.chatType === 'channel') {
-    throw new Error('WhatsApp/Baileys tidak mendukung sound sticker untuk Channel. Kirim ke chat pribadi atau grup.');
+  if (String(ctx.chatId).endsWith('@newsletter') || ['channel', 'broadcast', 'status'].includes(ctx.chatType)) {
+    throw new Error('WhatsApp/Baileys tidak mendukung sound sticker untuk Channel atau Status. Kirim ke chat pribadi atau grup.');
   }
   if (typeof ctx.media?.sendSoundSticker !== 'function') {
     throw new Error('Helper pengiriman sound sticker SkyVerse tidak tersedia.');
