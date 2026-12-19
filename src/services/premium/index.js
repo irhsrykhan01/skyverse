@@ -75,14 +75,15 @@ export function createPremiumService({ database, repositories, logger = console 
   `);
   database.exec('CREATE INDEX IF NOT EXISTS idx_premium_history_jid_created ON premium_history(jid, created_at DESC)');
 
-  function resolveTarget(number) {
-    const normalized = normalizePhoneNumber(number);
+  function resolveTarget(number, { createIfMissing = true } = {}) {
+    const rawDigits = normalizePhoneNumber(number);
+    const normalized = rawDigits?.startsWith('0') ? '62' + rawDigits.slice(1) : rawDigits;
     if (!normalized || normalized.length < 8 || normalized.length > 15) {
       throw new Error('Nomor WhatsApp tidak valid. Gunakan format internasional, contoh 6281234567890.');
     }
     const existing = repositories.users.findByNumber(normalized);
     const jid = existing?.jid ?? normalized + '@s.whatsapp.net';
-    if (!existing) repositories.users.upsert({ jid, phoneJid: jid, pushName: null, isBot: false });
+    if (!existing && createIfMissing) repositories.users.upsert({ jid, phoneJid: jid, pushName: null, isBot: false });
     return { jid, number: normalized };
   }
 
@@ -91,11 +92,11 @@ export function createPremiumService({ database, repositories, logger = console 
     const row = database.get('SELECT * FROM premium_memberships WHERE jid = ?', [jid]);
     if (!row) return null;
     const active = row.status === 'active' && (row.expires_at == null || Number(row.expires_at) > now);
-    return Object.freeze({ ...row, active, remainingMs: active && row.expires_at != null ? Math.max(0, Number(row.expires_at) - now) : null });
+    return Object.freeze({ ...row, status: active ? row.status : row.status === 'active' ? 'expired' : row.status, active, remainingMs: active && row.expires_at != null ? Math.max(0, Number(row.expires_at) - now) : null });
   }
 
   function getByNumber(number, now = Date.now()) {
-    const target = resolveTarget(number);
+    const target = resolveTarget(number, { createIfMissing: false });
     return getByJid(target.jid, now);
   }
 
@@ -141,7 +142,7 @@ export function createPremiumService({ database, repositories, logger = console 
   }
 
   function extend(number, durationInput, actor, now = Date.now()) {
-    const target = resolveTarget(number);
+    const target = resolveTarget(number, { createIfMissing: false });
     const duration = parsePremiumDuration(durationInput);
     const existing = database.get('SELECT * FROM premium_memberships WHERE jid = ?', [target.jid]);
     if (!existing || existing.status !== 'active' || (existing.expires_at != null && Number(existing.expires_at) <= now)) {
@@ -161,7 +162,7 @@ export function createPremiumService({ database, repositories, logger = console 
   }
 
   function revoke(number, actor, now = Date.now()) {
-    const target = resolveTarget(number);
+    const target = resolveTarget(number, { createIfMissing: false });
     const existing = database.get('SELECT * FROM premium_memberships WHERE jid = ?', [target.jid]);
     if (!existing || existing.status !== 'active') return { ok: false, reason: 'not_active' };
     database.transaction(() => {
@@ -213,19 +214,22 @@ export function createPremiumService({ database, repositories, logger = console 
        ORDER BY CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END, expires_at ASC, number ASC LIMIT ?`,
       activeOnly ? [now, Math.max(1, Math.min(500, limit))] : [Math.max(1, Math.min(500, limit))],
     );
-    return rows.map((row) => Object.freeze({ ...row, active: row.status === 'active' && (row.expires_at == null || Number(row.expires_at) > now) }));
+    return rows.map((row) => {
+      const active = row.status === 'active' && (row.expires_at == null || Number(row.expires_at) > now);
+      return Object.freeze({ ...row, status: active ? row.status : row.status === 'active' ? 'expired' : row.status, active });
+    });
   }
 
   function stats(now = Date.now()) {
     const all = database.get('SELECT COUNT(*) AS total FROM premium_memberships');
     const active = database.get("SELECT COUNT(*) AS total FROM premium_memberships WHERE status='active' AND (expires_at IS NULL OR expires_at>?)", [now]);
-    const expired = database.get("SELECT COUNT(*) AS total FROM premium_memberships WHERE status='expired'");
+    const expired = database.get("SELECT COUNT(*) AS total FROM premium_memberships WHERE status='expired' OR (status='active' AND expires_at IS NOT NULL AND expires_at<=?)", [now]);
     const revoked = database.get("SELECT COUNT(*) AS total FROM premium_memberships WHERE status='revoked'");
     return Object.freeze({ total: Number(all?.total) || 0, active: Number(active?.total) || 0, expired: Number(expired?.total) || 0, revoked: Number(revoked?.total) || 0 });
   }
 
   function history(number, limit = 10) {
-    const target = resolveTarget(number);
+    const target = resolveTarget(number, { createIfMissing: false });
     return database.all(
       'SELECT action,duration_ms,previous_expires_at,expires_at,actor,created_at FROM premium_history WHERE jid=? ORDER BY id DESC LIMIT ?',
       [target.jid, Math.max(1, Math.min(50, Number(limit) || 10))],
