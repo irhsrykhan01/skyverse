@@ -123,7 +123,7 @@ export function buildSoundStickerMessage(stickerData, stickerContent, audioConte
   return stickerMessage;
 }
 
-async function sendWatermarkedSoundSticker(ctx, stickerData, stickerBuffer, audioBuffer) {
+export async function sendWatermarkedSoundSticker(ctx, stickerData, stickerBuffer, audioBuffer) {
   const seconds = Number(stickerData?.audioMessage?.seconds);
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 30) {
     throw new Error('Audio sound sticker harus berdurasi 1–30 detik. Audio asli tidak dikirim agar hasil tidak menjadi stiker bisu.');
