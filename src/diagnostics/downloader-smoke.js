@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createPublicDownloaderProvider } from '../services/providers/public-downloader.js';
+import { isWhatsAppMediaSizeError, sendDownloaderMedia } from '../services/providers/downloader-response.js';
 
 const calls = [];
 const downloader = createPublicDownloaderProvider({
@@ -123,5 +124,46 @@ const savedockResult = await savedockDownloader.youtube('https://youtu.be/dQw4w9
 assert.equal(savedockResult.result.video, 'https://cdn.savedock.pro/smoke-video.mp4', 'SaveDock MCP result URL was not extracted.');
 assert.deepEqual(savedockCalls, ['initialize', 'notifications/initialized', 'tools/list', 'tools/call'], 'SaveDock MCP handshake and tool invocation sequence changed.');
 
+
+assert(isWhatsAppMediaSizeError({ status: 413 }), 'HTTP 413 must be recognized as a WhatsApp media size rejection.');
+assert(isWhatsAppMediaSizeError(new Error('Request Entity Too Large')), 'Request Entity Too Large must trigger the compressor fallback.');
+assert(!isWhatsAppMediaSizeError(new Error('Connection reset by peer')), 'Network failures must not trigger unnecessary video recompression.');
+
+const originalVideo = Buffer.alloc(1024, 1);
+const compressedVideo = Buffer.alloc(512, 2);
+const sendAttempts = [];
+let compressionCalls = 0;
+await sendDownloaderMedia({
+  media: {
+    send: async (buffer, type) => {
+      sendAttempts.push({ buffer, type });
+      if (sendAttempts.length === 1) throw Object.assign(new Error('Request Entity Too Large'), { status: 413 });
+      return 'sent-compressed';
+    },
+    toCompress: async (buffer, options) => {
+      compressionCalls += 1;
+      assert.equal(buffer, originalVideo, 'Compressor must receive the original downloaded video.');
+      assert.equal(options.sourceType, 'video', 'Compressor must be explicitly told to process video.');
+      assert.equal(options.maxOutputBytes, 20 * 1024 * 1024, 'Compressor target must be bounded.');
+      return compressedVideo;
+    },
+  },
+}, originalVideo, 'video', { mimetype: 'video/mp4' });
+assert.equal(compressionCalls, 1, 'A real size rejection must invoke adaptive compression exactly once.');
+assert.equal(sendAttempts.length, 2, 'The compressed video must be retried exactly once.');
+assert.equal(sendAttempts[0].buffer, originalVideo, 'The original video must be attempted first without recompression.');
+assert.equal(sendAttempts[1].buffer, compressedVideo, 'The compressed result must be used only after the original send is rejected.');
+assert.equal(sendAttempts[1].type, 'video', 'The fallback must remain a video message.');
+
+let rawSendCount = 0;
+let unnecessaryCompressionCount = 0;
+await sendDownloaderMedia({
+  media: {
+    send: async () => { rawSendCount += 1; return 'sent-original'; },
+    toCompress: async () => { unnecessaryCompressionCount += 1; return compressedVideo; },
+  },
+}, originalVideo, 'video');
+assert.equal(rawSendCount, 1, 'A successful original upload must not be sent twice.');
+assert.equal(unnecessaryCompressionCount, 0, 'A successful original upload must not be compressed.');
 
 console.log('Downloader smoke tests passed: TikTok fallback, Newisty queued YouTube, and SaveDock MCP YouTube.');
