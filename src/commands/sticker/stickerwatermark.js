@@ -141,6 +141,7 @@ export const command = {
   usage: 'stickerwatermark <pack> | <author> (reply sticker)',
   examples: ['stickerwatermark SkyVerse | rashii', 'stickerwatermark SkyVerse'],
   permission: 'user',
+  access: 'premium',
   minArgs: 1,
   maxArgs: null,
   cooldown: 3000,
