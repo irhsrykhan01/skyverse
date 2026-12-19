@@ -50,7 +50,7 @@ function describeDisconnect(error, statusCode) {
   return 'name=' + name + ', status=' + (statusCode ?? 'unknown') + ', message=' + message;
 }
 
-export function createWhatsAppConnection({ config, logger, onSocket }) {
+export function createWhatsAppConnection({ config, logger, onSocket, onPairingCode, onPairingError }) {
   let socket = null;
   let stopping = false;
   let reconnectTimer = null;
@@ -86,7 +86,7 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
     if (!isCurrentSocket(currentSocket)) return;
     pairingState.latestQr = qr;
 
-    if (pairingEnabled && !pairingState.failed) {
+    if (pairingEnabled && (typeof onPairingCode === 'function' || !pairingState.failed)) {
       logger.info('Pairing Code aktif; menunggu kode. QR disimpan sebagai fallback.');
       return;
     }
@@ -115,14 +115,21 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
         }
 
         pairingState.failed = false;
-        logger.info('Kode pairing WhatsApp: ' + formatPairingCode(code));
-        logger.info('Masukkan kode tersebut dari WhatsApp → Perangkat tertaut → Tautkan perangkat → Tautkan dengan nomor telepon.');
+        if (typeof onPairingCode === 'function') {
+          await onPairingCode(code, phoneNumber);
+        } else {
+          logger.info('Kode pairing WhatsApp: ' + formatPairingCode(code));
+          logger.info('Masukkan kode tersebut dari WhatsApp → Perangkat tertaut → Tautkan perangkat → Tautkan dengan nomor telepon.');
+        }
       } catch (error) {
         pairingState.requested = false;
         pairingState.failed = true;
+        if (typeof onPairingError === 'function') {
+          try { await onPairingError(error); } catch {}
+        }
         if (!stopping) {
           logger.error('Gagal meminta pairing code = ' + (error?.message ?? String(error)));
-          if (pairingState.latestQr && isCurrentSocket(currentSocket)) {
+          if (typeof onPairingCode !== 'function' && pairingState.latestQr && isCurrentSocket(currentSocket)) {
             logger.warn('Pairing Code gagal; beralih ke QR Code sebagai fallback.');
             renderQr(pairingState.latestQr);
           }
