@@ -152,9 +152,9 @@ const audioStickerFixture = {
 const opusFixture = Buffer.alloc(160);
 opusFixture.write('OggS', 0, 'ascii');
 opusFixture.write('OpusHead', 24, 'ascii');
-assert.equal(isValidOpusStickerAudio(opusFixture), true, 'Sound sticker audio must accept valid OGG/Opus headers.');
-assert.equal(isValidOpusStickerAudio(Buffer.from('OggS-but-not-opus'.padEnd(120, '.'))), false, 'Sound sticker audio must reject Ogg containers without an OpusHead.');
-assert.equal(isValidOpusStickerAudio(Buffer.from('not-an-audio-file')), false, 'Sound sticker audio must reject invalid containers.');
+assert(isValidOpusStickerAudio(opusFixture), 'Sound sticker audio must accept valid OGG/Opus headers.');
+assert(!isValidOpusStickerAudio(Buffer.from('OggS-but-not-opus'.padEnd(120, '.'))), 'Sound sticker audio must reject Ogg containers without an OpusHead.');
+assert(!isValidOpusStickerAudio(Buffer.from('not-an-audio-file')), 'Sound sticker audio must reject invalid containers.');
 const audioStickerParts = getAudioStickerParts(audioStickerFixture);
 assert(audioStickerParts?.stickerMessage?.stickerEmoji === '🎶', 'Sticker watermark must detect the visual payload of an audio sticker.');
 assert(audioStickerParts?.audioMessage?.seconds === 7, 'Sticker watermark must retain the embedded audio payload and duration.');
