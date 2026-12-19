@@ -91,19 +91,12 @@ export function createJadibotManager({
     for (const [number, entry] of next) entries.set(number, entry);
   }
 
-  async function startSession(number, { pairing = false, ownerJid = null, onPairingCode = null } = {}) {
+  async function startSession(number, { pairing = false, ownerJid = null, onPairingCode = null, onPairingError = null } = {}) {
     if (stopped) throw new Error('JadiBot manager sedang dihentikan.');
     if (sessions.has(number)) return sessions.get(number);
 
     const authPath = authPathFor(number);
     const childEngine = createChildEngine(number);
-    let rejectPairing = null;
-    const pairingFailure = pairing
-      ? new Promise((_, reject) => { rejectPairing = reject; })
-      : null;
-    // Prevent an unhandled rejection while the connection is still starting.
-    pairingFailure?.catch(() => {});
-
     const childConfig = Object.freeze({
       ...config,
       authPath,
@@ -126,7 +119,7 @@ export function createJadibotManager({
         });
         onPairingCode?.(formatted);
       },
-      onPairingError: (error) => rejectPairing?.(error),
+      onPairingError: (error) => onPairingError?.(error),
     });
 
     const session = { number, authPath, connection, childEngine, pairing };
@@ -229,10 +222,17 @@ export function createJadibotManager({
           entries.set(number, { number, createdAt: Date.now() });
           await persistManifest();
         }
+        const existingSession = sessions.get(number);
+        if (existingSession) {
+          sessions.delete(number);
+          await existingSession.connection.stop().catch(() => {});
+          await rm(authPath, { recursive: true, force: true });
+        }
         await startSession(number, {
           pairing: true,
           ownerJid,
           onPairingCode: resolveCode,
+          onPairingError: rejectCode,
         });
         await codePromise;
         return { ok: true, alreadyLinked: false, number };
