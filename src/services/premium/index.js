@@ -50,10 +50,16 @@ export function createPremiumService({ database, repositories, logger = console 
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
       notified_24h_at INTEGER,
-      notified_1h_at INTEGER
-    );
-    CREATE INDEX IF NOT EXISTS idx_premium_status_expiry
-      ON premium_memberships(status, expires_at);
+      notified_1h_at INTEGER,
+      expired_notified_at INTEGER
+    )
+  `);
+  const membershipColumns = database.all('PRAGMA table_info(premium_memberships)').map((column) => column.name);
+  if (!membershipColumns.includes('expired_notified_at')) {
+    database.exec('ALTER TABLE premium_memberships ADD COLUMN expired_notified_at INTEGER');
+  }
+  database.exec('CREATE INDEX IF NOT EXISTS idx_premium_status_expiry ON premium_memberships(status, expires_at)');
+  database.exec(`
     CREATE TABLE IF NOT EXISTS premium_history (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       jid TEXT NOT NULL,
@@ -64,10 +70,9 @@ export function createPremiumService({ database, repositories, logger = console 
       expires_at INTEGER,
       actor TEXT,
       created_at INTEGER NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_premium_history_jid_created
-      ON premium_history(jid, created_at DESC);
+    )
   `);
+  database.exec('CREATE INDEX IF NOT EXISTS idx_premium_history_jid_created ON premium_history(jid, created_at DESC)');
 
   function resolveTarget(number) {
     const normalized = normalizePhoneNumber(number);
@@ -191,19 +196,13 @@ export function createPremiumService({ database, repositories, logger = console 
            OR (expires_at-?<=3600000 AND notified_1h_at IS NULL))`,
       [now, now, now, now],
     );
-    if (!rows.length) return [];
-    const notifications = [];
-    database.transaction(() => {
-      for (const row of rows) {
-        const remaining = Number(row.expires_at) - now;
-        const kind = remaining <= 60 * 60 * 1000 ? '1h' : '24h';
-        const column = kind === '1h' ? 'notified_1h_at' : 'notified_24h_at';
-        if (row[column] != null) continue;
-        database.exec(`UPDATE premium_memberships SET ${column}=?,updated_at=? WHERE jid=? AND ${column} IS NULL`, [now, now, row.jid]);
-        notifications.push({ jid: row.jid, number: row.number, expiresAt: Number(row.expires_at), remainingMs: remaining, kind });
-      }
+    return rows.map((row) => {
+      const remaining = Number(row.expires_at) - now;
+      return {
+        jid: row.jid, number: row.number, expiresAt: Number(row.expires_at),
+        remainingMs: remaining, kind: remaining <= 60 * 60 * 1000 ? '1h' : '24h',
+      };
     });
-    return notifications;
   }
 
   function list({ activeOnly = false, now = Date.now(), limit = 200 } = {}) {
@@ -232,31 +231,50 @@ export function createPremiumService({ database, repositories, logger = console 
     );
   }
 
-  async function processNotifications(socket) {
-    if (!socket?.sendMessage) return;
-    const expired = expire();
-    const due = dueNotifications();
-    for (const row of due) {
-      const remaining = row.kind === '1h' ? 'kurang dari 1 jam' : 'kurang dari 24 jam';
-      try {
-        await socket.sendMessage(row.jid, {
-          text: '⏳ *SKYVERSE PREMIUM*\nMasa aktif Premium kamu akan berakhir ' + remaining + '. Hubungi Owner jika ingin memperpanjang membership.',
-        });
-      } catch (error) {
-        logger.warn?.('Premium expiry notification failed.', { jid: row.jid, error: error?.message ?? String(error) });
+  let notificationRun = null;
+  async function processNotifications(socket, now = Date.now()) {
+    if (!socket?.sendMessage) return { expired: 0, notified: 0 };
+    if (notificationRun) return notificationRun;
+    const run = (async () => {
+      const expired = expire(now);
+      const due = dueNotifications(now);
+      let notified = 0;
+      for (const row of due) {
+        const remaining = row.kind === '1h' ? 'kurang dari 1 jam' : 'kurang dari 24 jam';
+        try {
+          await socket.sendMessage(row.jid, {
+            text: '⏳ *SKYVERSE PREMIUM*\\nMasa aktif Premium kamu akan berakhir ' + remaining + '. Hubungi Owner jika ingin memperpanjang membership.',
+          });
+          const column = row.kind === '1h' ? 'notified_1h_at' : 'notified_24h_at';
+          database.exec(`UPDATE premium_memberships SET ${column}=?,updated_at=? WHERE jid=? AND ${column} IS NULL`, [now, now, row.jid]);
+          notified += 1;
+        } catch (error) {
+          logger.warn?.('Premium expiry notification failed.', { jid: row.jid, error: error?.message ?? String(error) });
+        }
       }
-    }
-    for (const row of expired) {
-      try {
-        await socket.sendMessage(row.jid, {
-          text: 'ℹ️ *SKYVERSE PREMIUM*\nMasa aktif Premium kamu telah berakhir. Akun kembali menggunakan akses Free. Hubungi Owner jika ingin membeli atau mengaktifkan Premium kembali.',
-        });
-      } catch (error) {
-        logger.warn?.('Premium expiry notice failed.', { jid: row.jid, error: error?.message ?? String(error) });
+      const expiredPending = database.all(
+        "SELECT jid FROM premium_memberships WHERE status='expired' AND expired_notified_at IS NULL",
+      );
+      let expiryNotified = 0;
+      for (const row of expiredPending) {
+        try {
+          await socket.sendMessage(row.jid, {
+            text: 'ℹ️ *SKYVERSE PREMIUM*\\nMasa aktif Premium kamu telah berakhir. Akun kembali menggunakan akses Free. Hubungi Owner jika ingin membeli atau mengaktifkan Premium kembali.',
+          });
+          database.exec('UPDATE premium_memberships SET expired_notified_at=?,updated_at=? WHERE jid=? AND expired_notified_at IS NULL', [now, now, row.jid]);
+          expiryNotified += 1;
+        } catch (error) {
+          logger.warn?.('Premium expiry notice failed.', { jid: row.jid, error: error?.message ?? String(error) });
+        }
       }
-    }
-    if (expired.length || due.length) await database.persist();
-    return { expired: expired.length, notified: due.length };
+      if (expired.length || notified || expiryNotified) await database.persist();
+      return { expired: expired.length, notified, expiryNotified };
+    })();
+    notificationRun = run.finally(() => {
+      if (notificationRun === wrapped) notificationRun = null;
+    });
+    const wrapped = notificationRun;
+    return wrapped;
   }
 
   return Object.freeze({
