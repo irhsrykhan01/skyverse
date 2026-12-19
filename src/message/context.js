@@ -82,7 +82,7 @@ export function buildMediaPayload(buffer, type, options = {}) {
   return { document: buffer, mimetype: options.mimetype ?? 'application/octet-stream', fileName: options.fileName ?? 'SkyVerse.bin' };
 }
 
-export function createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, groupModeration, getRuntimeStats, getDatabaseStats, attendance, reminders, scheduleAttendance, scheduleReminder, cancelScheduledReminder, resolveNewsletterMessage, resolveLidPhoneJid }) {
+export function createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, premium, groupModeration, getRuntimeStats, getDatabaseStats, attendance, reminders, scheduleAttendance, scheduleReminder, cancelScheduledReminder, resolveNewsletterMessage, resolveLidPhoneJid }) {
   const chatId = message.key?.remoteJid ?? '';
   const senderJid = resolveSenderJid(message, socket);
   const directPhoneJid = resolveSenderPhoneJid(message, senderJid, resolveLidPhoneJid);
@@ -104,6 +104,7 @@ export function createMessageContext({ socket, message, command, registry, ident
     });
   }
   const refreshedUser = repositories.users.get(senderJid) ?? userRecord;
+  const isPremium = Boolean(isOwner || premium?.isActive?.(senderJid));
   const directPhoneNumber = directPhoneJid ? normalizePhoneNumber(String(directPhoneJid).split('@')[0]) : null;
   const storedNumber = refreshedUser?.number ? normalizePhoneNumber(refreshedUser.number) : null;
   const userNumber = storedNumber || directPhoneNumber || null;
@@ -178,11 +179,11 @@ export function createMessageContext({ socket, message, command, registry, ident
   }
 
   return Object.freeze({
-    socket, message, config, registry, command, parsed, providers, repositories, economy, groupModeration, reminders, scheduleReminder, cancelScheduledReminder,
+    socket, message, config, registry, command, parsed, providers, repositories, economy, premium, groupModeration, reminders, scheduleReminder, cancelScheduledReminder,
     runtime: Object.freeze({ getStats: typeof getRuntimeStats === 'function' ? getRuntimeStats : () => null }),
     database: Object.freeze({ getStats: typeof getDatabaseStats === 'function' ? getDatabaseStats : () => null }),
     chatId, chatType, senderJid, senderPhoneJid, senderNumber: userNumber,
-    user: refreshedUser, isGroup, isChannel, isBroadcast, isPrivate, isOwner,
+    user: refreshedUser, isGroup, isChannel, isBroadcast, isPrivate, isOwner, isPremium,
     capabilities, getGroupMetadata, isAdmin, permissionLevel, reply, react, read, sendPresence,
     getNewsletterReplyTarget, group, newsletter, calculate,
     attendance, scheduleAttendance, cachePollMessage: (pollMessage) => socket.skyverseCacheMessage?.(pollMessage),
