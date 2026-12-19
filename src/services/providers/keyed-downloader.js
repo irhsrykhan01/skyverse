@@ -43,7 +43,8 @@ function buildResult({ title = null, author = null, medias = [], extra = {} } = 
 function collectFastSaverRows(data) {
   const candidates = [
     data?.items, data?.medias, data?.media, data?.result?.items, data?.result?.medias,
-    data?.data?.items, data?.data?.medias, data?.images, data?.photos,
+    data?.result?.images, data?.result?.photos, data?.data?.items, data?.data?.medias,
+    data?.data?.images, data?.data?.photos, data?.images, data?.photos,
   ];
   return candidates.find(Array.isArray) ?? [];
 }
