@@ -561,8 +561,14 @@ async function assertProviderHttpClient() {
       if (target.startsWith('https://social.example/api/downloader/capcut?')) {
         return jsonResponse({ status: true, title: 'CapCut fixture', originalVideoUrl: 'https://cdn.example/capcut.mp4' });
       }
-      if (target.startsWith('https://tikwm.example/')) {
-        return jsonResponse({ code: 0, data: { title: 'TikTok fixture', play: 'https://cdn.example/tt.mp4' } });
+      if (target.startsWith('https://social.example/api/downloader/ttdl?')) {
+        return jsonResponse({
+          status: true,
+          title: 'TikTok fixture',
+          video: ['https://cdn.example/tt.mp4'],
+          audio: ['https://cdn.example/tt.m4a'],
+          creator: 'fixture',
+        });
       }
       throw new Error('Unexpected provider URL in smoke test: ' + target);
     },
