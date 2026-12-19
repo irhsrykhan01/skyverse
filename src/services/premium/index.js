@@ -132,7 +132,7 @@ export function createPremiumService({ database, repositories, logger = console 
          ON CONFLICT(jid) DO UPDATE SET
            number=excluded.number, status='active', started_at=excluded.started_at,
            expires_at=excluded.expires_at, granted_by=excluded.granted_by,
-           updated_at=excluded.updated_at, notified_24h_at=NULL, notified_1h_at=NULL`,
+           updated_at=excluded.updated_at, notified_24h_at=NULL, notified_1h_at=NULL, expired_notified_at=NULL`,
         [target.jid, target.number, now, expiresAt, actor ?? null, now, now],
       );
       syncUser(target.jid, true, expiresAt);
