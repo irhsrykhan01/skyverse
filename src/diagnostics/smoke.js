@@ -252,6 +252,8 @@ const pairingEnvConfig = loadConfig({ USE_PAIRING_CODE: 'true', PAIRING_NUMBER: 
 assert(pairingEnvConfig.usePairingCode === true, 'Pairing Code environment flag was not parsed as true.');
 assert(pairingEnvConfig.pairingNumber === '628123456789', 'Pairing number environment value was not loaded.');
 assert(normalizePairingNumber('+62 812-3456-789') === '628123456789', 'Pairing number normalization failed.');
+assert(normalizePairingNumber('0812-3456-789') === '628123456789', 'Local Indonesian pairing number must be normalized to country code 62.');
+assert(normalizePairingNumber('1234567890123456') === null, 'Pairing number longer than the E.164 maximum must be rejected.');
 assert(isPairingModeRequested(pairingEnvConfig, { registered: false }), 'Pairing mode must be requested for an unregistered session.');
 assert(isPairingCodeEnabled(pairingEnvConfig, { registered: false }), 'Pairing Code must remain active after an invalid session is cleared.');
 assert(!isPairingModeRequested(pairingEnvConfig, { registered: true }), 'Pairing mode must not be requested for a registered session.');
