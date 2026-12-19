@@ -62,7 +62,7 @@ const provider = createKeyedDownloaderProvider({
       assert.equal(options.method, 'POST');
       assert.deepEqual(JSON.parse(options.body), {
         url: 'https://www.youtube.com/watch?v=video12345',
-        format: '1080p',
+        format: '720p',
       });
       return Response.json({
         ok: true,
@@ -88,7 +88,7 @@ const facebook = await provider.facebook('https://www.facebook.com/watch/?v=123'
 assert.equal(facebook.result.title, 'Authorized Facebook video');
 assert.equal(facebook.result.medias.length, 2);
 
-const youtube = await provider.youtube('https://www.youtube.com/watch?v=video12345', '1080p');
+const youtube = await provider.youtube('https://www.youtube.com/watch?v=video12345');
 assert.equal(youtube.result.video, 'https://drogon.fastsaver.io/dl/video12345');
 
 assert.ok(calls.every((call) => !call.hasKeyInUrl), 'API keys must never be sent in query strings.');
