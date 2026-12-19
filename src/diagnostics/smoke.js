@@ -888,7 +888,7 @@ assert(typeof media.toSoundSticker === 'function', 'Media sound sticker export i
 assert(typeof encodeSoundStickerWebp === 'function', 'Probe-encode WebP helper is missing.');
 assert(typeof injectStickerExif === 'function', 'In-memory sticker EXIF helper is missing.');
 assert(DEFAULT_STICKER_PACK_NAME === 'SkyVerse', 'Generated sticker pack name must be SkyVerse.');
-assert(DEFAULT_STICKER_PACK_AUTHOR === 'SkyVerse Bot\\nhttps://whatsapp.com/channel/0029VbDvKHfKGGGO3vvGMg0w', 'Generated sticker author must include the SkyVerse WhatsApp Channel URL on a new line.');
+assert(DEFAULT_STICKER_PACK_AUTHOR === 'SkyVerse Bot\nhttps://whatsapp.com/channel/0029VbDvKHfKGGGO3vvGMg0w', 'Generated sticker author must include the SkyVerse WhatsApp Channel URL on a new line.');
 const longSoundStickerProfiles = soundStickerProfiles(30);
 assert(longSoundStickerProfiles.length === 12, 'Sound sticker compression should provide twelve quality-first adaptive encoding profiles.');
 assert(longSoundStickerProfiles.slice(0, 5).every((profile) => profile.size === 512 && profile.fps === 15), 'Sound sticker must preserve 512px resolution and 15 FPS while reducing quality first for a 30-second clip.');
