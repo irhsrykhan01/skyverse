@@ -63,6 +63,27 @@ try {
   const manifest = JSON.parse(await readFile(join(temporaryRoot, 'sessions', 'jadibot', 'instances.json'), 'utf8'));
   assert.deepEqual(manifest.sessions.map((item) => item.number), ['6281234567890']);
 
+  const firstAuthPath = resolve(temporaryRoot, 'sessions', 'jadibot', '6281234567890');
+  await mkdir(firstAuthPath, { recursive: true });
+  await writeFile(join(firstAuthPath, 'creds.json'), 'child-one', 'utf8');
+  const removedOne = await manager.remove('081234567890');
+  assert.deepEqual(removedOne, { ok: true, removed: true, number: '6281234567890' });
+  assert.equal(manager.getStats().active, 0);
+  await assert.rejects(readFile(join(firstAuthPath, 'creds.json')), { code: 'ENOENT' });
+
+  const secondNumber = '6281234567891';
+  await manager.add(secondNumber, '6280000000000@s.whatsapp.net');
+  const secondAuthPath = resolve(temporaryRoot, 'sessions', 'jadibot', secondNumber);
+  await mkdir(secondAuthPath, { recursive: true });
+  await writeFile(join(secondAuthPath, 'creds.json'), 'child-two', 'utf8');
+  const removedAll = await manager.removeAll();
+  assert.deepEqual(removedAll, { ok: true, removed: 1 });
+  assert.equal(manager.getStats().active, 0);
+  assert.equal(manager.getStats().configured, 0);
+  await assert.rejects(readFile(join(secondAuthPath, 'creds.json')), { code: 'ENOENT' });
+  const emptyManifest = JSON.parse(await readFile(join(temporaryRoot, 'sessions', 'jadibot', 'instances.json'), 'utf8'));
+  assert.deepEqual(emptyManifest.sessions, []);
+
   const markerContent = await readFile(primaryMarker, 'utf8');
   assert.equal(markerContent, 'primary-session-must-remain-untouched');
   await manager.stopAll();
