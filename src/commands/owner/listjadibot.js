@@ -30,11 +30,11 @@ export const command = {
       '🤖 *DAFTAR SESSION JADIBOT SKYVERSE*',
       '',
       ...sessions.map((session, index) =>
-        (index + 1) + '. +' + session.number + '\\n   Status: ' + (statusLabel[session.status] ?? '⚪ Tidak diketahui')
+        (index + 1) + '. +' + session.number + '\n   Status: ' + (statusLabel[session.status] ?? '⚪ Tidak diketahui')
       ),
       '',
       'Total: ' + sessions.length + ' nomor',
     ];
-    await ctx.reply(lines.join('\\n'));
+    await ctx.reply(lines.join('\n'));
   },
 };
