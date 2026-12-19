@@ -25,6 +25,7 @@ import { findGroupParticipant } from '../services/group-target.js';
 import { getReminderDeliveryTarget } from '../services/reminders.js';
 import { markBotInitiatedDelete, clearBotInitiatedDelete, isBotInitiatedDelete } from '../utils/bot-delete-tracker.js';
 import { createSkyVerseAssistant } from '../assistant/index.js';
+import { getMediaProcessStats } from '../services/media/ffmpeg.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -36,6 +37,7 @@ const MAX_COOLDOWNS = 10_000;
 const MAX_NEWSLETTER_MESSAGES = 2_000;
 const MAX_CACHED_GROUPS = 200;
 const MAX_LID_MAPPINGS = 10_000;
+const MAX_MODERATION_NOTICES = 2_000;
 const CACHE_PRUNE_INTERVAL = 15_000;
 const USER_INPUT_PREFIXES = ['USER_INPUT:', 'USER_INPUT_MEDIA:'];
 
@@ -277,7 +279,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     } catch (error) {
       const now = Date.now();
       if ((moderationNoticeAt.get(chatId) ?? 0) <= now) {
-        moderationNoticeAt.set(chatId, now + 60_000);
+        setBoundedCacheEntry(moderationNoticeAt, chatId, now + 60_000, MAX_MODERATION_NOTICES);
         logger.warn('Group moderation fail-closed: metadata unavailable; message processing is blocked.', {
           chatId, error: error?.message ?? String(error),
         });
@@ -300,7 +302,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (!botIsAdmin) {
       const now = Date.now();
       if ((moderationNoticeAt.get(chatId) ?? 0) <= now) {
-        moderationNoticeAt.set(chatId, now + 10 * 60 * 1000);
+        setBoundedCacheEntry(moderationNoticeAt, chatId, now + 10 * 60 * 1000, MAX_MODERATION_NOTICES);
         logger.warn('Group moderation is enabled but SkyVerse is not a group admin; message processing is blocked.', { chatId });
         try {
           await socket.sendMessage(chatId, {
@@ -587,6 +589,20 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       ...messageQueue.getStats(),
       staleSocketMessages,
       groupMetadataCacheEntries: groupMetadataCache.size,
+      cacheEntries: Object.freeze({
+        deduplication: seen.size,
+        commandCooldowns: cooldowns.size,
+        newsletterMessages: newsletterMessages.size,
+        groupMessages: [...groupMessages.values()].reduce((total, messages) => total + messages.size, 0),
+        cachedGroups: groupMessages.size,
+        groupMetadata: groupMetadataCache.size,
+        lidMappings: lidToPn.size,
+        moderationNotices: moderationNoticeAt.size,
+        assistant: assistant.getStats?.() ?? {},
+      }),
+      timers: Object.freeze({ attendance: attendanceTimers.size, reminders: reminderTimers.size, ticTacToe: ticTacToeTimers.size }),
+      media: getMediaProcessStats(),
+      memory: process.memoryUsage(),
     });
   }
 
