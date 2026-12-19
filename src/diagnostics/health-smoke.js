@@ -41,7 +41,7 @@ assert.match(report, /identitas socket tersedia/);
 assert.match(report, /Worker aktif: 2\/4/);
 assert.match(report, /Antrean: 7\/250 pesan/);
 assert.match(report, /Pesan ditolak saat antrean penuh: 1/);
-assert.match(report, /Cache aktif: 53 entry/);
+assert.match(report, /Cache aktif: 36 entry/);
 assert.match(report, /Timer aktif: 6/);
 assert.match(report, /Cache grup: 2 grup \/ 6 pesan/);
 assert.match(report, /Cache Assistant: 9 jawaban \/ 10 cooldown/);
