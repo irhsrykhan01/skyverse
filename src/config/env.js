@@ -25,6 +25,8 @@ export function loadConfig(env = process.env) {
     bratBaseUrl: clean(env.BRAT_BASE_URL) ?? defaults.bratBaseUrl,
     removeBgBaseUrl: clean(env.REMOVE_BG_BASE_URL) ?? defaults.removeBgBaseUrl,
     downloaderBaseUrl,
+    fastSaverApiKey: clean(env.FASTSAVER_API_KEY) ?? null,
+    boxlandApiKey: clean(env.BOXLAND_API_KEY) ?? null,
     tikwmApiUrl: clean(env.TIKWM_API_URL) ?? defaults.tikwmApiUrl,
     whatsappLogLevel: clean(env.WHATSAPP_LOG_LEVEL) ?? defaults.whatsappLogLevel,
     autoRead: toBoolean(env.AUTO_READ, defaults.autoRead),
