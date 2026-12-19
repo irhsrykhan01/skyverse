@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createDatabase } from '../database/database.js';
+import { createRepositories } from '../database/repositories.js';
+import { createPremiumService, parsePremiumDuration } from '../services/premium/index.js';
+import { createCommandRegistry } from '../commands/registry.js';
+
+const DAY = 24 * 60 * 60 * 1000;
+const directory = await mkdtemp(join(tmpdir(), 'skyverse-premium-smoke-'));
+const database = await createDatabase(join(directory, 'premium.sqlite'), {
+  info() {}, debug() {}, warn() {}, error() {},
+});
+
+try {
+  const repositories = createRepositories(database);
+  const premium = createPremiumService({ database, repositories, logger: { warn() {} } });
+
+  assert.equal(parsePremiumDuration('1d').milliseconds, DAY);
+  assert.equal(parsePremiumDuration('3d').milliseconds, 3 * DAY);
+  assert.equal(parsePremiumDuration('1y').milliseconds, 365 * DAY);
+  assert.equal(parsePremiumDuration('lifetime').lifetime, true);
+  assert.throws(() => parsePremiumDuration('0d'), /minimal 1 hari/);
+  assert.throws(() => parsePremiumDuration('30'), /Durasi tidak valid/);
+  assert.throws(() => parsePremiumDuration('11y'), /maksimal 10 tahun/);
+
+  const now = Date.now();
+  const granted = premium.grant('6281234567890', '7d', 'owner@s.whatsapp.net', now);
+  assert.equal(granted.ok, true);
+  assert.equal(granted.membership.active, true);
+  assert.equal(granted.membership.expires_at, now + 7 * DAY);
+  assert.equal(repositories.users.get('6281234567890@s.whatsapp.net').is_premium, 1);
+  assert.equal(premium.grant('6281234567890', '3d', 'owner@s.whatsapp.net', now).reason, 'already_active');
+
+  const extended = premium.extend('6281234567890', '3d', 'owner@s.whatsapp.net', now + DAY);
+  assert.equal(extended.ok, true);
+  assert.equal(extended.membership.expires_at, now + 10 * DAY);
+
+  const lifetime = premium.grant('6289876543210', 'lifetime', 'owner@s.whatsapp.net', now);
+  assert.equal(lifetime.ok, true);
+  assert.equal(lifetime.membership.expires_at, null);
+  assert.equal(premium.extend('6289876543210', '1d', 'owner@s.whatsapp.net', now).reason, 'lifetime');
+
+  const revoked = premium.revoke('6289876543210', 'owner@s.whatsapp.net', now + 1);
+  assert.equal(revoked.ok, true);
+  assert.equal(repositories.users.get('6289876543210@s.whatsapp.net').is_premium, 0);
+
+  const expiring = premium.grant('6281111111111', '1d', 'owner@s.whatsapp.net', now);
+  assert.equal(expiring.ok, true);
+  const notifications = premium.dueNotifications(now + DAY - 30 * 60 * 1000);
+  assert.equal(notifications.some((item) => item.number === '6281111111111' && item.kind === '1h'), true);
+  const expired = premium.expire(now + DAY + 1);
+  assert.equal(expired.some((item) => item.number === '6281111111111'), true);
+  assert.equal(premium.isActive('6281111111111@s.whatsapp.net', now + DAY + 1), false);
+  assert.equal(repositories.users.get('6281111111111@s.whatsapp.net').is_premium, 0);
+
+  const registry = await createCommandRegistry();
+  for (const name of ['stickerwatermark', 'bratvid', 'hd', 'removebg', 'igstory']) {
+    assert.equal(registry.resolve(name)?.access, 'premium', name + ' must be Premium-only');
+  }
+  for (const name of ['addprem', 'delprem', 'listprem', 'extendprem', 'preminfo', 'premall']) {
+    assert.equal(registry.resolve(name)?.permission, 'owner', name + ' must be Owner-only');
+  }
+  for (const name of ['premium', 'premlist', 'premstatus']) {
+    assert.ok(registry.resolve(name), name + ' command must be registered');
+  }
+
+  await database.persist();
+  console.log('SkyVerse Premium smoke tests passed.');
+} finally {
+  await database.close();
+  await rm(directory, { recursive: true, force: true });
+}
