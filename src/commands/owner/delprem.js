@@ -13,6 +13,7 @@ export const command = {
       await ctx.reply('Nomor tersebut tidak memiliki membership Premium aktif.');
       return;
     }
+    await ctx.premium.persist();
     await ctx.reply('✅ Premium berhasil dicabut dari +' + result.membership.number + '.');
   },
 };
