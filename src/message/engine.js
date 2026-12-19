@@ -149,9 +149,10 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     run: async (task) => {
       if (task.socket === activeSocket) {
         await handleMessage(task.socket, task.message);
-      } else {
-        staleSocketMessages += 1;
+        return true;
       }
+      staleSocketMessages += 1;
+      return false;
     },
     onError: (error, chatId) => reportError(logger, error, { context: 'message-processing', details: { chatId } }),
   });
