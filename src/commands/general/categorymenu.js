@@ -7,7 +7,7 @@ const SUPPORT_THUMBNAIL = new URL('../../../assets/link-preview/skylabs-banner.j
 
 async function buildCategoryMenu(ctx, category) {
   const permissionLevel = await ctx.permissionLevel('admin');
-  const commands = ctx.registry.availableForChat(ctx.chatType, permissionLevel)
+  const commands = ctx.registry.availableForChat(ctx.chatType, permissionLevel, { isPremium: ctx.isPremium })
     .filter((item) => item.category === category);
   if (!commands.length) return null;
 
@@ -16,7 +16,7 @@ async function buildCategoryMenu(ctx, category) {
     : 'Tidak tersedia';
   const tier = ctx.isOwner
     ? 'Owner'
-    : ctx.user?.is_premium
+    : ctx.isPremium
       ? 'Premium User'
       : 'Free User';
   const label = getMenuCategoryLabel(category);
