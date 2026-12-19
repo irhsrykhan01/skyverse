@@ -95,7 +95,7 @@ function userInputMessage(error) {
   return prefix ? message.slice(prefix.length).trim() : null;
 }
 
-export function createMessageEngine({ config, logger, identity, registry, repositories, economy, providers, database, attendance, reminders }) {
+export function createMessageEngine({ config, logger, identity, registry, repositories, economy, premium, providers, database, attendance, reminders }) {
   const assistant = createSkyVerseAssistant({ config, logger, registry });
   const seen = createMessageDeduplicator({ ttlMs: 60_000, maxEntries: MAX_SEEN_MESSAGES });
   // Ingress idempotency prevents duplicate upsert deliveries from triggering
@@ -110,6 +110,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const seenTtl = 60_000;
   let lastCachePruneAt = 0;
   let activeSocket = null;
+  let premiumTimer = null;
   const attachedSockets = new WeakSet();
   const slowCommandDelay = 900;
   const afk = createAfkService(repositories);
@@ -851,9 +852,13 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       return;
     }
 
-    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, groupModeration, getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null });
+    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, premium, groupModeration, getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null });
     const permission = await context.permissionLevel(command.permission);
     if ((PERMISSION_ORDER[permission] ?? 0) < (PERMISSION_ORDER[command.permission] ?? 0)) { await context.reply('Kamu tidak memiliki izin untuk menggunakan command ini.'); return; }
+    if (command.access === 'premium' && !context.isOwner && !context.isPremium) {
+      await context.reply('🔒 *Command Premium*\\nCommand ini hanya tersedia untuk member Premium. Ketik .premium untuk informasi pembelian.');
+      return;
+    }
     if (command.cost > 0 && !context.isOwner) {
       const wallet = economy.getWallet(senderJid);
       if (wallet.coins < command.cost) { await context.reply(`Coin tidak cukup. Butuh ${command.cost} 🪙, saldo kamu ${wallet.coins} 🪙.`); return; }
@@ -1002,6 +1007,15 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     }
     attachedSockets.add(socket);
     activeSocket = socket;
+    if (premiumTimer) clearInterval(premiumTimer);
+    if (premium?.processNotifications) {
+      void premium.processNotifications(socket).catch((error) => reportError(logger, error, { context: 'premium-expiry-monitor' }));
+      premiumTimer = setInterval(() => {
+        if (socket !== activeSocket) return;
+        void premium.processNotifications(socket).catch((error) => reportError(logger, error, { context: 'premium-expiry-monitor' }));
+      }, 60_000);
+      premiumTimer.unref?.();
+    }
     for (const reminder of reminders.getPending()) scheduleReminder(reminder.id);
     for (const pending of attendance.getPendingSessions()) {
       void closeAttendance(pending.id, true).catch((error) => reportError(logger, error, { context: 'attendance-recovery', details: { sessionId: pending.id } }));
@@ -1102,6 +1116,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       if (socket !== activeSocket) return;
       if (connection === 'close') {
         activeSocket = null;
+        if (premiumTimer) clearInterval(premiumTimer);
+        premiumTimer = null;
         return;
       }
       if (connection === 'open' && config.autoOnline) {
