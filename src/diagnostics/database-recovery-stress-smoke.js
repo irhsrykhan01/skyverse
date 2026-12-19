@@ -61,7 +61,7 @@ try {
   await database.persist();
   await database.backup(true);
   const expectedCoins = economy.getCoins('stress-user-0@s.whatsapp.net');
-  const expectedAttendanceStatus = attendance.getMembers(session.session.id).map((member) => member.status);
+  const expectedAttendanceStatus = attendance.getMembers(session.session.id).sort((a, b) => a.user_jid.localeCompare(b.user_jid)).map((member) => member.status);
   await database.close();
   database = null;
 
