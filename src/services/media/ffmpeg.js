@@ -26,7 +26,7 @@ export function getMediaProcessStats() {
   });
 }
 
-async function acquireProcessSlot() {
+async function acquireProcessSlot({ waitTimeoutMs = 30_000 } = {}) {
   if (activeProcesses < MAX_ACTIVE_PROCESSES) {
     activeProcesses += 1;
     return;
@@ -34,13 +34,30 @@ async function acquireProcessSlot() {
   if (processWaiters.length >= MAX_WAITING_PROCESSES) {
     throw new Error('Server sedang memproses terlalu banyak media. Coba lagi sebentar.');
   }
-  await new Promise((resolve) => processWaiters.push(resolve));
+
+  await new Promise((resolve, reject) => {
+    const waiter = {
+      resolve: () => {
+        clearTimeout(waiter.timer);
+        resolve();
+      },
+      reject,
+      timer: null,
+    };
+    waiter.timer = setTimeout(() => {
+      const index = processWaiters.indexOf(waiter);
+      if (index !== -1) processWaiters.splice(index, 1);
+      reject(new Error('Antrean pemrosesan media terlalu lama. Coba lagi sebentar.'));
+    }, Math.max(1, waitTimeoutMs));
+    waiter.timer.unref?.();
+    processWaiters.push(waiter);
+  });
 }
 
 function releaseProcessSlot() {
   const next = processWaiters.shift();
   if (next) {
-    next();
+    next.resolve();
     return;
   }
   activeProcesses = Math.max(0, activeProcesses - 1);
