@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { createFairMessageQueue } from '../utils/message-queue.js';
+import { createMessageDeduplicator } from '../utils/idempotency.js';
+
+let clock = 1_000;
+const dedupe = createMessageDeduplicator({ ttlMs: 60_000, maxEntries: 20_000, now: () => clock });
+const duplicateClaims = await Promise.all(Array.from({ length: 1_000 }, () => dedupe.claim('group@g.us:one-message-id')));
+assert.equal(duplicateClaims.filter(Boolean).length, 1, 'Concurrent duplicate deliveries must produce exactly one successful claim.');
+assert.equal(dedupe.size, 1);
+assert.equal(dedupe.claim('group@g.us:one-message-id'), false);
+assert.equal(dedupe.claim('another-group@g.us:one-message-id'), true, 'The same message ID in a different chat must remain independent.');
+clock += 60_001;
+assert.equal(dedupe.claim('group@g.us:one-message-id'), true, 'Expired idempotency keys must become reusable.');
+
+let active = 0;
+let maxActive = 0;
+const activeByChat = new Map();
+const observedByChat = new Map();
+const queue = createFairMessageQueue({
+  concurrency: 4,
+  maxPending: 250,
+  maxPendingPerChat: 50,
+  run: async (task, chatId) => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    const currentChat = (activeByChat.get(chatId) ?? 0) + 1;
+    activeByChat.set(chatId, currentChat);
+    assert.equal(currentChat, 1, 'Messages from one chat must never execute concurrently.');
+    const seen = observedByChat.get(chatId) ?? [];
+    seen.push(task.sequence);
+    observedByChat.set(chatId, seen);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    activeByChat.set(chatId, activeByChat.get(chatId) - 1);
+    active -= 1;
+  },
+  onError: (error) => { throw error; },
+});
+
+let accepted = 0;
+let rejected = 0;
+for (let sequence = 0; sequence < 2_000; sequence += 1) {
+  const chatId = 'stress-' + (sequence % 20) + '@g.us';
+  const result = queue.enqueue(chatId, { sequence });
+  if (result.accepted) accepted += 1;
+  else rejected += 1;
+}
+const peak = queue.getStats();
+assert.ok(peak.activeWorkers <= 4, 'Queue exceeded its worker concurrency limit.');
+assert.ok(peak.pendingMessages <= 250, 'Queue exceeded its global pending limit.');
+assert.ok(peak.queuedChats <= 20, 'Queue retained unexpected chat states.');
+assert.ok(rejected > 0, 'Stress test did not exercise overload rejection.');
+assert.equal(accepted + rejected, 2_000);
+
+for (let attempt = 0; attempt < 10_000; attempt += 1) {
+  const stats = queue.getStats();
+  if (stats.activeWorkers === 0 && stats.pendingMessages === 0) break;
+  await new Promise((resolve) => setTimeout(resolve, 2));
+}
+const finalStats = queue.getStats();
+assert.equal(finalStats.pendingMessages, 0, 'Queue did not drain after load subsided.');
+assert.equal(finalStats.activeWorkers, 0, 'Workers remained active after queue drain.');
+assert.equal(finalStats.processedMessages, accepted, 'Accepted messages were lost or executed more than once.');
+assert.equal(finalStats.rejectedMessages, rejected, 'Rejected-message accounting is inconsistent.');
+assert.ok(maxActive <= 4, 'Observed worker concurrency exceeded the configured limit.');
+for (const sequences of observedByChat.values()) {
+  for (let index = 1; index < sequences.length; index += 1) {
+    assert.ok(sequences[index] > sequences[index - 1], 'Per-chat FIFO ordering was violated.');
+  }
+}
+
+console.log(`Message engine stress tests passed: ${accepted} accepted, ${rejected} rejected at capacity, max concurrency ${maxActive}/4; per-chat FIFO and duplicate claims verified.`);
