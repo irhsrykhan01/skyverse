@@ -17,6 +17,7 @@ import { isMathQuizReply, answerMathQuiz } from '../games/mathquiz.js';
 import { formatCommandError } from '../utils/errors.js';
 import { reportError } from '../utils/error-handler.js';
 import { createMessageDeduplicator } from '../utils/idempotency.js';
+import { createFairMessageQueue } from '../utils/message-queue.js';
 import { isGameSessionReply, handleGameSessionReply } from '../games/manager.js';
 import { createGroupModerationService, isGroupModerationEnabled, shouldBlockGroupMessage } from '../services/group-moderation.js';
 import { createGroupWarningService, kickAfterWarningLimit, GROUP_WARNING_LIMIT } from '../services/group-warnings.js';
@@ -139,95 +140,35 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const reminderTimers = new Map();
   const ticTacToeTimers = new Map();
 
-  // Keep commands from the same group ordered while allowing independent groups
-  // to progress concurrently. The bounded queue prevents memory growth during bursts.
-  const MAX_ACTIVE_CHAT_WORKERS = 4;
-  const MAX_PENDING_MESSAGES = 250;
-  const MAX_PENDING_PER_CHAT = 50;
-  const chatQueues = new Map();
-  const readyChats = [];
-  let activeChatWorkers = 0;
-  let pendingMessages = 0;
-  let enqueuedMessages = 0;
-  let processedMessages = 0;
-  let droppedMessages = 0;
+  // Bounded fair scheduling: one worker per chat, with cross-chat concurrency.
   let staleSocketMessages = 0;
-
-  function pumpMessageQueues() {
-    while (activeChatWorkers < MAX_ACTIVE_CHAT_WORKERS && readyChats.length) {
-      const chatId = readyChats.shift();
-      const state = chatQueues.get(chatId);
-      if (!state || state.running || !state.messages.length) continue;
-
-      state.scheduled = false;
-      state.running = true;
-      activeChatWorkers += 1;
-      const task = state.messages.shift();
-      pendingMessages -= 1;
-
-      void (async () => {
-        try {
-          // Drop work queued by a socket that has since been replaced or closed.
-          if (task.socket === activeSocket) {
-            await handleMessage(task.socket, task.message);
-            processedMessages += 1;
-          } else {
-            staleSocketMessages += 1;
-          }
-        } catch (error) {
-          reportError(logger, error, { context: 'message-processing', details: { chatId } });
-        } finally {
-          state.running = false;
-          activeChatWorkers -= 1;
-          if (state.messages.length) {
-            // Re-queue this chat at the tail so busy groups cannot starve others.
-            if (!state.scheduled) {
-              state.scheduled = true;
-              readyChats.push(chatId);
-            }
-          } else {
-            chatQueues.delete(chatId);
-          }
-          pumpMessageQueues();
-        }
-      })();
-    }
-  }
+  const messageQueue = createFairMessageQueue({
+    concurrency: 4,
+    maxPending: 250,
+    maxPendingPerChat: 50,
+    run: async (task) => {
+      if (task.socket === activeSocket) {
+        await handleMessage(task.socket, task.message);
+      } else {
+        staleSocketMessages += 1;
+      }
+    },
+    onError: (error, chatId) => reportError(logger, error, { context: 'message-processing', details: { chatId } }),
+  });
 
   function enqueueMessage(socket, message) {
-    if (socket !== activeSocket) return;
-    const chatId = message?.key?.remoteJid;
-    if (!shouldQueueIncomingMessage(message)) return;
-    let state = chatQueues.get(chatId);
-    const chatPendingMessages = state?.messages.length ?? 0;
-    if (isMessageQueueAtCapacity(pendingMessages, chatPendingMessages, {
-      maxPending: MAX_PENDING_MESSAGES,
-      maxPerChat: MAX_PENDING_PER_CHAT,
-    })) {
-      droppedMessages += 1;
+    if (socket !== activeSocket || !shouldQueueIncomingMessage(message)) return;
+    const result = messageQueue.enqueue(message.key.remoteJid, { socket, message });
+    if (!result.accepted && result.reason !== 'invalid') {
+      const stats = messageQueue.getStats();
       logger.warn('Message queue capacity reached; incoming message skipped.', {
-        chatId,
-        globalLimit: MAX_PENDING_MESSAGES,
-        chatLimit: MAX_PENDING_PER_CHAT,
-        globalPending: pendingMessages,
-        chatPending: chatPendingMessages,
+        chatId: message.key.remoteJid,
+        reason: result.reason,
+        globalLimit: stats.maxPendingMessages,
+        chatLimit: 50,
+        globalPending: stats.pendingMessages,
       });
-      return;
     }
-
-    if (!state) {
-      state = { messages: [], running: false, scheduled: false };
-      chatQueues.set(chatId, state);
-    }
-    state.messages.push({ socket, message });
-    pendingMessages += 1;
-    enqueuedMessages += 1;
-
-    if (!state.running && !state.scheduled) {
-      state.scheduled = true;
-      readyChats.push(chatId);
-    }
-    pumpMessageQueues();
   }
 
   function prune(force = false) {
@@ -642,14 +583,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
   function getRuntimeStats() {
     return Object.freeze({
-      activeWorkers: activeChatWorkers,
-      maxActiveWorkers: MAX_ACTIVE_CHAT_WORKERS,
-      pendingMessages,
-      maxPendingMessages: MAX_PENDING_MESSAGES,
-      queuedChats: chatQueues.size,
-      enqueuedMessages,
-      processedMessages,
-      droppedMessages,
+      ...messageQueue.getStats(),
       staleSocketMessages,
       groupMetadataCacheEntries: groupMetadataCache.size,
     });
