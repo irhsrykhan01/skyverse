@@ -2,13 +2,13 @@ import { sendA2UIMenu } from '../../platform/whatsapp/a2ui.js';
 
 async function buildMenuBody(ctx) {
   const permissionLevel = await ctx.permissionLevel('admin');
-  const commands = ctx.registry.availableForChat(ctx.chatType, permissionLevel);
+  const commands = ctx.registry.availableForChat(ctx.chatType, permissionLevel, { isPremium: ctx.isPremium });
   const userNumber = ctx.senderNumber
     ? '+' + String(ctx.senderNumber).replace(/^\+/, '')
     : '+' + (ctx.senderJid?.split('@')[0] ?? 'Tidak tersedia');
   const tier = ctx.isOwner
     ? 'Owner'
-    : ctx.user?.is_premium
+    : ctx.isPremium
       ? 'Premium User'
       : 'Free User';
 
@@ -41,6 +41,7 @@ export const command = {
       registry: ctx.registry,
       chatType: ctx.chatType,
       permissionLevel: await ctx.permissionLevel('admin'),
+      isPremium: ctx.isPremium,
       body: await buildMenuBody(ctx),
     });
   },
