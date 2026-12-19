@@ -119,7 +119,9 @@ function isMediaUrl(value) {
 }
 
 function apiError(data, provider) {
-  if (data?.status === false || data?.success === false) {
+  const failed = data?.status === false || data?.success === false || data?.ok === false
+    || String(data?.status ?? '').toLowerCase() === 'error';
+  if (failed) {
     const detail = data?.message ?? data?.msg ?? data?.error?.message ?? data?.error;
     throw new Error(provider + ': ' + String(detail ?? 'Provider menolak permintaan.'));
   }
@@ -127,10 +129,19 @@ function apiError(data, provider) {
 
 function mediaItem(url, type = 'video', label = null) {
   if (!isMediaUrl(url)) return null;
+  let extension = '';
+  try { extension = new URL(url).pathname.toLowerCase().match(/\.([a-z0-9]{2,5})$/)?.[1] ?? ''; } catch {}
+  const mimeByExtension = {
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
+    mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', opus: 'audio/ogg; codecs=opus',
+    wav: 'audio/wav', flac: 'audio/flac', mp4: 'video/mp4', m4v: 'video/mp4',
+    webm: 'video/webm', mov: 'video/quicktime',
+  };
+  const fallbackMime = type === 'image' ? 'image/jpeg' : type === 'audio' ? 'audio/mpeg' : 'video/mp4';
   return {
     label: label ?? (type === 'image' ? 'Image' : type === 'audio' ? 'Audio' : 'Video'),
     type,
-    mimeType: type === 'image' ? 'image/jpeg' : type === 'audio' ? 'audio/mpeg' : 'video/mp4',
+    mimeType: mimeByExtension[extension] ?? fallbackMime,
     url,
   };
 }
@@ -221,6 +232,84 @@ function normalizeTikwm(data) {
   };
 }
 
+function unwrapProviderData(response) {
+  let value = response;
+  for (let depth = 0; depth < 3; depth += 1) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      if (value.result && typeof value.result === 'object') value = value.result;
+      else if (value.data && typeof value.data === 'object') value = value.data;
+      else break;
+    } else break;
+  }
+  return value;
+}
+
+export function normalizeTikTokResponse(response, sourceUrl) {
+  const data = unwrapProviderData(response);
+  const rows = collectDownloadCandidates(data);
+  const imageRows = rows.filter(({ path, url }) =>
+    /(?:images?|photos?|image_post_info|photo_images|image_list)/i.test(path)
+      || /\.(?:jpe?g|png|webp|gif)(?:[?#]|$)/i.test(url));
+  const audioRows = rows.filter(({ path, url }) =>
+    /(?:audio|music|mp3|m4a)/i.test(path)
+      || /\.(?:mp3|m4a|aac|ogg|opus)(?:[?#]|$)/i.test(url));
+  const videoRows = rows.filter(({ path, url }) =>
+    /(?:video|play|download|hdplay|wmplay)/i.test(path)
+      && !/(?:audio|music|thumbnail|cover)/i.test(path)
+      || /\.(?:mp4|webm|mov|mkv)(?:[?#]|$)/i.test(url));
+  const photoPost = /\/(?:photo|photos)\//i.test(new URL(sourceUrl).pathname)
+    || (imageRows.length > 0 && videoRows.length === 0);
+
+  if (photoPost) {
+    const images = [...new Set(imageRows.map((row) => row.url))];
+    if (!images.length) {
+      throw new Error('TikTok slideshow terdeteksi, tetapi provider tidak mengembalikan URL foto yang valid.');
+    }
+    return buildResponse({
+      title: data?.title ?? data?.desc ?? 'TikTok Slideshow',
+      author: data?.author?.nickname ?? data?.author?.unique_id ?? data?.creator ?? null,
+      medias: images.map((url) => mediaItem(url, 'image')),
+    });
+  }
+
+  const preferredVideo = [...videoRows].sort((a, b) => {
+    const score = (path) => /hdplay|high|original/i.test(path) ? 3 : /play|video/i.test(path) ? 2 : /download/i.test(path) ? 1 : 0;
+    return score(b.path) - score(a.path);
+  })[0]?.url;
+  const preferredAudio = audioRows[0]?.url;
+  if (!preferredVideo) {
+    throw new Error('Provider TikTok tidak mengembalikan URL video yang valid.');
+  }
+  return buildResponse({
+    title: data?.title ?? data?.desc ?? 'TikTok',
+    author: data?.author?.nickname ?? data?.author?.unique_id ?? data?.creator ?? null,
+    medias: [mediaItem(preferredVideo, 'video'), mediaItem(preferredAudio, 'audio')],
+  });
+}
+
+export function normalizePinterestResponse(response) {
+  const pin = unwrapProviderData(response);
+  const rows = collectDownloadCandidates(pin);
+  const videos = rows.filter(({ path, url }) =>
+    /(?:video|videos|download|play|format)/i.test(path)
+      && !/(?:thumbnail|cover|avatar)/i.test(path)
+      || /\.(?:mp4|webm|mov|mkv)(?:[?#]|$)/i.test(url));
+  const images = rows.filter(({ path, url }) =>
+    /(?:images?|photos?|image_url)/i.test(path)
+      || /\.(?:jpe?g|png|webp|gif)(?:[?#]|$)/i.test(url));
+  const uniqueVideos = [...new Set(videos.map((row) => row.url))];
+  const uniqueImages = [...new Set(images.map((row) => row.url))];
+  const isVideo = pin?.is_video === true || uniqueVideos.length > 0;
+  const medias = isVideo && uniqueVideos.length
+    ? [mediaItem(uniqueVideos[0], 'video')]
+    : uniqueImages.map((url) => mediaItem(url, 'image'));
+  return buildResponse({
+    title: pin?.title ?? pin?.name ?? 'Pinterest',
+    author: pin?.user?.username ?? pin?.author ?? null,
+    medias,
+  });
+}
+
 export function createPublicDownloaderProvider({
   baseUrl = DEFAULT_SOCIAL_API_BASE,
   fallbackBaseUrl = DEFAULT_SOCIAL_API_FALLBACK_BASE,
@@ -307,18 +396,21 @@ export function createPublicDownloaderProvider({
   async function tiktok(url) {
     const sourceUrl = normalizeAllowedUrl(url, ['tiktok.com'], 'Masukkan URL video TikTok publik yang valid.');
     const providers = [
-      ['tikwm', () => tikwm(sourceUrl)],
-      ['sl-bjs-worker', () => tiktokWorker(sourceUrl)],
-      ['btch-primary', () => socialDownload('tiktok', 'tiktok', sourceUrl, {
+      ['btch-ttdl-primary', () => socialDownload('tiktok-ttdl', 'ttdl', sourceUrl, {
         timeoutMs: TIKTOK_PROVIDER_TIMEOUT_MS,
         retries: 0,
         serverIndexes: [0],
-      }).then((data) => normalizeGenericSocial(data, 'TikTok'))],
-      ['btch-fallback', () => socialDownload('tiktok-fallback', 'ttdl', sourceUrl, {
+      }).then((data) => normalizeTikTokResponse(data, sourceUrl))],
+      ['btch-ttdl-fallback', () => socialDownload('tiktok-ttdl-fallback', 'ttdl', sourceUrl, {
         timeoutMs: TIKTOK_PROVIDER_TIMEOUT_MS,
         retries: 0,
         serverIndexes: [Math.min(1, apiBases.length - 1)],
-      }).then((data) => normalizeGenericSocial(data, 'TikTok'))],
+      }).then((data) => normalizeTikTokResponse(data, sourceUrl))],
+      ['btch-ttdl-third', () => socialDownload('tiktok-ttdl-third', 'ttdl', sourceUrl, {
+        timeoutMs: TIKTOK_PROVIDER_TIMEOUT_MS,
+        retries: 0,
+        serverIndexes: [Math.max(0, apiBases.length - 1)],
+      }).then((data) => normalizeTikTokResponse(data, sourceUrl))],
     ];
     const failures = [];
     if (keyedProvider?.isConfigured()) {
@@ -337,21 +429,42 @@ export function createPublicDownloaderProvider({
 
   async function instagram(url) {
     const sourceUrl = normalizeInstagramUrl(url);
+    let keyedFailure = null;
     if (keyedProvider?.isConfigured()) {
-      try { return await keyedProvider.instagram(sourceUrl); } catch {}
+      try { return await keyedProvider.instagram(sourceUrl); }
+      catch (error) { keyedFailure = String(error?.message ?? error).slice(0, 180); }
     }
-    const data = await socialDownload('instagram', 'igdl', sourceUrl);
-    const rows = Array.isArray(data) ? data : Array.isArray(data?.result) ? data.result : Array.isArray(data?.data) ? data.data : [data];
-    const medias = rows.flatMap((row) => {
-      const candidate = row?.url ?? row?.download_url ?? row?.video;
-      const type = row?.type === 'image' || /\.(jpe?g|png|webp)(?:[?#]|$)/i.test(String(candidate)) ? 'image' : 'video';
-      return [mediaItem(candidate, type, 'Instagram media')];
-    });
-    return buildResponse({
-      title: rows[0]?.title ?? null,
-      author: rows[0]?.creator ?? rows[0]?.author ?? null,
-      medias,
-    });
+    try {
+      const data = await socialDownload('instagram', 'igdl', sourceUrl);
+      const payload = unwrapProviderData(data);
+      const rows = Array.isArray(payload)
+        ? payload
+        : [payload?.medias, payload?.items, payload?.results].find(Array.isArray) ?? [payload];
+      const medias = rows.flatMap((row) => {
+        if (!row || typeof row !== 'object') return [];
+        if (row.status === false || row.success === false) return [];
+        const candidates = [
+          row.url, row.download_url, row.video, row.video_url, row.image, row.image_url,
+          ...(Array.isArray(row.urls) ? row.urls : []),
+          ...(Array.isArray(row.images) ? row.images : []),
+        ];
+        return candidates.map((candidate) => {
+          const mediaUrl = typeof candidate === 'string' ? candidate : candidate?.url ?? candidate?.download_url;
+          const kind = String(row.type ?? row.kind ?? row.media_type ?? candidate?.type ?? '').toLowerCase();
+          const isImage = /image|photo|picture/.test(kind)
+            || /\.(?:jpe?g|png|webp|gif)(?:[?#]|$)/i.test(String(mediaUrl));
+          return mediaItem(mediaUrl, isImage ? 'image' : 'video', 'Instagram media');
+        });
+      });
+      return buildResponse({
+        title: rows[0]?.title ?? payload?.title ?? null,
+        author: rows[0]?.creator ?? rows[0]?.author ?? payload?.author ?? null,
+        medias,
+      });
+    } catch (error) {
+      if (keyedFailure) throw new Error('Instagram: provider utama gagal (' + keyedFailure + '); provider publik gagal (' + String(error?.message ?? error).slice(0, 220) + ').');
+      throw error;
+    }
   }
 
 
@@ -667,25 +780,18 @@ export function createPublicDownloaderProvider({
 
   async function pinterest(url) {
     const sourceUrl = normalizePinterestUrl(url);
+    let keyedFailure = null;
     if (keyedProvider?.isConfigured()) {
-      try { return await keyedProvider.pinterest(sourceUrl); } catch {}
+      try { return await keyedProvider.pinterest(sourceUrl); }
+      catch (error) { keyedFailure = String(error?.message ?? error).slice(0, 180); }
     }
-    const data = await socialDownload('pinterest', 'pinterest', sourceUrl);
-    const pin = data?.result && typeof data.result === 'object' ? data.result : data;
-    const images = pin?.images && typeof pin.images === 'object' ? pin.images : {};
-    const videoCandidates = [
-      pin?.video_url,
-      pin?.videos?.video_list?.V_720P?.url,
-      pin?.videos?.video_list?.V_480P?.url,
-      ...(Array.isArray(pin?.videos) ? pin.videos.map((item) => item?.url) : []),
-    ];
-    const video = videoCandidates.find(isMediaUrl);
-    const image = images.orig?.url ?? images['736x']?.url ?? images['600x315']?.url ?? pin?.image ?? pin?.image_url;
-    return buildResponse({
-      title: pin?.title ?? null,
-      author: pin?.user?.username ?? null,
-      medias: [mediaItem(video, 'video'), mediaItem(image, 'image')],
-    });
+    try {
+      const data = await socialDownload('pinterest', 'pinterest', sourceUrl);
+      return normalizePinterestResponse(data);
+    } catch (error) {
+      if (keyedFailure) throw new Error('Pinterest: provider utama gagal (' + keyedFailure + '); provider publik gagal (' + String(error?.message ?? error).slice(0, 220) + ').');
+      throw error;
+    }
   }
 
   async function twitter(url) {
