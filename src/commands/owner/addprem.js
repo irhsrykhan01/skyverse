@@ -17,6 +17,7 @@ export const command = {
       await ctx.reply('Nomor tersebut masih memiliki Premium aktif. Gunakan .extendprem untuk menambah masa aktif.');
       return;
     }
+    await ctx.premium.persist();
     const member = result.membership;
     await ctx.reply('✅ Premium berhasil diberikan.\nNomor: +' + member.number + '\nDurasi: ' + result.duration.label + '\nBerakhir: ' + (member.expires_at == null ? 'Lifetime' : new Date(member.expires_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' WIB'));
   },
