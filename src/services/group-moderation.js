@@ -31,6 +31,10 @@ export function isGroupModerationEnabled(settings) {
   return Boolean(settings?.antilink || settings?.antispam || settings?.antibadword);
 }
 
+export function shouldBlockGroupMessage(settings, { metadataAvailable, botIsAdmin } = {}) {
+  return isGroupModerationEnabled(settings) && (!metadataAvailable || !botIsAdmin);
+}
+
 export function createGroupModerationService(repositories, { now = () => Date.now() } = {}) {
   const spamTrackers = new Map();
   const settingsCache = new Map();
