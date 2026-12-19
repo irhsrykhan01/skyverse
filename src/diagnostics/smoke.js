@@ -839,11 +839,12 @@ assert(typeof providers.downloader?.capcut === 'function', 'CapCut downloader pr
 assert(typeof providers.downloader?.twitter === 'function', 'Twitter/X downloader provider is missing.');
 assert(typeof providers.downloader?.facebook === 'function', 'Facebook downloader provider is missing.');
 assert(typeof providers.downloader?.threads === 'function', 'Threads downloader provider is missing.');
-assert(['vimeo', 'dailymotion', 'reddit', 'likee', 'instagramStory'].every((name) => typeof providers.downloader?.[name] === 'function'), 'A new downloader provider is missing.');
+assert(['dailymotion', 'likee', 'instagramStory'].every((name) => typeof providers.downloader?.[name] === 'function'), 'A supported downloader provider is missing.');
+assert(!Object.hasOwn(providers.downloader, 'vimeo') && !Object.hasOwn(providers.downloader, 'reddit'), 'Removed Vimeo and Reddit providers must not be registered.');
 assert(typeof providers.downloader?.snackvideo === 'function', 'SnackVideo downloader provider is missing.');
 assert(typeof providers.downloader?.rednote === 'function', 'RedNote downloader provider is missing.');
 assert(!Object.hasOwn(providers.downloader, 'mediafire'), 'Removed MediaFire provider is still registered.');
-assert(Object.keys(providers.downloader).sort().join(',') === ['capcut', 'dailymotion', 'douyin', 'facebook', 'getStatus', 'instagram', 'instagramStory', 'kuaishou', 'likee', 'pinterest', 'reddit', 'rednote', 'snackvideo', 'threads', 'tiktok', 'twitter', 'vimeo', 'youtube', 'youtubeMp3'].sort().join(','), 'Downloader provider set contains an unapproved API.');
+assert(Object.keys(providers.downloader).sort().join(',') === ['capcut', 'dailymotion', 'douyin', 'facebook', 'getStatus', 'instagram', 'instagramStory', 'kuaishou', 'likee', 'pinterest', 'rednote', 'snackvideo', 'threads', 'tiktok', 'twitter', 'youtube', 'youtubeMp3'].sort().join(','), 'Downloader provider set contains an unapproved API.');
 assert(typeof media.toMp3 === 'function', 'Media toMp3 export is missing.');
 assert(typeof media.toMp4 === 'function', 'Media toMp4 export is missing.');
 assert(normalizePhoneNumber('628123456789:7@s.whatsapp.net') === '628123456789', 'Phone normalization did not remove the WhatsApp device suffix.');
