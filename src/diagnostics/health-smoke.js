@@ -26,6 +26,8 @@ const report = formatHealthReport({
     processedMessages: 100,
     droppedMessages: 1,
     staleSocketMessages: 2,
+    cacheEntries: { deduplication: 3, commandCooldowns: 4, newsletterMessages: 5, groupMessages: 6, cachedGroups: 2, groupMetadata: 7, lidMappings: 8, moderationNotices: 1, assistant: { cacheEntries: 9, cooldownEntries: 10 } },
+    timers: { attendance: 1, reminders: 2, ticTacToe: 3 },
   },
   mediaProcessStats: { active: 1, maxActive: 2, waiting: 3, maxWaiting: 16 },
   databaseStats: { dirty: true, flushInProgress: true, backupInProgress: false, backupAgeMs: 120000 },
@@ -39,6 +41,10 @@ assert.match(report, /identitas socket tersedia/);
 assert.match(report, /Worker aktif: 2\/4/);
 assert.match(report, /Antrean: 7\/250 pesan/);
 assert.match(report, /Pesan ditolak saat antrean penuh: 1/);
+assert.match(report, /Cache aktif: 53 entry/);
+assert.match(report, /Timer aktif: 6/);
+assert.match(report, /Cache grup: 2 grup \/ 6 pesan/);
+assert.match(report, /Cache Assistant: 9 jawaban \/ 10 cooldown/);
 assert.match(report, /downloader:tiktok: open/);
 assert.match(report, /makers:brat: closed/);
 assert.match(report, /64\.0 MB/);
