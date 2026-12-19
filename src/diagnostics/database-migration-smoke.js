@@ -4,6 +4,10 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createDatabase } from '../database/database.js';
 import { runMigrations } from '../database/migrations.js';
+import { migrateEconomySchema } from '../economy/schema.js';
+import { migrateGameSchema } from '../games/schema.js';
+import { migrateAttendanceSchema } from '../services/attendance.js';
+import { migrateReminderSchema } from '../services/reminders.js';
 
 const root = await mkdtemp(join(tmpdir(), 'skyverse-db-migrations-'));
 const databasePath = join(root, 'migration.sqlite');
@@ -60,7 +64,17 @@ try {
   ];
   assert.throws(() => runMigrations(database, duplicateIds), /Duplicate migration ID/);
 
-  console.log('Database transaction/migration smoke passed: rollback atomicity, async callback rejection, failed DDL rollback, migration idempotency, and duplicate-ID validation.');
+  const schemaMigrations = [migrateEconomySchema, migrateGameSchema, migrateAttendanceSchema, migrateReminderSchema];
+  for (const migrate of schemaMigrations) migrate(database);
+  for (const migrate of schemaMigrations) migrate(database);
+  const appliedSchemaIds = database.all('SELECT migration_id FROM schema_migrations').map((row) => row.migration_id);
+  for (const expectedId of ['economy.schema.v1', 'games.schema.v1', 'attendance.schema.v1', 'reminders.schema.v1']) {
+    assert.equal(appliedSchemaIds.filter((migrationId) => migrationId === expectedId).length, 1,
+      'Feature schema migration must be registered exactly once: ' + expectedId);
+  }
+  assert.equal(database.integrityCheck().ok, true, 'Schema migrations must preserve SQLite integrity.');
+
+  console.log('Database transaction/migration smoke passed: rollback atomicity, async callback rejection, failed DDL rollback, idempotency for all feature schemas, and duplicate-ID validation.');
 } finally {
   if (database) await database.close().catch(() => {});
   await rm(root, { recursive: true, force: true });
