@@ -54,8 +54,15 @@ try {
   assert.equal(expiring.ok, true);
   const notifications = premium.dueNotifications(now + DAY - 30 * 60 * 1000);
   assert.equal(notifications.some((item) => item.number === '6281111111111' && item.kind === '1h'), true);
-  const expired = premium.expire(now + DAY + 1);
-  assert.equal(expired.some((item) => item.number === '6281111111111'), true);
+  const sentNotices = [];
+  const noticeSocket = { sendMessage: async (jid, payload) => { sentNotices.push({ jid, payload }); } };
+  const noticeResult = await premium.processNotifications(noticeSocket, now + DAY - 30 * 60 * 1000);
+  assert.equal(noticeResult.notified, 1);
+  assert.equal(sentNotices.some((item) => item.payload.text.includes('kurang dari 1 jam')), true);
+  const expiryResult = await premium.processNotifications(noticeSocket, now + DAY + 1);
+  assert.equal(expiryResult.expired, 1);
+  assert.equal(expiryResult.expiryNotified, 1);
+  assert.equal(sentNotices.some((item) => item.payload.text.includes('telah berakhir')), true);
   assert.equal(premium.isActive('6281111111111@s.whatsapp.net', now + DAY + 1), false);
   assert.equal(repositories.users.get('6281111111111@s.whatsapp.net').is_premium, 0);
 
