@@ -46,7 +46,9 @@ function collectFastSaverRows(data) {
     data?.result?.images, data?.result?.photos, data?.data?.items, data?.data?.medias,
     data?.data?.images, data?.data?.photos, data?.images, data?.photos,
   ];
-  return candidates.find(Array.isArray) ?? [];
+  return candidates.find((value) => Array.isArray(value) && value.length > 0)
+    ?? candidates.find(Array.isArray)
+    ?? [];
 }
 
 function normalizeFastSaver(data, platform) {
