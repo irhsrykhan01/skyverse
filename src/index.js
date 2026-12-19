@@ -13,6 +13,7 @@ import { migrateEconomySchema } from './economy/schema.js';
 import { migrateGameSchema } from './games/schema.js';
 import { migrateAttendanceSchema, createAttendanceService } from './services/attendance.js';
 import { migrateReminderSchema, createReminderService } from './services/reminders.js';
+import { createPremiumService } from './services/premium/index.js';
 import { createLogger } from './utils/logger.js';
 import { reportError } from './utils/error-handler.js';
 import { acquireProcessLock } from './utils/process-lock.js';
@@ -79,6 +80,7 @@ async function main() {
   migrateReminderSchema(database);
   const reminders = createReminderService(database);
   const repositories = createRepositories(database);
+  const premium = createPremiumService({ database, repositories, logger });
   const economy = new EconomyManager({ repositories, database, config });
   const attendance = createAttendanceService({ database, economy, repositories });
   const registry = await createCommandRegistry();
@@ -98,6 +100,7 @@ async function main() {
     registry,
     repositories,
     economy,
+    premium,
     providers,
     database,
     attendance,
