@@ -4,6 +4,7 @@ import { buildMediaPayload } from '../message/context.js';
 import { renderAttpFrames, ATTP_MAX_TEXT_LENGTH, ATTP_FRAME_COUNT } from '../platform/whatsapp/attp-canvas.js';
 import {
   animatedStickerProfiles,
+  MEDIA_OPERATION_TIMEOUTS,
   bratVidFrameRate,
   staticStickerQualityProfiles,
   gifSettings,
@@ -22,6 +23,10 @@ assert.equal(animatedProfiles[0].fps, 15, 'Animated sticker must start at 15 FPS
 assert.equal(animatedProfiles[0].quality, 90, 'Animated sticker must try highest quality first.');
 assert.ok(animatedProfiles.slice(0, 12).every((profile) => profile.fps === 15), 'Quality must be reduced before FPS.');
 assert.deepEqual(animatedProfiles.slice(-3).map((profile) => profile.fps), [12, 10, 8]);
+assert.equal(MEDIA_OPERATION_TIMEOUTS.animatedStickerMs, 45_000, 'Animated sticker fallback must have a bounded total runtime.');
+assert.equal(MEDIA_OPERATION_TIMEOUTS.soundStickerMs, 60_000, 'Sound sticker adaptive encoding must have a bounded total runtime.');
+assert.equal(MEDIA_OPERATION_TIMEOUTS.mediaDownloadMs, 45_000, 'WhatsApp media download must not hang indefinitely.');
+assert.equal(MEDIA_OPERATION_TIMEOUTS.mediaQueueWaitMs, 15_000, 'Media jobs must have a bounded queue wait.');
 assert.equal(bratVidFrameRate(2), 12);
 assert.equal(bratVidFrameRate(120), 12);
 assert.equal(bratVidFrameRate(180), 18);
