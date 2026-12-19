@@ -558,7 +558,7 @@ export function toVoiceNote(buffer) { return withTempMedia(buffer, '.ogg', (inpu
 export function toHd(buffer, { scale = 2 } = {}) { const multiplier = Number(scale); if (![2, 4].includes(multiplier)) throw new Error('HD hanya mendukung scale 2x atau 4x.'); return withTempMedia(buffer, '.jpg', (input, output) => ['-i', input, '-vf', `scale=iw*${multiplier}:ih*${multiplier}:flags=lanczos,format=yuv420p`, '-frames:v', '1', '-c:v', 'mjpeg', '-q:v', '2', '-f', 'image2', output]); }
 function wrapMemeText(value, maxChars = 20) { const words = String(value).trim().toUpperCase().split(/\s+/).filter(Boolean); const lines = []; let line = ''; for (const word of words) { const next = line ? `${line} ${word}` : word; if (line && next.length > maxChars) { lines.push(line); line = word; } else line = next; } if (line) lines.push(line); return lines.join('\\n'); }
 function memeTextFilter(text, position) { const wrapped = escapeDrawtext(wrapMemeText(text)); const y = position === 'top' ? '24' : 'h-text_h-24'; return `drawtext=font='DejaVu Sans\\:style=Bold':text='${wrapped}':fontcolor=white:fontsize=56:borderw=7:bordercolor=black:x=(w-text_w)/2:y=${y}:line_spacing=4`; }
-export function toSmeme(buffer, { top = '', bottom = '' } = {}) { const filters = []; if (top) filters.push(memeTextFilter(top, 'top')); if (bottom) filters.push(memeTextFilter(bottom, 'bottom')); if (!filters.length) throw new Error('Teks meme tidak boleh kosong.'); return withTempMedia(buffer, '.webp', (input, output) => ['-i', input, '-vf', `${stickerSquareFilter()},${filters.join(',')}`, '-frames:v', '1', '-map_metadata', '-1', '-c:v', 'libwebp', '-lossless', '0', '-q:v', '70', '-compression_level', '4', '-preset', 'picture', '-an', '-f', 'webp', output], MAX_STATIC_STICKER_BYTES).then((output) => throwOversize(output, MAX_STATIC_STICKER_BYTES, 'Smeme sticker')); }
+export function toSmeme(buffer, { top = '', bottom = '' } = {}) { const filters = []; if (top) filters.push(memeTextFilter(top, 'top')); if (bottom) filters.push(memeTextFilter(bottom, 'bottom')); if (!filters.length) throw new Error('Teks meme tidak boleh kosong.'); return withTempMedia(buffer, '.webp', (input, output) => ['-i', input, '-vf', `${stickerSquareFilter()},${filters.join(',')}`, '-frames:v', '1', '-map_metadata', '-1', '-c:v', 'libwebp', '-lossless', '0', '-q:v', '70', '-compression_level', '4', '-preset', 'picture', '-an', '-f', 'webp', output], MAX_STATIC_STICKER_BYTES).then((output) => injectStickerExif(throwOversize(output, MAX_STATIC_STICKER_BYTES, 'Smeme sticker'))); }
 export async function toStickerWatermark(buffer, { pack = 'SkyVerse', author = 'SkyVerse Bot' } = {}) { return withTempMedia(buffer, '.webp', (input, output) => ['-i', input, '-vf', `${scaleFilter()},format=rgba`, '-frames:v', '1', '-c:v', 'libwebp', '-lossless', '0', '-q:v', '75', '-preset', 'picture', '-metadata', `comment=${pack} | ${author}`, '-f', 'webp', output]); }
 export function staticStickerQualityProfiles() { return [90, 85, 80, 75, 70, 65, 60, 55]; }
 
@@ -571,7 +571,7 @@ export async function toSticker(buffer) {
         '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(quality),
         '-compression_level', '6', '-preset', 'picture', '-an', '-f', 'webp', path,
       ], MAX_STATIC_STICKER_BYTES);
-      return throwOversize(output, MAX_STATIC_STICKER_BYTES, 'Sticker');
+      return await injectStickerExif(throwOversize(output, MAX_STATIC_STICKER_BYTES, 'Sticker'));
     } catch (error) {
       if (!/melewati batas ukuran 100 KB/i.test(error.message)) throw error;
       lastOversizeError = error;
@@ -606,7 +606,7 @@ export async function toAnimatedSticker(buffer) {
         timeoutMs: Math.min(15_000, remainingMs),
         queueWaitTimeoutMs: Math.min(MEDIA_OPERATION_TIMEOUTS.mediaQueueWaitMs, remainingMs),
       });
-      return throwOversize(output, MAX_ANIMATED_STICKER_BYTES, 'Sticker animasi');
+      return await injectStickerExif(throwOversize(output, MAX_ANIMATED_STICKER_BYTES, 'Sticker animasi'));
     } catch (error) {
       if (/melewati batas ukuran 500 KB/i.test(error.message)) {
         lastOversizeError = error;
@@ -793,4 +793,6 @@ export async function toSoundSticker(buffer) {
   }
 }
 
-export { framesToAnimatedWebp as toAnimatedStickerFromFrames };
+export async function toAnimatedStickerFromFrames(frames) {
+  return injectStickerExif(await framesToAnimatedWebp(frames));
+}
