@@ -79,7 +79,7 @@ const errorExplained = await assistant.explainCommandError({
 assert.equal(errorExplained, true);
 assert.equal(requestCount, 2, 'error explanation should run immediately after a chat answer');
 assert.equal(sent.length, 2);
-assert.match(sent[1], /hubungi Owner SkyVerse melalui \.owner/i, 'Command error explanation must direct users to the configured owner contact command.');
+assert.match(sent[1], /hubungi Owner SkyVerse melalui \*\.owner\*/i, 'Command error explanation must direct users to the configured owner contact command.');
 assert.match(sent[1], /sertakan nama command/i, 'Command error explanation must tell users what information to report.');
 
 // Repeated error explanations remain rate-limited within the error lane.
