@@ -19,12 +19,12 @@ import * as media from '../services/media/index.js';
 import { soundStickerProfiles, encodeSoundStickerWebp } from '../services/media/ffmpeg.js';
 import { injectStickerExif } from '../services/media/sticker-exif.js';
 import { downloadResolvedMedia, resolveMediaTarget } from '../services/media/resolver.js';
-import { startBombGame, getBombGame, guessBomb, stopBombGame } from '../games/bomb.js';
-import { startMathQuiz, getMathQuiz, answerMathQuiz, stopMathQuiz, formatMathQuestion, updateMathQuizMessage, isMathQuizReply } from '../games/mathquiz.js';
+import { startBombGame, getBombGame, guessBomb, stopBombGame, getBombSessionStats } from '../games/bomb.js';
+import { startMathQuiz, getMathQuiz, answerMathQuiz, stopMathQuiz, formatMathQuestion, updateMathQuizMessage, isMathQuizReply, getMathQuizSessionStats } from '../games/mathquiz.js';
 import {
   startTicTacToe, getTicTacToe, playTicTacToe, surrenderTicTacToe, renderBoard,
   createTicTacToeChallenge, setTicTacToeInviteMessage, respondTicTacToeChallenge,
-  expireTicTacToeChallenge, expireTicTacToe, TICTACTOE_CHALLENGE_TIMEOUT_MS,
+  expireTicTacToeChallenge, expireTicTacToe, getTicTacToeSessionStats, TICTACTOE_CHALLENGE_TIMEOUT_MS,
   TICTACTOE_TURN_TIMEOUT_MS,
 } from '../games/tictactoe.js';
 import { renderTicTacToe } from '../platform/whatsapp/tictactoe-canvas.js';
@@ -66,6 +66,27 @@ assert.equal(isBotInitiatedDelete('120363000000000000@g.us', 'bounded-delete-0')
 assert.equal(isBotInitiatedDelete('120363000000000000@g.us', 'bounded-delete-5099'), true, 'Bot-delete suppression must retain the newest entry.');
 clearBotInitiatedDelete('120363000000000000@g.us', 'bounded-delete-5099');
 assert.equal(isBotInitiatedDelete('120363000000000000@g.us', 'bounded-delete-5099'), false, 'Bot-delete suppression must support explicit cleanup.');
+
+const bombStatsBefore = getBombSessionStats().activeSessions;
+assert.ok(startBombGame('resource-bomb-old', { now: 100 }), 'Bomb game should accept a session below capacity.');
+assert.equal(getBombSessionStats().activeSessions, bombStatsBefore + 1);
+assert.ok(startBombGame('resource-bomb-new', { now: 100 + 15 * 60 * 1000 + 1 }), 'Bomb game should accept a new session after pruning expired sessions.');
+assert.equal(getBombSessionStats().activeSessions, bombStatsBefore + 1, 'Expired Bomb sessions must be pruned before a new session is stored.');
+stopBombGame('resource-bomb-old');
+stopBombGame('resource-bomb-new');
+
+const mathStatsBefore = getMathQuizSessionStats().activeSessions;
+assert.ok(startMathQuiz('resource-math-old', { now: 100 }), 'Math Quiz should accept a session below capacity.');
+assert.ok(startMathQuiz('resource-math-new', { now: 100 + 5 * 60 * 1000 + 1 }), 'Math Quiz should accept a new session after pruning expired sessions.');
+assert.equal(getMathQuizSessionStats().activeSessions, mathStatsBefore + 1, 'Expired Math Quiz sessions must be pruned before a new session is stored.');
+stopMathQuiz('resource-math-old');
+stopMathQuiz('resource-math-new');
+
+const tttStatsBefore = getTicTacToeSessionStats().activeChallenges;
+assert.ok(createTicTacToeChallenge('resource-ttt-old@g.us', { player1: 'resource-p1@s.whatsapp.net', player2: 'resource-p2@s.whatsapp.net', now: 100 }), 'Tic-Tac-Toe should accept a challenge below capacity.');
+assert.ok(createTicTacToeChallenge('resource-ttt-new@g.us', { player1: 'resource-p3@s.whatsapp.net', player2: 'resource-p4@s.whatsapp.net', now: 100 + TICTACTOE_CHALLENGE_TIMEOUT_MS + 1 }), 'Tic-Tac-Toe should accept a new challenge after pruning expired challenges.');
+assert.equal(getTicTacToeSessionStats().activeChallenges, tttStatsBefore + 1, 'Expired Tic-Tac-Toe challenges must be pruned on new activity.');
+expireTicTacToeChallenge('resource-ttt-new@g.us', undefined, Number.MAX_SAFE_INTEGER);
 
 const typoSuggestions = suggestNameMatches('calculatr', ['calculator', 'calculation', 'menu', 'ping'], 3);
 assert(typoSuggestions[0]?.name === 'calculator' && typoSuggestions[0]?.score > 80, 'Typo helper must rank the closest command and expose a high similarity percentage.');
