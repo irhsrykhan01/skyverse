@@ -92,7 +92,7 @@ const provider = createKeyedDownloaderProvider({
         title: 'Authorized Facebook video',
         formats: [
           { label: 'HD', kind: 'video', ext: 'mp4', download_url: 'https://boxland.app/dl/video.mp4' },
-          { label: 'Audio', kind: 'audio', ext: 'm4a', download_url: 'https://boxland.app/dl/audio.m4a' },
+          { label: 'Audio', kind: 'audio', ext: 'm4a', download_url: 'https://boxland.app/dl/audio?signature=signed' },
         ],
       });
     }
@@ -144,7 +144,7 @@ assert.equal('reddit' in provider, false, 'Reddit provider must be removed.');
 const facebook = await provider.facebook('https://www.facebook.com/watch/?v=123');
 assert.equal(facebook.result.title, 'Authorized Facebook video');
 assert.equal(facebook.result.medias.length, 2);
-assert.equal(facebook.result.medias.find((item) => item.type === 'audio')?.mimeType, 'audio/mp4', 'M4A MIME type must not be mislabeled as MP3.');
+assert.equal(facebook.result.medias.find((item) => item.type === 'audio')?.mimeType, 'audio/mp4', 'M4A MIME type must be derived from provider format metadata when the signed URL has no extension.');
 
 const youtube = await provider.youtube('https://www.youtube.com/watch?v=video12345');
 assert.equal(youtube.result.video, 'https://drogon.fastsaver.io/dl/video12345');
