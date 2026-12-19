@@ -129,7 +129,7 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
     const answer = await generate('Jelaskan error ini kepada pengguna awam. Jangan mengklaim telah memperbaiki error.\n' + summary, key, String(senderJid || chatId), 'error');
     if (!answer) return false;
     const ownerGuidance = 'Jika command ini masih bermasalah, silakan hubungi Owner SkyVerse melalui *.owner*. Sertakan nama command dan jelaskan kapan error terjadi agar bisa diperiksa dan diperbaiki.';
-    await send(answer + '\\n\\n' + ownerGuidance);
+    await send(answer + '\n\n' + ownerGuidance);
     return true;
   }
 
