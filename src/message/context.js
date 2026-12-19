@@ -104,10 +104,11 @@ export function createMessageContext({ socket, message, command, registry, ident
     });
   }
   const refreshedUser = repositories.users.get(senderJid) ?? userRecord;
-  const isPremium = Boolean(isOwner || premium?.isActive?.(senderJid));
   const directPhoneNumber = directPhoneJid ? normalizePhoneNumber(String(directPhoneJid).split('@')[0]) : null;
   const storedNumber = refreshedUser?.number ? normalizePhoneNumber(refreshedUser.number) : null;
   const userNumber = storedNumber || directPhoneNumber || null;
+  const isPremium = Boolean(isOwner || premium?.isActive?.(senderJid)
+    || (userNumber && premium?.getByNumber?.(userNumber)?.active));
   let groupMetadataPromise = null;
   const capabilities = createCapabilityEngine(socket);
   const group = createGroupService();
