@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { dirname, resolve } from 'node:path';
 import { config } from './config/index.js';
 import { createCommandRegistry } from './commands/registry.js';
 import { createDatabase, createRepositories } from './database/index.js';
@@ -14,6 +15,7 @@ import { migrateAttendanceSchema, createAttendanceService } from './services/att
 import { migrateReminderSchema, createReminderService } from './services/reminders.js';
 import { createLogger } from './utils/logger.js';
 import { reportError } from './utils/error-handler.js';
+import { acquireProcessLock } from './utils/process-lock.js';
 import { installWAPProtoSoundStickerPatch } from './platform/whatsapp/sound-sticker-proto.js';
 
 installWAPProtoSoundStickerPatch();
@@ -22,6 +24,15 @@ const logger = createLogger(config.logLevel);
 const identity = createIdentity({ config });
 const providers = createProviderManager(config);
 let lifecycle = null;
+let processLockRelease = null;
+
+async function releaseRuntimeLock() {
+  if (!processLockRelease) return;
+  const release = processLockRelease;
+  processLockRelease = null;
+  try { await release(); }
+  catch (error) { reportError(logger, error, { context: 'process-lock-release' }); }
+}
 
 const ASCII_BANNER = String.raw`
 ███████╗██╗  ██╗██╗   ██╗██╗   ██╗███████╗██████╗ ███████╗███████╗
@@ -62,6 +73,8 @@ async function main() {
   logger.info('SkyVerse dimulai!');
 
   assertRuntime();
+  processLockRelease = await acquireProcessLock(resolve(dirname(resolve(config.databasePath)), '.skyverse-instance.lock'));
+  logger.info('Single-instance runtime lock acquired.', { pid: process.pid });
 
   const database = await createDatabase(config.databasePath, logger);
   migrateEconomySchema(database);
@@ -110,6 +123,8 @@ for (const signal of shutdownSignals) {
     } catch (error) {
       reportError(logger, error, { context: 'shutdown' });
       process.exitCode = 1;
+    } finally {
+      await releaseRuntimeLock();
     }
   });
 }
@@ -126,6 +141,7 @@ async function shutdownAfterFatal(label, error) {
   } catch (shutdownError) {
     reportError(logger, shutdownError, { context: 'fatal-shutdown' });
   } finally {
+    await releaseRuntimeLock();
     clearTimeout(forceExit);
     process.exit(1);
   }
@@ -139,7 +155,8 @@ process.on('unhandledRejection', (reason) => {
   void shutdownAfterFatal('unhandledRejection', reason);
 });
 
-main().catch((error) => {
+main().catch(async (error) => {
   reportError(logger, error, { context: 'startup' });
+  await releaseRuntimeLock();
   process.exitCode = 1;
 });
