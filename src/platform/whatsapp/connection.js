@@ -95,7 +95,7 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
   }
 
   function schedulePairingRequest(currentSocket, pairingState) {
-    if (!pairingState.enabled || pairingState.requested || pairingState.timer
+    if (!pairingState.enabled || pairingState.requested || pairingState.timer || pairingState.failed
       || stopping || !isCurrentSocket(currentSocket)) return;
 
     pairingState.timer = setTimeout(async () => {
@@ -110,6 +110,9 @@ export function createWhatsAppConnection({ config, logger, onSocket }) {
         logger.info('Meminta pairing code WhatsApp...');
         const code = await currentSocket.requestPairingCode(phoneNumber);
         if (!isCurrentSocket(currentSocket)) return;
+        if (typeof code !== 'string' || !code.trim()) {
+          throw new Error('Server WhatsApp tidak mengembalikan pairing code.');
+        }
 
         pairingState.failed = false;
         logger.info('Kode pairing WhatsApp: ' + formatPairingCode(code));
