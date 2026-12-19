@@ -720,22 +720,10 @@ export function createPublicDownloaderProvider({
     return normalizeGenericSocial(data, 'Threads');
   }
 
-  async function vimeo(url) {
-    const sourceUrl = normalizeAllowedUrl(url, ['vimeo.com'], 'Masukkan URL video Vimeo publik yang valid.');
-    if (!keyedProvider?.hasBoxland?.()) throw new Error('Vimeo membutuhkan BOXLAND_API_KEY.');
-    return keyedProvider.vimeo(sourceUrl);
-  }
-
   async function dailymotion(url) {
     const sourceUrl = normalizeAllowedUrl(url, ['dailymotion.com', 'dai.ly'], 'Masukkan URL video Dailymotion publik yang valid.');
     if (!keyedProvider?.hasBoxland?.()) throw new Error('Dailymotion membutuhkan BOXLAND_API_KEY.');
     return keyedProvider.dailymotion(sourceUrl);
-  }
-
-  async function reddit(url) {
-    const sourceUrl = normalizeAllowedUrl(url, ['reddit.com', 'redd.it'], 'Masukkan URL postingan Reddit publik yang valid.');
-    if (!keyedProvider?.hasBoxland?.()) throw new Error('Reddit membutuhkan BOXLAND_API_KEY.');
-    return keyedProvider.reddit(sourceUrl);
   }
 
   async function likee(url) {
@@ -794,5 +782,5 @@ export function createPublicDownloaderProvider({
     });
   }
 
-  return Object.freeze({ tiktok, youtube, youtubeMp3, instagram, instagramStory, pinterest, capcut, twitter, facebook, threads, vimeo, dailymotion, reddit, likee, snackvideo, rednote, douyin, kuaishou, getStatus: () => [...client.getStatus(), ...(keyedProvider?.getStatus?.() ?? [])] });
+  return Object.freeze({ tiktok, youtube, youtubeMp3, instagram, instagramStory, pinterest, capcut, twitter, facebook, threads, dailymotion, likee, snackvideo, rednote, douyin, kuaishou, getStatus: () => [...client.getStatus(), ...(keyedProvider?.getStatus?.() ?? [])] });
 }
