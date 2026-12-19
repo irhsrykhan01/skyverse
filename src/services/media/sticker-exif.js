@@ -10,7 +10,7 @@ function isValidWebp(buffer) {
 }
 
 export const DEFAULT_STICKER_PACK_NAME = 'SkyVerse';
-export const DEFAULT_STICKER_PACK_AUTHOR = 'SkyVerse Bot\\nhttps://whatsapp.com/channel/0029VbDvKHfKGGGO3vvGMg0w';
+export const DEFAULT_STICKER_PACK_AUTHOR = 'SkyVerse Bot\nhttps://whatsapp.com/channel/0029VbDvKHfKGGGO3vvGMg0w';
 
 export async function injectStickerExif(webpBuffer, packname = DEFAULT_STICKER_PACK_NAME, author = DEFAULT_STICKER_PACK_AUTHOR) {
   if (!isValidWebp(webpBuffer)) throw new Error('Data WebP untuk metadata sticker tidak valid.');
