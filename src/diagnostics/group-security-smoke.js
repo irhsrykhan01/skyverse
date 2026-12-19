@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createGroupModerationService, groupModerationDefaults, isGroupModerationEnabled } from '../services/group-moderation.js';
+import { createGroupModerationService, groupModerationDefaults, isGroupModerationEnabled, shouldBlockGroupMessage } from '../services/group-moderation.js';
 import { createGroupWarningService, kickAfterWarningLimit, GROUP_WARNING_LIMIT } from '../services/group-warnings.js';
 import { command as antibadwordCommand } from '../commands/group/antibadword.js';
 import { command as badwordCommand } from '../commands/group/badword.js';
@@ -19,6 +19,10 @@ assert.equal(isGroupModerationEnabled(service.get(group)), false, 'Disabled mode
 assert.equal(isGroupModerationEnabled({ antilink: true }), true, 'Enabled anti-link must activate fail-closed metadata handling.');
 assert.equal(isGroupModerationEnabled({ antispam: true }), true, 'Enabled anti-spam must activate fail-closed metadata handling.');
 assert.equal(isGroupModerationEnabled({ antibadword: true }), true, 'Enabled anti-badword must activate fail-closed metadata handling.');
+assert.equal(shouldBlockGroupMessage({ antilink: true }, { metadataAvailable: false, botIsAdmin: false }), true, 'Metadata failure must block bot processing when moderation is enabled.');
+assert.equal(shouldBlockGroupMessage({ antispam: true }, { metadataAvailable: true, botIsAdmin: false }), true, 'Missing bot-admin permission must block bot processing when moderation is enabled.');
+assert.equal(shouldBlockGroupMessage({ antibadword: true }, { metadataAvailable: true, botIsAdmin: true }), false, 'Verified metadata and bot-admin permission must allow normal moderation processing.');
+assert.equal(shouldBlockGroupMessage({ antilink: false, antispam: false, antibadword: false }, { metadataAvailable: false, botIsAdmin: false }), false, 'Metadata failure must not block groups with moderation disabled.');
 service.setFeature(group, 'antilink', true);
 for (const link of ['cek https://example.com', 'www.example.com', 'join chat.whatsapp.com/abc123', 'wa.me/628123456789', 'discord.gg/example']) {
   assert.equal(service.checkMessage(group, sender, link).reason, 'link', 'Anti-link missed: ' + link);
