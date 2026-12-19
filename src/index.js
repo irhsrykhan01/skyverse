@@ -5,6 +5,8 @@ import { createCommandRegistry } from './commands/registry.js';
 import { createDatabase, createRepositories } from './database/index.js';
 import { createLifecycle } from './core/lifecycle.js';
 import { createMessageEngine } from './message/engine.js';
+import { createMessageDeduplicator } from './utils/idempotency.js';
+import { createJadibotManager } from './services/jadibot/manager.js';
 import { createWhatsAppConnection } from './platform/whatsapp/index.js';
 import { createIdentity } from './security/identity.js';
 import { createProviderManager } from './services/providers/manager.js';
@@ -86,14 +88,9 @@ async function main() {
   const registry = await createCommandRegistry();
   logger.info(`Memuat ${registry.all().length} command.`);
 
-  let messageEngine;
-  const whatsapp = createWhatsAppConnection({
-    config,
-    logger,
-    onSocket: async (socket) => messageEngine.attach(socket),
-  });
-
-  messageEngine = createMessageEngine({
+  const ingressCoordinator = createMessageDeduplicator({ ttlMs: 120_000, maxEntries: 20_000 });
+  let jadibotManager = null;
+  const createEngine = (primaryRuntime) => createMessageEngine({
     config,
     logger,
     identity,
@@ -105,8 +102,26 @@ async function main() {
     database,
     attendance,
     reminders,
+    jadibotManager,
+    primaryRuntime,
+    ingressCoordinator,
   });
-  lifecycle = createLifecycle({ logger, whatsapp, database });
+
+  jadibotManager = createJadibotManager({
+    config,
+    logger,
+    createChildEngine: () => createEngine(false),
+  });
+  const messageEngine = createEngine(true);
+  const whatsapp = createWhatsAppConnection({
+    config,
+    logger,
+    onSocket: async (socket) => {
+      messageEngine.attach(socket);
+      jadibotManager.setPrimarySocket(socket);
+    },
+  });
+  lifecycle = createLifecycle({ logger, whatsapp, database, jadibotManager });
 
   logger.info('Menghubungkan ke WhatsApp...');
   await lifecycle.start();
