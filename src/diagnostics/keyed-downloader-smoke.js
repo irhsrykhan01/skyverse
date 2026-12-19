@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createKeyedDownloaderProvider } from '../services/providers/keyed-downloader.js';
+import { loadConfig } from '../config/env.js';
 
 const calls = [];
 const provider = createKeyedDownloaderProvider({
@@ -100,6 +101,26 @@ const unconfigured = createKeyedDownloaderProvider({ fetchImpl: async () => {
   throw new Error('No request should be made without API keys.');
 } });
 assert.equal(unconfigured.isConfigured(), false);
+const loadedConfig = loadConfig({ FASTSAVER_API_KEY: 'fs_config_test', BOXLAND_API_KEY: 'bxl_config_test' });
+assert.equal(loadedConfig.fastSaverApiKey, 'fs_config_test');
+assert.equal(loadedConfig.boxlandApiKey, 'bxl_config_test');
 await assert.rejects(unconfigured.instagram('https://www.instagram.com/p/ABC123/'), /belum dikonfigurasi/i);
 
-console.log('Keyed downloader smoke tests passed: FastSaver, Boxland fallback, albums, audio and secret handling.');
+const limitedCalls = [];
+const limited = createKeyedDownloaderProvider({
+  fastSaverApiKey: 'fs_limit_test',
+  fetchImpl: async (input) => {
+    limitedCalls.push(String(input));
+    return Response.json({ ok: true, type: 'video', download_url: 'https://cdn.example.test/limited.mp4' });
+  },
+});
+for (let index = 0; index < 9; index += 1) {
+  await limited.tiktok('https://www.tiktok.com/@owner/video/' + (1234567890 + index));
+}
+await assert.rejects(
+  limited.tiktok('https://www.tiktok.com/@owner/video/9999999999'),
+  /safety rate limit reached/i,
+);
+assert.equal(limitedCalls.length, 9, 'FastSaver local guard must stop the tenth request in a rolling minute.');
+
+console.log('Keyed downloader smoke tests passed: FastSaver, Boxland fallback, albums, audio, secret handling and rate guard.');
