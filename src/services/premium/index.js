@@ -10,17 +10,18 @@ export function parsePremiumDuration(input) {
     return Object.freeze({ lifetime: true, milliseconds: null, label: 'Lifetime' });
   }
   const match = /^(\d{1,4})(d|y)$/.exec(value);
-  if (!match) throw new Error('Durasi tidak valid. Gunakan contoh 1d, 7d, 30d, 90d, 1y, atau lifetime.');
+  if (!match) throw new Error('Durasi tidak valid. Gunakan contoh 1d, 7d, 30d, 90d, 1w, 1y, atau lifetime.');
   const amount = Number(match[1]);
   const unit = match[2];
-  const milliseconds = amount * (unit === 'y' ? YEAR : DAY);
+  const multiplier = unit === 'y' ? YEAR : unit === 'w' ? 7 * DAY : unit === 'mo' ? 30 * DAY : DAY;
+  const milliseconds = amount * multiplier;
   if (!Number.isSafeInteger(milliseconds) || milliseconds < DAY || milliseconds > MAX_DURATION) {
     throw new Error('Durasi harus minimal 1 hari dan maksimal 10 tahun.');
   }
   return Object.freeze({
     lifetime: false,
     milliseconds,
-    label: amount + (unit === 'y' ? ' tahun' : ' hari'),
+    label: amount + (unit === 'y' ? ' tahun' : unit === 'w' ? ' minggu' : unit === 'mo' ? ' bulan (30 hari)' : ' hari'),
   });
 }
 
