@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createCommandRegistry } from '../commands/registry.js';
+import { buildMediaPayload } from '../message/context.js';
 import { renderAttpFrames, ATTP_MAX_TEXT_LENGTH, ATTP_FRAME_COUNT } from '../platform/whatsapp/attp-canvas.js';
 import {
   animatedStickerProfiles,
@@ -10,6 +11,7 @@ import {
   compressionProfiles,
   getMediaProcessStats,
   toGif,
+  toGifPlayback,
   toCompress,
   runProcess,
 } from '../services/media/ffmpeg.js';
@@ -45,7 +47,15 @@ assert.equal(typeof processStats.waiting, 'number');
 assert.ok(processStats.active >= 0 && processStats.active <= processStats.maxActive, 'FFmpeg active process count exceeded its configured bound.');
 assert.ok(processStats.waiting >= 0 && processStats.waiting <= processStats.maxWaiting, 'FFmpeg waiting queue exceeded its configured bound.');
 assert.equal(typeof toGif, 'function');
+assert.equal(typeof toGifPlayback, 'function');
 assert.equal(typeof toCompress, 'function');
+const gifVideoBuffer = Buffer.from('0123456789abcdef');
+const gifPayload = buildMediaPayload(gifVideoBuffer, 'gif');
+assert.equal(gifPayload.video, gifVideoBuffer, 'GIF playback must be sent as an MP4 video payload.');
+assert.equal(gifPayload.mimetype, 'video/mp4');
+assert.equal(gifPayload.gifPlayback, true, 'WhatsApp must receive the gifPlayback flag.');
+assert.equal(Object.hasOwn(gifPayload, 'document'), false, 'GIF playback must not be sent as a document.');
+assert.throws(() => buildMediaPayload(Buffer.from('tiny'), 'gif'), /kosong atau tidak valid/);
 
 // The FFmpeg worker must enforce its active-process limit and expire queued jobs.
 const workerJobs = [
@@ -86,4 +96,4 @@ assert.equal(renderAttpFrames('SkyVerse').length, ATTP_FRAME_COUNT);
 assert.throws(() => renderAttpFrames(' '), /teks/i);
 assert.throws(() => renderAttpFrames('x'.repeat(ATTP_MAX_TEXT_LENGTH + 1)), /maksimal/i);
 
-console.log('Media quality smoke tests passed: 512px-first encoding, quality-first fallback, and WhatsApp animation duration.');
+console.log('Media quality smoke tests passed: WhatsApp GIF playback payload, 512px-first encoding, quality-first fallback, and animation duration.');

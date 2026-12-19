@@ -1,7 +1,7 @@
 import { normalizePhoneNumber } from '../security/identity.js';
 import { getPermissionLevel } from '../security/permissions.js';
 import { createGroupService, createCapabilityEngine, calculate, createNewsletterService } from '../services/index.js';
-import { toMp3, toImage, toVideo, toCompress, toSticker, toAnimatedSticker, toAnimatedStickerFromFrames, toSoundSticker, toChannelSoundSticker, toChannelSoundStickerFromBuffers, toVoiceNote, toHd, toStickerWatermark, getMediaProcessStats } from '../services/media/index.js';
+import { toMp3, toImage, toVideo, toGifPlayback, toCompress, toSticker, toAnimatedSticker, toAnimatedStickerFromFrames, toSoundSticker, toChannelSoundSticker, toChannelSoundStickerFromBuffers, toVoiceNote, toHd, toStickerWatermark, getMediaProcessStats } from '../services/media/index.js';
 import { downloadResolvedMedia } from '../services/media/resolver.js';
 
 export function resolveSenderJid(message, socket) {
@@ -63,6 +63,25 @@ export function isGroupAdminParticipant(participants, ...senderAliases) {
   return Boolean(participant?.admin);
 }
 
+export function buildMediaPayload(buffer, type, options = {}) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 16) {
+    throw new Error('Media hasil proses kosong atau tidak valid.');
+  }
+  if (type === 'gif') {
+    return {
+      video: buffer,
+      mimetype: 'video/mp4',
+      gifPlayback: true,
+      ...(options.caption ? { caption: options.caption } : {}),
+    };
+  }
+  if (type === 'sticker') return { sticker: buffer };
+  if (type === 'image') return { image: buffer, mimetype: options.mimetype ?? 'image/jpeg', caption: options.caption };
+  if (type === 'video') return { video: buffer, mimetype: options.mimetype ?? 'video/mp4', caption: options.caption, ptv: Boolean(options.ptv) };
+  if (type === 'audio') return { audio: buffer, mimetype: options.mimetype ?? 'audio/mpeg', ptt: Boolean(options.ptt) };
+  return { document: buffer, mimetype: options.mimetype ?? 'application/octet-stream', fileName: options.fileName ?? 'SkyVerse.bin' };
+}
+
 export function createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, groupModeration, getRuntimeStats, getDatabaseStats, attendance, reminders, scheduleAttendance, scheduleReminder, cancelScheduledReminder, resolveNewsletterMessage, resolveLidPhoneJid }) {
   const chatId = message.key?.remoteJid ?? '';
   const senderJid = resolveSenderJid(message, socket);
@@ -121,12 +140,7 @@ export function createMessageContext({ socket, message, command, registry, ident
   async function sendPresence(type) { return socket.sendPresenceUpdate(type, chatId); }
   async function downloadMedia(targetMessage = message, options = {}) { return downloadResolvedMedia({ socket, message: targetMessage, retries: 2, logger: console, preferMessage: options.preferMessage === true }); }
   async function sendMedia(buffer, type, options = {}) {
-    if (!Buffer.isBuffer(buffer) || buffer.length < 16) throw new Error('Media hasil proses kosong atau tidak valid.');
-    const payload = type === 'sticker' ? { sticker: buffer }
-      : type === 'image' ? { image: buffer, mimetype: options.mimetype ?? 'image/jpeg', caption: options.caption }
-      : type === 'video' ? { video: buffer, mimetype: options.mimetype ?? 'video/mp4', caption: options.caption, ptv: Boolean(options.ptv) }
-      : type === 'audio' ? { audio: buffer, mimetype: options.mimetype ?? 'audio/mpeg', ptt: Boolean(options.ptt) }
-      : { document: buffer, mimetype: options.mimetype ?? 'application/octet-stream', fileName: options.fileName ?? 'SkyVerse.bin' };
+    const payload = buildMediaPayload(buffer, type, options);
     const quote = options.quoted === false || !canQuoteMessage(chatType) ? {} : { quoted: message };
     return socket.sendMessage(chatId, payload, quote);
   }
@@ -172,6 +186,6 @@ export function createMessageContext({ socket, message, command, registry, ident
     capabilities, getGroupMetadata, isAdmin, permissionLevel, reply, react, read, sendPresence,
     getNewsletterReplyTarget, group, newsletter, calculate,
     attendance, scheduleAttendance, cachePollMessage: (pollMessage) => socket.skyverseCacheMessage?.(pollMessage),
-    media: Object.freeze({ toMp3, toImage, toVideo, toCompress, toSticker, toAnimatedSticker, toAnimatedStickerFromFrames, toSoundSticker, toChannelSoundSticker, toChannelSoundStickerFromBuffers, toVoiceNote, toHd, toStickerWatermark, getProcessStats: getMediaProcessStats, download: downloadMedia, send: sendMedia, sendSoundSticker }),
+    media: Object.freeze({ toMp3, toImage, toVideo, toGifPlayback, toCompress, toSticker, toAnimatedSticker, toAnimatedStickerFromFrames, toSoundSticker, toChannelSoundSticker, toChannelSoundStickerFromBuffers, toVoiceNote, toHd, toStickerWatermark, getProcessStats: getMediaProcessStats, download: downloadMedia, send: sendMedia, sendSoundSticker }),
   });
 }

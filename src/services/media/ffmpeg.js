@@ -476,6 +476,23 @@ export function toGif(buffer, options = {}) {
   ], 12 * 1024 * 1024);
 }
 
+/**
+ * Prepare a WhatsApp-compatible GIF playback payload.
+ * WhatsApp represents looping GIFs as silent MP4 video messages with gifPlayback.
+ */
+export function toGifPlayback(buffer, options = {}) {
+  const settings = gifSettings(options);
+  return withTempMedia(buffer, '.mp4', (input, output) => [
+    '-i', input,
+    '-t', String(settings.maxDuration),
+    '-map', '0:v:0',
+    '-vf', `fps=${settings.fps},scale=${settings.width}:-2:flags=lanczos,setsar=1,format=yuv420p`,
+    '-an',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '25',
+    '-movflags', '+faststart', '-pix_fmt', 'yuv420p', '-f', 'mp4', output,
+  ], 20 * 1024 * 1024);
+}
+
 export function compressionProfiles({ maxWidth = 1280, crf = 30 } = {}) {
   const width = Math.max(320, Math.min(1920, Math.floor(Number(maxWidth) || 1280)));
   const quality = Math.max(24, Math.min(36, Math.floor(Number(crf) || 30)));

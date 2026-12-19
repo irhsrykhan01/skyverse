@@ -3,6 +3,7 @@ export {
   getMediaProcessStats,
   toMp4,
   toGif,
+  toGifPlayback,
   toCompress,
   toImage,
   toVideo,
