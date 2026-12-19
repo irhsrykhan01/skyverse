@@ -63,8 +63,10 @@ export async function createDatabase(databasePath, logger) {
     }
   }
 
-  database.exec(`
-    PRAGMA foreign_keys = ON;
+  database.exec('PRAGMA foreign_keys = ON');
+  database.exec('BEGIN IMMEDIATE');
+  try {
+    database.exec(`
     CREATE TABLE IF NOT EXISTS users (
       jid TEXT PRIMARY KEY, number TEXT, push_name TEXT,
       is_bot INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
@@ -124,6 +126,24 @@ export async function createDatabase(databasePath, logger) {
       migrated = true;
     }
   }
+
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        migration_id TEXT PRIMARY KEY,
+        applied_at INTEGER NOT NULL
+      )
+    `);
+    database.exec(
+      "INSERT OR IGNORE INTO schema_migrations (migration_id, applied_at) VALUES ('core.schema.v1', ?)",
+      [Date.now()],
+    );
+    database.exec('COMMIT');
+  } catch (error) {
+    try { database.exec('ROLLBACK'); } catch {}
+    database.close();
+    throw error;
+  }
+  if (migrated) logger.info('SQLite core schema migrated.');
 
   let dirty = true;
   let dirtyVersion = 1;
