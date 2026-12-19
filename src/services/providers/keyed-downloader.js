@@ -59,11 +59,11 @@ function normalizeFastSaver(data, platform) {
     const url = typeof row === 'string' ? row : row?.download_url ?? row?.url ?? row?.media_url ?? row?.src;
     const type = String(row?.type ?? row?.kind ?? row?.media_type ?? '').toLowerCase();
     const ext = String(row?.ext ?? row?.format ?? row?.mime_type ?? url ?? '').toLowerCase();
-    const mediaType = type.includes('image') || type.includes('photo') || /image\\//.test(ext)
-      || /\\.(?:jpe?g|png|webp|gif)(?:[?#]|$)/.test(ext)
+    const mediaType = type.includes('image') || type.includes('photo') || /image\//.test(ext)
+      || /\.(?:jpe?g|png|webp|gif)(?:[?#]|$)/.test(ext)
       ? 'image'
-      : type.includes('audio') || /audio\\//.test(ext)
-        || /\\.(?:mp3|m4a|aac|ogg|opus|wav|flac)(?:[?#]|$)/.test(ext)
+      : type.includes('audio') || /audio\//.test(ext)
+        || /\.(?:mp3|m4a|aac|ogg|opus|wav|flac)(?:[?#]|$)/.test(ext)
         ? 'audio'
         : 'video';
     medias.push(media(url, mediaType, row?.label ?? row?.title ?? `Media ${index + 1}`, row?.mime_type ?? row?.mimeType));
