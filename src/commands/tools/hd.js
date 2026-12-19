@@ -8,6 +8,7 @@ export const command = {
   usage: 'hd [2|4] (reply/kirim gambar)',
   examples: ['hd', 'hd 4'],
   permission: 'user',
+  access: 'premium',
   minArgs: 0,
   maxArgs: 1,
   cooldown: 5000,
