@@ -20,9 +20,10 @@ function pathsOverlap(left, right) {
 export function resolveJadibotAuthPath(number, mainAuthPath, cwd = process.cwd()) {
   const normalized = normalizeJadibotNumber(number);
   if (!normalized) throw new Error('Nomor WhatsApp tidak valid.');
+  const jadibotRoot = resolve(cwd, 'sessions', 'jadibot');
   const childPath = resolveSafeAuthPath('./sessions/jadibot/' + normalized, cwd);
   const primaryPath = resolveSafeAuthPath(mainAuthPath, cwd);
-  if (pathsOverlap(childPath, primaryPath)) {
+  if (pathsOverlap(jadibotRoot, primaryPath) || pathsOverlap(childPath, primaryPath)) {
     throw new Error('Direktori JadiBot bertabrakan dengan session utama. Tidak ada perubahan yang dilakukan.');
   }
   return childPath;
