@@ -6,7 +6,14 @@ import initSqlJs from 'sql.js';
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const WASM_DIR = join(MODULE_DIR, '../../node_modules/sql.js/dist');
-const BACKUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const BACKUP_INTERVAL_MS = 60 * 60 * 1000;
+
+function inspectIntegrity(database) {
+  const quickCheck = database.exec('PRAGMA quick_check;').flatMap((result) => result.values ?? []).map((row) => String(row[0]));
+  const foreignKeyViolations = database.exec('PRAGMA foreign_key_check;').flatMap((result) => result.values ?? []);
+  const ok = quickCheck.length > 0 && quickCheck.every((entry) => entry === 'ok') && foreignKeyViolations.length === 0;
+  return Object.freeze({ ok, quickCheck, foreignKeyViolations: foreignKeyViolations.length });
+}
 
 export async function createDatabase(databasePath, logger) {
   const SQL = await initSqlJs({ locateFile: (file) => join(WASM_DIR, file) });
@@ -15,10 +22,11 @@ export async function createDatabase(databasePath, logger) {
   const backupPath = databasePath + '.backup';
   let database;
   let primaryCandidate = null;
+  let recoveredFromBackup = false;
   try {
     primaryCandidate = new SQL.Database(await readFile(databasePath));
-    const integrity = primaryCandidate.exec('PRAGMA quick_check;');
-    if (integrity[0]?.values?.[0]?.[0] !== 'ok') throw new Error('Primary SQLite integrity check failed.');
+    const integrity = inspectIntegrity(primaryCandidate);
+    if (!integrity.ok) throw new Error('Primary SQLite integrity check failed: ' + JSON.stringify(integrity));
     database = primaryCandidate;
     primaryCandidate = null;
     logger.info('SQLite database loaded', { path: databasePath });
@@ -28,8 +36,8 @@ export async function createDatabase(databasePath, logger) {
     let backupCandidate = null;
     try {
       backupCandidate = new SQL.Database(await readFile(backupPath));
-      const integrity = backupCandidate.exec('PRAGMA quick_check;');
-      if (integrity[0]?.values?.[0]?.[0] !== 'ok') throw new Error('Backup SQLite integrity check failed.');
+      const integrity = inspectIntegrity(backupCandidate);
+      if (!integrity.ok) throw new Error('Backup SQLite integrity check failed: ' + JSON.stringify(integrity));
       if (primaryMissing) {
         logger.warn('Primary SQLite database is missing; recovered from the verified backup snapshot.', { backupPath });
       } else {
@@ -41,6 +49,7 @@ export async function createDatabase(databasePath, logger) {
       }
       database = backupCandidate;
       backupCandidate = null;
+      recoveredFromBackup = true;
     } catch (backupError) {
       backupCandidate?.close();
       if (primaryMissing && backupError?.code === 'ENOENT') {
@@ -192,6 +201,8 @@ export async function createDatabase(databasePath, logger) {
   let lastBackupAt = 0;
 
   async function writeBackupSnapshot() {
+    const integrity = inspectIntegrity(database);
+    if (!integrity.ok) throw new Error('Refusing to write an invalid SQLite backup: ' + JSON.stringify(integrity));
     const exported = Buffer.from(database.export());
     const temporaryPath = backupPath + '.' + process.pid + '.' + randomUUID() + '.tmp';
     let fileHandle = null;
@@ -307,6 +318,8 @@ export async function createDatabase(databasePath, logger) {
       backupInProgress: Boolean(backupPromise),
       lastBackupAt: lastBackupAt || null,
       backupAgeMs: lastBackupAt ? Math.max(0, timestamp - lastBackupAt) : null,
+      recoveredFromBackup,
+      backupIntervalMs: BACKUP_INTERVAL_MS,
       closed,
       autoSaveIntervalMs: 10_000,
       backupIntervalMs: BACKUP_INTERVAL_MS,
@@ -321,6 +334,7 @@ export async function createDatabase(databasePath, logger) {
     persist,
     backup,
     getStatus,
+    integrityCheck: () => inspectIntegrity(database),
     close,
     markDirty,
     get path() { return databasePath; },
