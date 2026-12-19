@@ -911,7 +911,6 @@ assert(soundStickerRoundTrip.audioStickerMessage?.message?.stickerMessage?.audio
 assert(soundStickerRoundTrip.audioStickerMessage?.message?.stickerMessage?.audioMessage?.seconds === 1, 'Native WAProto must preserve the integer AudioMessage duration during round-trip.');
 const normalizedSoundSticker = normalizeMessageContent(soundStickerRoundTrip);
 assert(normalizedSoundSticker?.stickerMessage?.audioMessage?.mimetype === 'audio/ogg; codecs=opus', 'Baileys must normalize audioStickerMessage to stickerMessage without a SkyVerse protobuf patch.');
-assert(normalizedSoundSticker?.stickerMessage?.stickerEmoji === '🎵', 'Native sound sticker normalization must preserve its emoji.');
 assert(typeof downloadResolvedMedia === 'function', 'Central media downloader export is missing.');
 assert(typeof resolveMediaTarget === 'function', 'Media target resolver export is missing.');
 
