@@ -1,6 +1,6 @@
 import { createCommandRegistry } from '../commands/registry.js';
 import { getDirectMediaContent } from '../commands/sticker-media/saudio.js';
-import { buildSoundStickerMessage, getAudioStickerParts, sendWatermarkedSoundSticker } from '../commands/sticker/stickerwatermark.js';
+import { buildSoundStickerMessage, getAudioStickerParts, isValidOpusStickerAudio, sendWatermarkedSoundSticker } from '../commands/sticker/stickerwatermark.js';
 import { formatSafeAuthPath, resolveSafeAuthPath } from '../platform/whatsapp/auth.js';
 import { relayChannelSoundSticker } from '../platform/whatsapp/channel-sound-sticker.js';
 import { isLikelyProviderMediaBuffer, downloadMediaSource, replyWithProviderMedia } from '../services/providers/media-response.js';
@@ -149,6 +149,12 @@ const audioStickerFixture = {
     },
   },
 };
+const opusFixture = Buffer.alloc(160);
+opusFixture.write('OggS', 0, 'ascii');
+opusFixture.write('OpusHead', 24, 'ascii');
+assert.equal(isValidOpusStickerAudio(opusFixture), true, 'Sound sticker audio must accept valid OGG/Opus headers.');
+assert.equal(isValidOpusStickerAudio(Buffer.from('OggS-but-not-opus'.padEnd(120, '.'))), false, 'Sound sticker audio must reject Ogg containers without an OpusHead.');
+assert.equal(isValidOpusStickerAudio(Buffer.from('not-an-audio-file')), false, 'Sound sticker audio must reject invalid containers.');
 const audioStickerParts = getAudioStickerParts(audioStickerFixture);
 assert(audioStickerParts?.stickerMessage?.stickerEmoji === '🎶', 'Sticker watermark must detect the visual payload of an audio sticker.');
 assert(audioStickerParts?.audioMessage?.seconds === 7, 'Sticker watermark must retain the embedded audio payload and duration.');

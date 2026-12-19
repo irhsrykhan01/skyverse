@@ -87,10 +87,17 @@ async function downloadAudioStickerParts(stickerData) {
   if (stickerBuffer.length < 16) {
     throw new Error('Visual sound sticker kosong atau tidak valid.');
   }
-  if (audioBuffer.length < 100 || audioBuffer.subarray(0, 4).toString('ascii') !== 'OggS') {
-    throw new Error('Audio sound sticker tidak valid: header OggS tidak ditemukan. Audio asli tidak dikirim agar hasil tidak menjadi stiker bisu.');
+  if (!isValidOpusStickerAudio(audioBuffer)) {
+    throw new Error('Audio sound sticker tidak valid: wajib berupa OGG/Opus dengan header OpusHead. Audio asli tidak dikirim agar hasil tidak menjadi stiker bisu.');
   }
   return { stickerBuffer, audioBuffer };
+}
+
+export function isValidOpusStickerAudio(buffer) {
+  return Buffer.isBuffer(buffer)
+    && buffer.length >= 100
+    && buffer.subarray(0, 4).toString('ascii') === 'OggS'
+    && buffer.subarray(0, 512).includes(Buffer.from('OpusHead', 'ascii'));
 }
 
 function normalizeSoundStickerSeconds(value) {
