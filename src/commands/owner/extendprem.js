@@ -21,6 +21,7 @@ export const command = {
       await ctx.reply('Membership Lifetime tidak dapat diperpanjang.');
       return;
     }
+    await ctx.premium.persist();
     const member = result.membership;
     await ctx.reply('✅ Premium berhasil diperpanjang.\nNomor: +' + member.number + '\nTambahan: ' + result.duration.label + '\nBerakhir: ' + new Date(member.expires_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' WIB');
   },
