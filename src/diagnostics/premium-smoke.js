@@ -6,6 +6,7 @@ import { createDatabase } from '../database/database.js';
 import { createRepositories } from '../database/repositories.js';
 import { createPremiumService, parsePremiumDuration } from '../services/premium/index.js';
 import { createCommandRegistry } from '../commands/registry.js';
+import { resolveMenuCategory } from '../core/menu-categories.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const directory = await mkdtemp(join(tmpdir(), 'skyverse-premium-smoke-'));
@@ -58,6 +59,8 @@ try {
   assert.equal(premium.isActive('6281111111111@s.whatsapp.net', now + DAY + 1), false);
   assert.equal(repositories.users.get('6281111111111@s.whatsapp.net').is_premium, 0);
 
+  assert.equal(resolveMenuCategory('premium'), 'premium');
+  assert.equal(resolveMenuCategory('Premium'), 'premium');
   const registry = await createCommandRegistry();
   assert.equal(registry.availableForChat('private', 'user').some((item) => item.access === 'premium'), false);
   assert.equal(registry.availableForChat('private', 'user', { isPremium: true }).some((item) => item.access === 'premium'), true);
