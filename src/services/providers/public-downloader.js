@@ -290,19 +290,49 @@ export function normalizeTikTokResponse(response, sourceUrl) {
 export function normalizePinterestResponse(response) {
   const pin = unwrapProviderData(response);
   const rows = collectDownloadCandidates(pin);
-  const videos = rows.filter(({ path, url }) =>
+  const videoRows = rows.filter(({ path, url }) =>
     /(?:video|videos|download|play|format)/i.test(path)
       && !/(?:thumbnail|cover|avatar)/i.test(path)
       || /\.(?:mp4|webm|mov|mkv)(?:[?#]|$)/i.test(url));
-  const images = rows.filter(({ path, url }) =>
-    /(?:images?|photos?|image_url)/i.test(path)
-      || /\.(?:jpe?g|png|webp|gif)(?:[?#]|$)/i.test(url));
-  const uniqueVideos = [...new Set(videos.map((row) => row.url))];
-  const uniqueImages = [...new Set(images.map((row) => row.url))];
-  const isVideo = pin?.is_video === true || uniqueVideos.length > 0;
-  const medias = isVideo && uniqueVideos.length
-    ? [mediaItem(uniqueVideos[0], 'video')]
-    : uniqueImages.map((url) => mediaItem(url, 'image'));
+  const preferredVideoKeys = [
+    pin?.video_url,
+    pin?.videos?.video_list?.V_1080P?.url,
+    pin?.videos?.video_list?.V_720P?.url,
+    pin?.videos?.video_list?.V_480P?.url,
+    pin?.videos?.video_list?.V_360P?.url,
+  ];
+  const video = preferredVideoKeys.find(isMediaUrl)
+    ?? videoRows.sort((a, b) => {
+      const score = (path) => /1080|original|hd/i.test(path) ? 4 : /720/i.test(path) ? 3 : /480/i.test(path) ? 2 : 1;
+      return score(b.path) - score(a.path);
+    })[0]?.url;
+
+  let imageUrls = [];
+  if (Array.isArray(pin?.images)) {
+    imageUrls = pin.images.map((item) => typeof item === 'string' ? item : item?.url ?? item?.src);
+  } else if (pin?.images && typeof pin.images === 'object') {
+    const preferredImageKeys = ['orig', 'original', '736x', '564x', '474x', '600x315', '170x'];
+    const preferredImage = preferredImageKeys
+      .map((key) => pin.images[key]?.url ?? pin.images[key]?.src)
+      .find(isMediaUrl);
+    if (preferredImage) imageUrls = [preferredImage];
+  }
+  if (!imageUrls.length) {
+    const fallbackImage = pin?.image_url ?? pin?.image;
+    if (isMediaUrl(fallbackImage)) imageUrls = [fallbackImage];
+  }
+  if (!imageUrls.length) {
+    imageUrls = rows
+      .filter(({ path, url }) => /(?:images?|photos?|image_url)/i.test(path)
+        || /\.(?:jpe?g|png|webp|gif)(?:[?#]|$)/i.test(url))
+      .map(({ url }) => url);
+  }
+  imageUrls = [...new Set(imageUrls.filter(isMediaUrl))];
+
+  const isVideo = pin?.is_video === true || Boolean(video);
+  const medias = isVideo && video
+    ? [mediaItem(video, 'video')]
+    : imageUrls.map((url) => mediaItem(url, 'image'));
   return buildResponse({
     title: pin?.title ?? pin?.name ?? 'Pinterest',
     author: pin?.user?.username ?? pin?.author ?? null,
