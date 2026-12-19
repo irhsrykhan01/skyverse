@@ -319,7 +319,6 @@ export async function createDatabase(databasePath, logger) {
       lastBackupAt: lastBackupAt || null,
       backupAgeMs: lastBackupAt ? Math.max(0, timestamp - lastBackupAt) : null,
       recoveredFromBackup,
-      backupIntervalMs: BACKUP_INTERVAL_MS,
       closed,
       autoSaveIntervalMs: 10_000,
       backupIntervalMs: BACKUP_INTERVAL_MS,
