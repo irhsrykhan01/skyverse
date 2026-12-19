@@ -63,8 +63,18 @@ try {
 }
 assert.equal(queueTimeoutRejected, true, 'A media job waiting beyond its queue deadline must be rejected.');
 await Promise.all(workerJobs);
+let processTimeoutRejected = false;
+try {
+  await runProcess(process.execPath, ['-e', 'setTimeout(() => process.exit(0), 200)'], {
+    timeoutMs: 10,
+    queueWaitTimeoutMs: 1000,
+  });
+} catch (error) {
+  processTimeoutRejected = /melewati batas waktu 1 detik/i.test(error?.message ?? '');
+}
+assert.equal(processTimeoutRejected, true, 'A child process exceeding its runtime deadline must be terminated.');
 const drainedWorkerStats = getMediaProcessStats();
-assert.equal(drainedWorkerStats.active, 0, 'FFmpeg worker slots must be released after child processes exit.');
+assert.equal(drainedWorkerStats.active, 0, 'FFmpeg worker slots must be released after child processes exit or time out.');
 assert.equal(drainedWorkerStats.waiting, 0, 'Expired FFmpeg jobs must be removed from the queue.');
 
 const registry = await createCommandRegistry();
