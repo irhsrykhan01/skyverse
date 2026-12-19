@@ -362,7 +362,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         logger.warn('Group moderation is enabled but SkyVerse is not a group admin; message processing is blocked.', { chatId });
         try {
           await socket.sendMessage(chatId, {
-            text: '⚠️ *SKYVERSE GROUP SECURITY*\\nBot perlu menjadi admin grup agar moderasi aktif dapat bekerja. Pemrosesan pesan bot dihentikan sementara sampai izin admin dipulihkan.',
+            text: '⚠️ *SKYVERSE GROUP SECURITY*\nBot perlu menjadi admin grup agar moderasi aktif dapat bekerja. Pemrosesan pesan bot dihentikan sementara sampai izin admin dipulihkan.',
           });
         } catch (noticeError) {
           logger.warn('Missing-admin moderation notice failed.', { chatId, error: noticeError?.message ?? String(noticeError) });
