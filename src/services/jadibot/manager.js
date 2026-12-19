@@ -29,7 +29,7 @@ export function resolveJadibotAuthPath(number, mainAuthPath, cwd = process.cwd()
 }
 
 function formatPairingCode(value) {
-  const compact = String(value ?? '').replace(/\\s+/g, '');
+  const compact = String(value ?? '').replace(/\s+/g, '');
   return compact.match(/.{1,4}/g)?.join('-') ?? compact;
 }
 
