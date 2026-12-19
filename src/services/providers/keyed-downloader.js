@@ -85,9 +85,6 @@ function normalizeBoxland(data, platform) {
       : 'video';
     medias.push(media(format?.download_url ?? format?.url, type, format?.label ?? format?.id ?? null));
   }
-  if (!medias.length && isHttpUrl(data.zip_url)) {
-    medias.push(media(data.zip_url, 'image', 'Photo archive'));
-  }
   return buildResult({
     title: data.title ?? platform,
     author: data.author ?? null,
@@ -107,6 +104,20 @@ export function createKeyedDownloaderProvider({
 } = {}) {
   const fastKey = String(fastSaverApiKey ?? '').trim();
   const boxKey = String(boxlandApiKey ?? '').trim();
+  const fastSaverRequestStarts = [];
+
+  function reserveFastSaverRequest() {
+    const now = Date.now();
+    while (fastSaverRequestStarts.length && fastSaverRequestStarts[0] <= now - 60_000) {
+      fastSaverRequestStarts.shift();
+    }
+    if (fastSaverRequestStarts.length >= 9) {
+      const retryIn = Math.max(1, Math.ceil((fastSaverRequestStarts[0] + 60_000 - now) / 1000));
+      throw new Error(`FastSaver safety rate limit reached locally. Try again in ${retryIn}s.`);
+    }
+    fastSaverRequestStarts.push(now);
+  }
+
   const client = createProviderHttpClient({
     fetchImpl,
     timeoutMs: 35_000,
@@ -130,6 +141,7 @@ export function createKeyedDownloaderProvider({
 
   async function fastSaverFetch(sourceUrl, platform) {
     if (!fastKey) throw new Error('FASTSAVER_API_KEY belum dikonfigurasi.');
+    reserveFastSaverRequest();
     const endpoint = new URL(FASTSAVER_BASE_URL + '/fetch');
     endpoint.searchParams.set('url', sourceUrl);
     const data = await requestJson('fastsaver:' + platform, endpoint, {
@@ -170,6 +182,7 @@ export function createKeyedDownloaderProvider({
 
   async function youtube(sourceUrl, format = '1080p') {
     if (!fastKey) throw new Error('FASTSAVER_API_KEY belum dikonfigurasi.');
+    reserveFastSaverRequest();
     const data = await requestJson('fastsaver:youtube', FASTSAVER_BASE_URL + '/youtube/download', {
       method: 'POST',
       headers: {
