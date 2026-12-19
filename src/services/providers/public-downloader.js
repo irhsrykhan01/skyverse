@@ -758,5 +758,5 @@ export function createPublicDownloaderProvider({
     });
   }
 
-  return Object.freeze({ tiktok, youtube, youtubeMp3, instagram, pinterest, capcut, twitter, facebook, threads, snackvideo, rednote, douyin, kuaishou, getStatus: client.getStatus });
+  return Object.freeze({ tiktok, youtube, youtubeMp3, instagram, pinterest, capcut, twitter, facebook, threads, snackvideo, rednote, douyin, kuaishou, getStatus: () => [...client.getStatus(), ...(keyedProvider?.getStatus?.() ?? [])] });
 }
