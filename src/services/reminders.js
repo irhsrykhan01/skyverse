@@ -23,6 +23,7 @@ export function migrateReminderSchema(database) {
   }]);
 }
 const MAX_PENDING_REMINDERS_PER_USER = 10;
+const MAX_PENDING_REMINDERS_GLOBAL = 5_000;
 
 export function getReminderDeliveryTarget(reminder) {
   const userJid = String(reminder?.user_jid ?? '');
@@ -49,6 +50,12 @@ export function createReminderService(database) {
         "SELECT COUNT(*) AS total FROM reminders WHERE user_jid = ? AND status = 'pending'",
         [userJid],
       )?.total ?? 0;
+      const globalPendingCount = database.get(
+        "SELECT COUNT(*) AS total FROM reminders WHERE status = 'pending'",
+      )?.total ?? 0;
+      if (globalPendingCount >= MAX_PENDING_REMINDERS_GLOBAL) {
+        throw new Error('Kapasitas pengingat global sedang penuh. Coba lagi setelah sebagian pengingat selesai atau dibatalkan.');
+      }
       if (pendingCount >= MAX_PENDING_REMINDERS_PER_USER) {
         throw new Error(`Maksimal ${MAX_PENDING_REMINDERS_PER_USER} pengingat aktif per pengguna. Batalkan salah satu sebelum membuat yang baru.`);
       }
