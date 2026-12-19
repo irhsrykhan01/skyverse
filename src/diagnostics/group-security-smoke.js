@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createGroupModerationService, groupModerationDefaults } from '../services/group-moderation.js';
+import { createGroupModerationService, groupModerationDefaults, isGroupModerationEnabled } from '../services/group-moderation.js';
 import { createGroupWarningService, kickAfterWarningLimit, GROUP_WARNING_LIMIT } from '../services/group-warnings.js';
 import { command as antibadwordCommand } from '../commands/group/antibadword.js';
 import { command as badwordCommand } from '../commands/group/badword.js';
@@ -15,6 +15,10 @@ const group = 'security-smoke@g.us';
 const sender = 'user-smoke@s.whatsapp.net';
 
 assert.equal(service.get(group).antilink, false);
+assert.equal(isGroupModerationEnabled(service.get(group)), false, 'Disabled moderation must not block normal group processing.');
+assert.equal(isGroupModerationEnabled({ antilink: true }), true, 'Enabled anti-link must activate fail-closed metadata handling.');
+assert.equal(isGroupModerationEnabled({ antispam: true }), true, 'Enabled anti-spam must activate fail-closed metadata handling.');
+assert.equal(isGroupModerationEnabled({ antibadword: true }), true, 'Enabled anti-badword must activate fail-closed metadata handling.');
 service.setFeature(group, 'antilink', true);
 for (const link of ['cek https://example.com', 'www.example.com', 'join chat.whatsapp.com/abc123', 'wa.me/628123456789', 'discord.gg/example']) {
   assert.equal(service.checkMessage(group, sender, link).reason, 'link', 'Anti-link missed: ' + link);
