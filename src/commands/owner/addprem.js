@@ -18,7 +18,6 @@ export const command = {
       return;
     }
     const member = result.membership;
-    await ctx.database.getStats();
     await ctx.reply('✅ Premium berhasil diberikan.\nNomor: +' + member.number + '\nDurasi: ' + result.duration.label + '\nBerakhir: ' + (member.expires_at == null ? 'Lifetime' : new Date(member.expires_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' WIB'));
   },
 };
