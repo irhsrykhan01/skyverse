@@ -898,7 +898,7 @@ const soundStickerFixture = proto.Message.fromObject({
         isAnimated: true,
         width: 512,
         height: 512,
-        audioMessage: { mimetype: 'audio/ogg; codecs=opus', seconds: 0.4, ptt: false },
+        audioMessage: { mimetype: 'audio/ogg; codecs=opus', seconds: 1, ptt: false },
         stickerEmoji: '🎵',
       },
     },
@@ -908,7 +908,7 @@ const soundStickerWire = proto.Message.encode(soundStickerFixture).finish();
 assert(soundStickerWire.includes(Buffer.from([0xb2, 0x08])), 'Sound sticker wire payload is missing top-level protobuf field 134.');
 const soundStickerRoundTrip = proto.Message.decode(soundStickerWire);
 assert(soundStickerRoundTrip.audioStickerMessage?.message?.stickerMessage?.audioMessage?.mimetype === 'audio/ogg; codecs=opus', 'Sound sticker wrapper/audio protobuf round-trip regression.');
-assert(soundStickerRoundTrip.audioStickerMessage?.message?.stickerMessage?.audioMessage?.seconds === 0.4, 'Native WAProto must preserve the AudioMessage duration value during round-trip.');
+assert(soundStickerRoundTrip.audioStickerMessage?.message?.stickerMessage?.audioMessage?.seconds === 1, 'Native WAProto must preserve the integer AudioMessage duration during round-trip.');
 assert(soundStickerRoundTrip.stickerMessage?.audioMessage?.mimetype === 'audio/ogg; codecs=opus', 'Flattened sound sticker compatibility alias is missing.');
 assert(soundStickerRoundTrip.stickerMessage?.stickerEmoji === '🎵', 'Sound sticker emoji WAProto round-trip regression.');
 const normalizedSoundSticker = normalizeMessageContent(soundStickerRoundTrip);
