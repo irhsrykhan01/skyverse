@@ -341,7 +341,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         });
         try {
           await socket.sendMessage(chatId, {
-            text: '⚠️ *SKYVERSE GROUP SECURITY*\\nModerasi sementara tidak dapat memverifikasi metadata grup. Pemrosesan pesan bot dihentikan sementara demi keamanan. Coba lagi sebentar.',
+            text: '⚠️ *SKYVERSE GROUP SECURITY*\nModerasi sementara tidak dapat memverifikasi metadata grup. Pemrosesan pesan bot dihentikan sementara demi keamanan. Coba lagi sebentar.',
           });
         } catch (noticeError) {
           logger.warn('Group moderation outage notice failed.', { chatId, error: noticeError?.message ?? String(noticeError) });
@@ -359,7 +359,14 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       const now = Date.now();
       if ((moderationNoticeAt.get(chatId) ?? 0) <= now) {
         moderationNoticeAt.set(chatId, now + 10 * 60 * 1000);
-        logger.warn('Group moderation is enabled but SkyVerse is not a group admin.', { chatId });
+        logger.warn('Group moderation is enabled but SkyVerse is not a group admin; message processing is blocked.', { chatId });
+        try {
+          await socket.sendMessage(chatId, {
+            text: '⚠️ *SKYVERSE GROUP SECURITY*\\nBot perlu menjadi admin grup agar moderasi aktif dapat bekerja. Pemrosesan pesan bot dihentikan sementara sampai izin admin dipulihkan.',
+          });
+        } catch (noticeError) {
+          logger.warn('Missing-admin moderation notice failed.', { chatId, error: noticeError?.message ?? String(noticeError) });
+        }
       }
       // Do not execute bot commands while enabled moderation cannot verify admin state.
       return true;
