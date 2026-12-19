@@ -136,9 +136,10 @@ const story = await provider.instagramStory('https://www.instagram.com/stories/o
 assert.equal(story.result.video, 'https://cdn.example.test/story.mp4');
 const likee = await provider.likee('https://likee.video/v/123456789');
 assert.equal(likee.result.video, 'https://cdn.example.test/likee.mp4');
-assert.equal((await provider.vimeo('https://vimeo.com/123456789')).result.video, 'https://boxland.app/dl/video.mp4');
 assert.equal((await provider.dailymotion('https://www.dailymotion.com/video/x123abc')).result.video, 'https://boxland.app/dl/video.mp4');
-assert.equal((await provider.reddit('https://www.reddit.com/r/test/comments/abc/post/')).result.video, 'https://boxland.app/dl/video.mp4');
+
+assert.equal('vimeo' in provider, false, 'Vimeo provider must be removed.');
+assert.equal('reddit' in provider, false, 'Reddit provider must be removed.');
 
 const facebook = await provider.facebook('https://www.facebook.com/watch/?v=123');
 assert.equal(facebook.result.title, 'Authorized Facebook video');
@@ -151,7 +152,7 @@ assert.equal(youtube.result.video, 'https://drogon.fastsaver.io/dl/video12345');
 assert.ok(calls.every((call) => !call.hasKeyInUrl), 'API keys must never be sent in query strings.');
 assert.ok(calls.some((call) => call.fastKey), 'FastSaver API key must be sent in X-Api-Key header.');
 assert.ok(calls.some((call) => call.boxKey), 'Boxland API key must be sent in X-API-Key header.');
-assert.equal(calls.filter((call) => call.path.endsWith('/video/info')).length, 5, 'Boxland should run for unsupported TikTok slideshow and Boxland-only platform methods.');
+assert.equal(calls.filter((call) => call.path.endsWith('/video/info')).length, 3, 'Boxland should run for unsupported TikTok slideshow and Boxland-only platform methods.');
 assert.equal(calls.filter((call) => call.path.endsWith('/youtube/download')).length, 1);
 
 const unconfigured = createKeyedDownloaderProvider({ fetchImpl: async () => {
