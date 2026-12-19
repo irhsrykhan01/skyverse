@@ -749,7 +749,7 @@ export function createPublicDownloaderProvider({
 
   async function instagramStory(url) {
     const sourceUrl = normalizeAllowedUrl(url, ['instagram.com'], 'Masukkan URL Instagram Story publik yang valid.');
-    if (!/^\\/stories\\/[A-Za-z0-9._-]+\\/\\d+/i.test(new URL(sourceUrl).pathname)) {
+    if (!/^\/stories\/[A-Za-z0-9._-]+\/\d+/i.test(new URL(sourceUrl).pathname)) {
       throw new Error('Gunakan URL Instagram Story dengan format /stories/username/id.');
     }
     if (!keyedProvider?.hasFastSaver?.()) throw new Error('Instagram Story membutuhkan FASTSAVER_API_KEY.');
