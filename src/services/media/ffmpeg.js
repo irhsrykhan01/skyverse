@@ -658,11 +658,14 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
   const profiles = soundStickerProfiles(seconds);
   const probePath = outputPath + ".probe.webp";
   const probeDuration = Math.min(2, seconds);
+  const deadline = Date.now() + MEDIA_OPERATION_TIMEOUTS.soundStickerMs;
   let startIndex = 0;
   let probeBytes = null;
   let estimatedBytes = null;
 
   const render = async (profile, duration, targetPath, byteLimit) => {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) throw new Error("Pemrosesan Sound Sticker melewati batas waktu total 60 detik.");
     await rm(targetPath, { force: true }).catch(() => {});
     const args = [
       "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
@@ -675,7 +678,10 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
       "-compression_level", "1", "-preset", "picture",
       "-loop", "0", "-fs", String(byteLimit + 1), "-f", "webp", targetPath,
     ];
-    await runProcess("ffmpeg", args);
+    await runProcess("ffmpeg", args, {
+      timeoutMs: Math.min(15_000, remainingMs),
+      queueWaitTimeoutMs: Math.min(MEDIA_OPERATION_TIMEOUTS.mediaQueueWaitMs, remainingMs),
+    });
     const size = await stat(targetPath).then((item) => item.size).catch(() => 0);
     if (!size || size > byteLimit) return null;
     const output = await readFileBounded(targetPath, byteLimit, "Sound sticker");
@@ -704,6 +710,7 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
   }
 
   for (let index = startIndex; index < profiles.length; index += 1) {
+    if (deadline - Date.now() <= 0) break;
     const profile = profiles[index];
     try {
       const sticker = await render(profile, seconds, outputPath, maxBytes);
@@ -711,10 +718,11 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
     } catch (error) {
       const oversized = await stat(outputPath).then((item) => item.size > maxBytes).catch(() => false);
       if (oversized) continue;
+      if (/melewati batas waktu|antrean pemrosesan media terlalu lama/i.test(error?.message ?? "")) break;
       throw error;
     }
   }
-  throw new Error("Video terlalu kompleks untuk batas 500 KB setelah probe dan profil kompresi adaptif. Coba video dengan gerakan lebih sederhana.");
+  throw new Error("Pemrosesan Sound Sticker mencapai batas waktu total 60 detik atau media terlalu kompleks. Command dihentikan agar antrean bot tetap responsif.");
 }
 
 export async function toSoundSticker(buffer) {
