@@ -19,10 +19,14 @@ function media(url, type, label, explicitMime = null) {
     mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime',
   };
   const fallbackMime = normalizedType === 'image' ? 'image/jpeg' : normalizedType === 'audio' ? 'audio/mpeg' : 'video/mp4';
+  const declaredMime = String(explicitMime ?? '').trim().toLowerCase();
+  const resolvedMime = declaredMime.includes('/')
+    ? declaredMime
+    : mimeByExtension[declaredMime.replace(/^\./, '')] ?? mimeByExtension[extension] ?? fallbackMime;
   return {
     label: label ?? (normalizedType === 'image' ? 'Image' : normalizedType === 'audio' ? 'Audio' : 'Video'),
     type: normalizedType,
-    mimeType: typeof explicitMime === 'string' && explicitMime.includes('/') ? explicitMime : mimeByExtension[extension] ?? fallbackMime,
+    mimeType: resolvedMime,
     url,
   };
 }
@@ -68,7 +72,7 @@ function normalizeFastSaver(data, platform) {
         || /\.(?:mp3|m4a|aac|ogg|opus|wav|flac)(?:[?#]|$)/.test(ext)
         ? 'audio'
         : 'video';
-    medias.push(media(url, mediaType, row?.label ?? row?.title ?? `Media ${index + 1}`, row?.mime_type ?? row?.mimeType));
+    medias.push(media(url, mediaType, row?.label ?? row?.title ?? `Media ${index + 1}`, row?.mime_type ?? row?.mimeType ?? row?.ext ?? row?.format));
   }
 
   const directUrl = data.download_url ?? data.url ?? data.media_url
@@ -137,7 +141,12 @@ function normalizeBoxland(data, platform) {
     const type = kind === 'audio' || /audio|mp3|m4a/i.test(String(format?.label ?? format?.ext ?? format?.id ?? ''))
       ? 'audio'
       : 'video';
-    medias.push(media(format?.download_url ?? format?.url, type, format?.label ?? format?.id ?? null));
+    medias.push(media(
+      format?.download_url ?? format?.url,
+      type,
+      format?.label ?? format?.id ?? null,
+      format?.mime_type ?? format?.mimeType ?? format?.ext,
+    ));
   }
   return buildResult({
     title: data.title ?? platform,
