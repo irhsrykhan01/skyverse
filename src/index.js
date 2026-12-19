@@ -16,10 +16,6 @@ import { migrateReminderSchema, createReminderService } from './services/reminde
 import { createLogger } from './utils/logger.js';
 import { reportError } from './utils/error-handler.js';
 import { acquireProcessLock } from './utils/process-lock.js';
-import { installWAPProtoSoundStickerPatch } from './platform/whatsapp/sound-sticker-proto.js';
-
-installWAPProtoSoundStickerPatch();
-
 const logger = createLogger(config.logLevel);
 const identity = createIdentity({ config });
 const providers = createProviderManager(config);

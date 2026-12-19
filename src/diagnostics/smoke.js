@@ -1,8 +1,7 @@
 import { createCommandRegistry } from '../commands/registry.js';
 import { getDirectMediaContent } from '../commands/sticker-media/saudio.js';
-import { buildSoundStickerMessage, getAudioStickerParts, isValidOpusStickerAudio, sendWatermarkedSoundSticker } from '../commands/sticker/stickerwatermark.js';
+import { getAudioStickerParts, isValidOpusStickerAudio, sendWatermarkedSoundSticker } from '../commands/sticker/stickerwatermark.js';
 import { formatSafeAuthPath, resolveSafeAuthPath } from '../platform/whatsapp/auth.js';
-import { relayChannelSoundSticker } from '../platform/whatsapp/channel-sound-sticker.js';
 import { isLikelyProviderMediaBuffer, downloadMediaSource, replyWithProviderMedia } from '../services/providers/media-response.js';
 import { extractInviteCode } from '../services/newsletter.js';
 import { findGroupParticipant, participantMatchesAny, getGroupTarget } from '../services/group-target.js';
@@ -31,8 +30,7 @@ import { renderTicTacToe } from '../platform/whatsapp/tictactoe-canvas.js';
 import { economyDefaults, EconomyManager } from '../economy/manager.js';
 import { normalizePhoneNumber, createIdentity } from '../security/identity.js';
 import { createRichMessage, htmlToText, sendRichMessage, encodeRichResponseMessage } from '../platform/whatsapp/rich.js';
-import { proto } from '@whiskeysockets/baileys';
-import { installWAPProtoSoundStickerPatch } from '../platform/whatsapp/sound-sticker-proto.js';
+import { normalizeMessageContent, proto } from '@whiskeysockets/baileys';
 import { setBoundedCacheEntry } from '../utils/bounded-cache.js';
 import { suggestNameMatches } from '../utils/similarity.js';
 import { createDatabase } from '../database/database.js';
@@ -158,33 +156,33 @@ assert(!isValidOpusStickerAudio(Buffer.from('not-an-audio-file')), 'Sound sticke
 const audioStickerParts = getAudioStickerParts(audioStickerFixture);
 assert(audioStickerParts?.stickerMessage?.stickerEmoji === '🎶', 'Sticker watermark must detect the visual payload of an audio sticker.');
 assert(audioStickerParts?.audioMessage?.seconds === 7, 'Sticker watermark must retain the embedded audio payload and duration.');
-const soundStickerMessage = buildSoundStickerMessage(
-  audioStickerParts.stickerMessage,
-  { stickerMessage: { url: 'https://example.invalid/uploaded.webp', mimetype: 'image/webp' } },
-  { audioMessage: { url: 'https://example.invalid/uploaded.ogg', mimetype: 'audio/ogg; codecs=opus' } },
-);
-assert(soundStickerMessage?.mimetype === 'image/webp', 'Watermarked sound sticker must upload its visual as WebP.');
-assert(soundStickerMessage?.width === 512 && soundStickerMessage?.height === 512, 'Watermarked sound sticker must preserve visual dimensions.');
-assert(soundStickerMessage?.isAnimated === true, 'Watermarked sound sticker must preserve animation metadata.');
-assert(soundStickerMessage?.stickerEmoji === '🎶', 'Watermarked sound sticker must preserve its emoji.');
-assert(soundStickerMessage?.audioMessage?.seconds === 7, 'Watermarked sound sticker must preserve its audio duration.');
-assert(soundStickerMessage?.audioMessage?.ptt === false, 'Watermarked sound sticker must use the existing non-PTT sound sticker mode.');
-assert(soundStickerMessage?.audioMessage?.ptt === false, 'Watermarked sound sticker must match the existing non-PTT sender implementation.');
 const watermarkStickerBytes = Buffer.from('RIFF-watermarked-webp');
-const originalSoundBytes = Buffer.from('OggS-original-opus-audio');
+const originalSoundBytes = Buffer.alloc(160);
+originalSoundBytes.write('OggS', 0, 'ascii');
+originalSoundBytes.write('OpusHead', 24, 'ascii');
 let watermarkSoundSend = null;
-let regularStickerSendCount = 0;
 await sendWatermarkedSoundSticker({
   chatId: '120363000000000000@g.us',
+  chatType: 'group',
   media: {
     sendSoundSticker: async (...args) => { watermarkSoundSend = args; },
-    send: async () => { regularStickerSendCount += 1; },
+    send: async () => { throw new Error('Sound sticker must not fall back to a regular sticker.'); },
   },
 }, audioStickerParts.stickerMessage, watermarkStickerBytes, originalSoundBytes);
-assert(watermarkSoundSend?.[0] === watermarkStickerBytes, 'Sticker watermark must send the EXIF-updated WebP visual.'); 
+assert(watermarkSoundSend?.[0] === watermarkStickerBytes, 'Sticker watermark must send the EXIF-updated WebP visual.');
 assert(watermarkSoundSend?.[1] === originalSoundBytes, 'Sticker watermark must preserve and forward the original Opus audio bytes unchanged.');
 assert(watermarkSoundSend?.[2]?.seconds === 7, 'Sticker watermark must preserve the original sound sticker duration.');
-assert(regularStickerSendCount === 0, 'Watermarked sound sticker must never fall through to the regular sticker sender.');
+let channelSoundStickerRejected = false;
+try {
+  await sendWatermarkedSoundSticker({
+    chatId: '123456789@newsletter',
+    chatType: 'channel',
+    media: { sendSoundSticker: async () => { throw new Error('Channel send must not be attempted.'); } },
+  }, audioStickerParts.stickerMessage, watermarkStickerBytes, originalSoundBytes);
+} catch (error) {
+  channelSoundStickerRejected = /tidak mendukung sound sticker untuk Channel/i.test(error?.message ?? '');
+}
+assert(channelSoundStickerRejected, 'Sound sticker watermark must reject unsupported WhatsApp Channel destinations.');
 const wrappedAudioStickerCommand = {
   message: {
     ephemeralMessage: {
@@ -211,6 +209,11 @@ const viewOnceAudioStickerCommand = {
   },
 };
 assert(getAudioStickerParts(viewOnceAudioStickerCommand)?.audioMessage?.seconds === 7, 'Sticker watermark must detect sound stickers quoted by commands inside view-once wrappers.');
+const rawQuotedSoundSticker = audioStickerFixture.message.extendedTextMessage.contextInfo.quotedMessage;
+const ephemeralQuotedSoundSticker = { ephemeralMessage: { message: rawQuotedSoundSticker } };
+const viewOnceQuotedSoundSticker = { viewOnceMessageV2: { message: rawQuotedSoundSticker } };
+assert(getAudioStickerParts({ message: { extendedTextMessage: { contextInfo: { quotedMessage: ephemeralQuotedSoundSticker } } } })?.audioMessage?.seconds === 7, 'Sticker watermark must unwrap an ephemeral quoted sound sticker.');
+assert(getAudioStickerParts({ message: { extendedTextMessage: { contextInfo: { quotedMessage: viewOnceQuotedSoundSticker } } } })?.audioMessage?.seconds === 7, 'Sticker watermark must unwrap a view-once quoted sound sticker.');
 assert(getAudioStickerParts({ message: { extendedTextMessage: { contextInfo: { quotedMessage: { stickerMessage: {} } } } } }) === null, 'Regular stickers must not be misclassified as audio stickers.');
 
 assert(isSupportedIncomingChat('120363000000000000@g.us'), 'Group message routing must be enabled.');
@@ -394,22 +397,7 @@ assert(isGroupAdminParticipant(adminByLid, '12345@lid'), 'A matching LID admin p
 assert(isGroupAdminParticipant(adminByLid, '628123456789@s.whatsapp.net'), 'A matching PN alias admin participant was not recognized.');
 assert(isGroupAdminParticipant([{ id: '628123456789:4@s.whatsapp.net', admin: 'admin' }], '628123456789@s.whatsapp.net'), 'A device-suffixed PN admin participant was not recognized.');
 assert(!isGroupAdminParticipant([{ id: '628123456789@lid', admin: 'admin' }], '628123456789@s.whatsapp.net'), 'A LID/PN numeric collision incorrectly granted group admin.');
-const channelRelayCapture = {};
-await relayChannelSoundSticker({
-  generateMessageTag: () => 'CHANNEL-STICKER-SMOKE',
-  relayMessage: async (...args) => { channelRelayCapture.args = args; },
-}, '123456789@newsletter', { mimetype: 'image/webp', audioMessage: { mimetype: 'audio/ogg; codecs=opus', seconds: 1 } });
-const [relayJid, relayPayload, relayOptions] = channelRelayCapture.args ?? [];
-assert(relayJid === '123456789@newsletter', 'Sound sticker Channel relay used the wrong destination.');
-assert(relayPayload?.audioStickerMessage?.message?.stickerMessage?.audioMessage, 'Sound sticker Channel envelope is missing audioStickerMessage.');
-assert(relayPayload?.messageContextInfo?.messageSecret?.length === 32, 'Sound sticker Channel envelope has an invalid message secret.');
-assert(relayOptions?.messageId === 'CHANNEL-STICKER-SMOKE', 'Sound sticker Channel relay did not use the generated message tag.');
-assert(relayPayload.audioStickerMessage.message.stickerMessage.audioMessage.seconds === 1, 'Channel sound sticker relay must preserve an integer audio duration.');
-let invalidChannelSoundDurationRejected = false;
-try {
-  await relayChannelSoundSticker({ relayMessage: async () => {} }, '123456789@newsletter', { mimetype: 'image/webp', audioMessage: { mimetype: 'audio/ogg; codecs=opus', seconds: 0 } });
-} catch (error) { invalidChannelSoundDurationRejected = /bilangan bulat 1/.test(error?.message ?? ''); }
-assert(invalidChannelSoundDurationRejected, 'Channel relay accepted a zero-second sound sticker audio payload.');
+
 assertReconnectPolicy();
 assertBoundedCachePolicy();
 await assertProviderHttpClient();
@@ -667,7 +655,6 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-installWAPProtoSoundStickerPatch();
 const config = loadConfig({});
 const registry = await createCommandRegistry();
 const providers = createProviderManager(config);
@@ -893,6 +880,8 @@ assert(soundStickerRoundTrip.audioStickerMessage?.message?.stickerMessage?.audio
 assert(soundStickerRoundTrip.audioStickerMessage?.message?.stickerMessage?.audioMessage?.seconds === 1, 'Sound sticker protobuf must round sub-second AudioMessage duration up to one second.');
 assert(soundStickerRoundTrip.stickerMessage?.audioMessage?.mimetype === 'audio/ogg; codecs=opus', 'Flattened sound sticker compatibility alias is missing.');
 assert(soundStickerRoundTrip.stickerMessage?.stickerEmoji === '🎵', 'Sound sticker emoji WAProto round-trip regression.');
+const normalizedSoundSticker = normalizeMessageContent(soundStickerRoundTrip);
+assert(normalizedSoundSticker?.stickerMessage?.audioMessage?.mimetype === 'audio/ogg; codecs=opus', 'Baileys must normalize audioStickerMessage to stickerMessage without a SkyVerse protobuf patch.');
 assert(typeof downloadResolvedMedia === 'function', 'Central media downloader export is missing.');
 assert(typeof resolveMediaTarget === 'function', 'Media target resolver export is missing.');
 

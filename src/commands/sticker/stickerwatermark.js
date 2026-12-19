@@ -1,9 +1,7 @@
 import {
   downloadContentFromMessage,
   normalizeMessageContent,
-  prepareWAMessageMedia,
 } from '@whiskeysockets/baileys';
-import { relayChannelSoundSticker } from '../../platform/whatsapp/channel-sound-sticker.js';
 import { addExif } from '../../services/media/sticker-metadata.js';
 
 const MAX_SOUND_STICKER_BYTES = 500 * 1024;
@@ -105,76 +103,33 @@ function normalizeSoundStickerSeconds(value) {
   return Math.max(1, Math.min(30, Math.round(Number.isFinite(seconds) && seconds > 0 ? seconds : 1)));
 }
 
-export function buildSoundStickerMessage(stickerData, stickerContent, audioContent) {
-  if (!stickerContent?.stickerMessage || !audioContent?.audioMessage) {
-    throw new Error('Gagal menyiapkan media sound sticker untuk dikirim.');
-  }
-
-  const sourceAudio = stickerData?.audioMessage ?? {};
-  const stickerMessage = {
-    ...stickerContent.stickerMessage,
-    mimetype: 'image/webp',
-    width: Number(stickerData?.width) || 512,
-    height: Number(stickerData?.height) || 512,
-    isAnimated: stickerData?.isAnimated !== false,
-    stickerSentTs: Date.now(),
-    audioMessage: {
-      ...audioContent.audioMessage,
-      mimetype: 'audio/ogg; codecs=opus',
-      seconds: normalizeSoundStickerSeconds(sourceAudio.seconds),
-      ptt: false,
-    },
-  };
-
-  if (stickerData?.stickerEmoji) stickerMessage.stickerEmoji = stickerData.stickerEmoji;
-  return stickerMessage;
-}
-
 export async function sendWatermarkedSoundSticker(ctx, stickerData, stickerBuffer, audioBuffer) {
   const seconds = Number(stickerData?.audioMessage?.seconds);
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 30) {
     throw new Error('Audio sound sticker harus berdurasi 1–30 detik. Audio asli tidak dikirim agar hasil tidak menjadi stiker bisu.');
   }
-  if (audioBuffer.length > 1_000_000) {
-    throw new Error('Audio sound sticker melebihi batas 1 MB. Audio asli tidak dikirim agar hasil tidak menjadi stiker bisu.');
+  if (!isValidOpusStickerAudio(audioBuffer)) {
+    throw new Error('Audio sound sticker tidak valid: wajib berupa OGG/Opus dengan header OpusHead.');
+  }
+  if (audioBuffer.length > MAX_AUDIO_DOWNLOAD_BYTES) {
+    throw new Error('Audio sound sticker melebihi batas 1 MB.');
+  }
+  if (String(ctx.chatId).endsWith('@newsletter') || ctx.chatType === 'channel') {
+    throw new Error('WhatsApp/Baileys tidak mendukung sound sticker untuk Channel. Kirim ke chat pribadi atau grup.');
+  }
+  if (typeof ctx.media?.sendSoundSticker !== 'function') {
+    throw new Error('Helper pengiriman sound sticker SkyVerse tidak tersedia.');
   }
 
-  // For private/group chats, use Baileys native sound-sticker sender.
-  // helper. It creates the exact audioStickerMessage envelope used elsewhere.
-  if (!String(ctx.chatId).endsWith('@newsletter')) {
-    if (typeof ctx.media?.sendSoundSticker !== 'function') {
-      throw new Error('Helper pengiriman sound sticker SkyVerse tidak tersedia.');
-    }
-    return ctx.media.sendSoundSticker(stickerBuffer, audioBuffer, {
-      seconds: normalizeSoundStickerSeconds(stickerData?.audioMessage?.seconds),
-      emoji: stickerData?.stickerEmoji ?? '🎵',
-      width: stickerData?.width,
-      height: stickerData?.height,
-      isAnimated: stickerData?.isAnimated,
-      stickerSentTs: stickerData?.stickerSentTs,
-      sourceAudio: stickerData?.audioMessage,
-    });
-  }
-
-  // Newsletter/Channel requires its dedicated relay envelope and upload JID.
-  const upload = ctx.socket?.waUploadToServer;
-  if (typeof upload !== 'function') {
-    throw new Error('Baileys media uploader tidak tersedia untuk mengirim sound sticker Channel.');
-  }
-
-  const [stickerContent, audioContent] = await Promise.all([
-    prepareWAMessageMedia(
-      { sticker: stickerBuffer, mimetype: 'image/webp' },
-      { upload, jid: ctx.chatId },
-    ),
-    prepareWAMessageMedia(
-      { audio: audioBuffer, mimetype: 'audio/ogg; codecs=opus', ptt: false },
-      { upload, jid: ctx.chatId },
-    ),
-  ]);
-
-  const stickerMessage = buildSoundStickerMessage(stickerData, stickerContent, audioContent);
-  return relayChannelSoundSticker(ctx.socket, ctx.chatId, stickerMessage);
+  // Baileys 7.2.2 owns validation, uploads, and audioStickerMessage encoding.
+  // Keep the original Opus bytes intact and let its native sender build the envelope.
+  return ctx.media.sendSoundSticker(stickerBuffer, audioBuffer, {
+    seconds: normalizeSoundStickerSeconds(seconds),
+    emoji: stickerData?.stickerEmoji ?? '🎵',
+    width: stickerData?.width,
+    height: stickerData?.height,
+    isAnimated: stickerData?.isAnimated,
+  });
 }
 
 export const command = {
