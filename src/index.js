@@ -90,7 +90,7 @@ async function main() {
 
   const ingressCoordinator = createMessageDeduplicator({ ttlMs: 120_000, maxEntries: 20_000 });
   let jadibotManager = null;
-  const createEngine = (primaryRuntime) => createMessageEngine({
+  const createEngine = (primaryRuntime, instanceNumber = null) => createMessageEngine({
     config,
     logger,
     identity,
@@ -104,13 +104,14 @@ async function main() {
     reminders,
     jadibotManager,
     primaryRuntime,
+    instanceNumber,
     ingressCoordinator,
   });
 
   jadibotManager = createJadibotManager({
     config,
     logger,
-    createChildEngine: () => createEngine(false),
+    createChildEngine: (number) => createEngine(false, number),
   });
   const messageEngine = createEngine(true);
   const whatsapp = createWhatsAppConnection({
