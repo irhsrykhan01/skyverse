@@ -257,6 +257,7 @@ export async function createDatabase(databasePath, logger) {
       const result = callback();
       if (result && (typeof result === 'object' || typeof result === 'function')
         && typeof result.then === 'function') {
+        Promise.resolve(result).catch(() => {});
         throw new TypeError('Database transaction hanya menerima callback synchronous; jangan gunakan async/await di dalam transaction.');
       }
       database.exec('COMMIT');
