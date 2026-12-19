@@ -88,6 +88,25 @@ assert(createTicTacToeChallenge('resource-ttt-new@g.us', { player1: 'resource-p3
 assert(getTicTacToeSessionStats().activeChallenges === tttStatsBefore + 1, 'Expired Tic-Tac-Toe challenges must be pruned on new activity.');
 expireTicTacToeChallenge('resource-ttt-new@g.us', undefined, Number.MAX_SAFE_INTEGER);
 
+const saturatedReminderDb = {
+  transaction: (callback) => callback(),
+  get: (sql) => sql.includes('user_jid') ? { total: 0 } : { total: 5_000 },
+  exec: () => {},
+};
+const saturatedReminderService = createReminderService(saturatedReminderDb);
+let reminderCapacityRejected = false;
+try {
+  saturatedReminderService.create({
+    userJid: '628123456789@s.whatsapp.net',
+    chatId: '628123456789@s.whatsapp.net',
+    message: 'resource guard',
+    dueAt: Date.now() + 60_000,
+  });
+} catch (error) {
+  reminderCapacityRejected = /kapasitas pengingat global/i.test(error.message);
+}
+assert(reminderCapacityRejected, 'Reminder service must reject new reminders after reaching its global pending-session limit.');
+
 const typoSuggestions = suggestNameMatches('calculatr', ['calculator', 'calculation', 'menu', 'ping'], 3);
 assert(typoSuggestions[0]?.name === 'calculator' && typoSuggestions[0]?.score > 80, 'Typo helper must rank the closest command and expose a high similarity percentage.');
 assert(typoSuggestions.every((item) => Number.isInteger(item.score) && item.score >= 45 && item.score <= 100), 'Typo helper similarity scores must be bounded percentages.');
