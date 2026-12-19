@@ -335,7 +335,7 @@ export function createJadibotManager({
       throw error;
     });
     for (const item of rootEntries) {
-      if (!item.isDirectory() || !/^62\\d{7,15}$/.test(item.name)) continue;
+      if (!item.isDirectory() || !/^62\d{7,15}$/.test(item.name)) continue;
       const safePath = authPathFor(item.name);
       await rm(safePath, { recursive: true, force: true });
     }
