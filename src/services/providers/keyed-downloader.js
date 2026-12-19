@@ -279,17 +279,9 @@ export function createKeyedDownloaderProvider({
     facebook: (url) => social(url, 'facebook'),
     pinterest: (url) => social(url, 'pinterest'),
     twitter: (url) => social(url, 'twitter'),
-    vimeo: async (url) => {
-      if (!boxKey) throw new Error('BOXLAND_API_KEY belum dikonfigurasi untuk Vimeo.');
-      return boxlandFetch(url, 'vimeo');
-    },
     dailymotion: async (url) => {
       if (!boxKey) throw new Error('BOXLAND_API_KEY belum dikonfigurasi untuk Dailymotion.');
       return boxlandFetch(url, 'dailymotion');
-    },
-    reddit: async (url) => {
-      if (!boxKey) throw new Error('BOXLAND_API_KEY belum dikonfigurasi untuk Reddit.');
-      return boxlandFetch(url, 'reddit');
     },
     likee: async (url) => {
       if (!fastKey) throw new Error('FASTSAVER_API_KEY belum dikonfigurasi untuk Likee.');
