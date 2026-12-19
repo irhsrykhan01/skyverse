@@ -95,7 +95,7 @@ function userInputMessage(error) {
   return prefix ? message.slice(prefix.length).trim() : null;
 }
 
-export function createMessageEngine({ config, logger, identity, registry, repositories, economy, premium, providers, database, attendance, reminders, jadibotManager, primaryRuntime = true, ingressCoordinator = null }) {
+export function createMessageEngine({ config, logger, identity, registry, repositories, economy, premium, providers, database, attendance, reminders, jadibotManager, primaryRuntime = true, instanceNumber = null, ingressCoordinator = null }) {
   const assistant = createSkyVerseAssistant({ config, logger, registry });
   const seen = createMessageDeduplicator({ ttlMs: 60_000, maxEntries: MAX_SEEN_MESSAGES });
   // Ingress idempotency prevents duplicate upsert deliveries from triggering
@@ -826,7 +826,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
     const parsed = parseIncomingMessage(message, config.prefix);
     if (!parsed) return;
-    logger.info(`Dari ${displaySender(senderJid, senderPhoneJid, chatId)} = ${parsed.raw}`, { pid: process.pid, chatId, messageId });
+    logger.info(`${instanceNumber ? '[JadiBot +' + instanceNumber + ']' : '[SkyVerse Utama]'} Dari ${displaySender(senderJid, senderPhoneJid, chatId)} = ${parsed.raw}`, { pid: process.pid, chatId, messageId, instance: instanceNumber ? 'jadibot' : 'primary', instanceNumber });
     const command = registry.resolve(parsed.name);
     if (!command) {
       const suggestions = registry.suggest(parsed.name);
