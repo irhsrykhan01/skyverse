@@ -14,6 +14,12 @@ const MAX_BRATVID_TOTAL_FRAME_BYTES = 96 * 1024 * 1024;
 
 const PROCESS_TIMEOUT_MS = 120_000;
 const PROCESS_KILL_GRACE_MS = 2_000;
+export const MEDIA_OPERATION_TIMEOUTS = Object.freeze({
+  animatedStickerMs: 45_000,
+  soundStickerMs: 60_000,
+  mediaDownloadMs: 45_000,
+  mediaQueueWaitMs: 15_000,
+});
 const MAX_PROCESS_LOG_BYTES = 64 * 1024;
 const MAX_ACTIVE_PROCESSES = 2;
 const MAX_WAITING_PROCESSES = 16;
@@ -200,7 +206,7 @@ function countAnimatedFrames(buffer) {
   return Math.max(1, Math.min(frames, MAX_ANIMATED_FRAMES));
 }
 
-async function withTempMedia(input, outputExtension, buildArgs, maxOutputBytes = MAX_MEDIA_OUTPUT_BYTES) {
+async function withTempMedia(input, outputExtension, buildArgs, maxOutputBytes = MAX_MEDIA_OUTPUT_BYTES, processOptions = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'skyverse-media-'));
   const inputPath = join(dir, 'input.bin');
   const outputPath = join(dir, `output${outputExtension}`);
@@ -212,7 +218,7 @@ async function withTempMedia(input, outputExtension, buildArgs, maxOutputBytes =
     await writeFile(inputPath, input);
     const args = buildArgs(inputPath, outputPath);
     addOutputFileLimit(args, outputPath, maxOutputBytes);
-    await runProcess('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args]);
+    await runProcess('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args], processOptions);
     const output = await readFileBounded(outputPath, maxOutputBytes, 'Hasil konversi media');
     if (output.length < 16) throw new Error('FFmpeg tidak menghasilkan output yang valid.');
     await validateMediaOutput(outputPath, 'Hasil konversi media');
@@ -586,21 +592,34 @@ export function animatedStickerProfiles() {
 
 export async function toAnimatedSticker(buffer) {
   let lastOversizeError = null;
+  const deadline = Date.now() + MEDIA_OPERATION_TIMEOUTS.animatedStickerMs;
   for (const profile of animatedStickerProfiles()) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
     try {
       const output = await withTempMedia(buffer, '.webp', (input, path) => [
         '-i', input, '-t', '6',
         '-vf', `fps=${profile.fps},${stickerSquareFilter()}`,
         '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(profile.quality),
         '-compression_level', '6', '-loop', '0', '-an', '-f', 'webp', path,
-      ], MAX_ANIMATED_STICKER_BYTES);
+      ], MAX_ANIMATED_STICKER_BYTES, {
+        timeoutMs: Math.min(15_000, remainingMs),
+        queueWaitTimeoutMs: Math.min(MEDIA_OPERATION_TIMEOUTS.mediaQueueWaitMs, remainingMs),
+      });
       return throwOversize(output, MAX_ANIMATED_STICKER_BYTES, 'Sticker animasi');
     } catch (error) {
-      if (!/melewati batas ukuran 500 KB/i.test(error.message)) throw error;
-      lastOversizeError = error;
+      if (/melewati batas ukuran 500 KB/i.test(error.message)) {
+        lastOversizeError = error;
+        continue;
+      }
+      if (/melewati batas waktu|antrean pemrosesan media terlalu lama/i.test(error.message)) {
+        lastOversizeError = error;
+        break;
+      }
+      throw error;
     }
   }
-  throw new Error(`Sticker animasi tidak dapat memenuhi batas 500 KB pada resolusi 512x512 setelah kompresi adaptif. ${lastOversizeError?.message ?? ''}`.trim());
+  throw new Error(`Pembuatan stiker animasi mencapai batas waktu/ukuran. SkyVerse menghentikan percobaan adaptif agar command lain tidak tertahan. ${lastOversizeError?.message ?? ''}`.trim());
 }
 const SOUND_STICKER_MAX_FRAMES = 450;
 const SOUND_STICKER_MAX_BYTES = 500 * 1024;
