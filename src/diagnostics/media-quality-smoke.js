@@ -10,6 +10,7 @@ import {
   getMediaProcessStats,
   toGif,
   toCompress,
+  runProcess,
 } from '../services/media/ffmpeg.js';
 
 assert.deepEqual(staticStickerQualityProfiles(), [90, 85, 80, 75, 70, 65, 60, 55]);
@@ -37,6 +38,27 @@ assert.ok(processStats.active >= 0 && processStats.active <= processStats.maxAct
 assert.ok(processStats.waiting >= 0 && processStats.waiting <= processStats.maxWaiting, 'FFmpeg waiting queue exceeded its configured bound.');
 assert.equal(typeof toGif, 'function');
 assert.equal(typeof toCompress, 'function');
+
+// The FFmpeg worker must enforce its active-process limit and expire queued jobs.
+const workerJobs = [
+  runProcess(process.execPath, ['-e', 'setTimeout(() => process.exit(0), 120)']),
+  runProcess(process.execPath, ['-e', 'setTimeout(() => process.exit(0), 120)']),
+];
+let queueTimeoutRejected = false;
+try {
+  await runProcess(process.execPath, ['-e', 'process.exit(0)'], {
+    timeoutMs: 1000,
+    queueWaitTimeoutMs: 10,
+  });
+} catch (error) {
+  queueTimeoutRejected = /antrean pemrosesan media terlalu lama/i.test(error?.message ?? '');
+}
+assert.equal(queueTimeoutRejected, true, 'A media job waiting beyond its queue deadline must be rejected.');
+await Promise.all(workerJobs);
+const drainedWorkerStats = getMediaProcessStats();
+assert.equal(drainedWorkerStats.active, 0, 'FFmpeg worker slots must be released after child processes exit.');
+assert.equal(drainedWorkerStats.waiting, 0, 'Expired FFmpeg jobs must be removed from the queue.');
+
 const registry = await createCommandRegistry();
 for (const name of ['attp', 'togif', 'compress']) {
   assert.ok(registry.resolve(name), `New media command .${name} must be registered.`);
