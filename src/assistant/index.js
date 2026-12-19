@@ -128,7 +128,9 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
     const key = createHash('sha256').update(knowledgeHash + ':' + summary).digest('hex');
     const answer = await generate('Jelaskan error ini kepada pengguna awam. Jangan mengklaim telah memperbaiki error.\n' + summary, key, String(senderJid || chatId), 'error');
     if (!answer) return false;
-    await send(answer); return true;
+    const ownerGuidance = 'Jika command ini masih bermasalah, silakan hubungi Owner SkyVerse melalui *.owner*. Sertakan nama command dan jelaskan kapan error terjadi agar bisa diperiksa dan diperbaiki.';
+    await send(answer + '\\n\\n' + ownerGuidance);
+    return true;
   }
 
   return Object.freeze({ enabled, handleIncoming, explainCommandError, status: () => ({ enabled, model, commandCount: registry.all({ includeHidden: false }).length }) });
