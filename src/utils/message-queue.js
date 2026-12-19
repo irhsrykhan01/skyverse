@@ -30,8 +30,8 @@ export function createFairMessageQueue({
 
       void (async () => {
         try {
-          await run(task, chatId);
-          completed += 1;
+          const result = await run(task, chatId);
+          if (result !== false) completed += 1;
         } catch (error) {
           try { onError(error, chatId, task); } catch {}
         } finally {
@@ -85,6 +85,7 @@ export function createFairMessageQueue({
       enqueuedMessages: enqueued,
       processedMessages: completed,
       rejectedMessages: rejected,
+      droppedMessages: rejected,
     });
   }
 
