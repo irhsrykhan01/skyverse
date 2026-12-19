@@ -7,8 +7,8 @@ import { injectStickerExif } from './sticker-exif.js';
 const MAX_STICKER_BYTES = 500 * 1024;
 const MAX_AUDIO_BYTES = 950 * 1024;
 
-async function run(command, args) {
-  return (await runProcess(command, args)).stdout;
+async function run(command, args, options = {}) {
+  return (await runProcess(command, args, options)).stdout;
 }
 
 async function validateOpusAudio(path, expectedDuration) {
@@ -99,8 +99,10 @@ export async function toChannelSoundSticker(buffer) {
     ];
 
     // Start audio conversion alongside the sticker encode.
-    const audioResultPromise = hasAudio ? run('ffmpeg', audioArgs)
-      .then(async () => {
+    const audioResultPromise = hasAudio ? run('ffmpeg', audioArgs, {
+      timeoutMs: 30_000,
+      queueWaitTimeoutMs: 15_000,
+    }).then(async () => {
         if ((await stat(audioPath)).size > MAX_AUDIO_BYTES) throw new Error('Audio hasil kompresi melewati batas 950 KB.');
         const audio = await readFile(audioPath);
         if (audio.length < 100 || audio.subarray(0, 4).toString('ascii') !== 'OggS') {
