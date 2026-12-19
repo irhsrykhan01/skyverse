@@ -248,14 +248,29 @@ export async function createDatabase(databasePath, logger) {
   }
 
   function transaction(callback) {
-    database.exec('BEGIN IMMEDIATE');
+    if (closed) throw new Error('Database sudah ditutup.');
+    if (typeof callback !== 'function') throw new TypeError('Transaction callback harus berupa fungsi.');
+    let started = false;
     try {
+      database.exec('BEGIN IMMEDIATE');
+      started = true;
       const result = callback();
+      if (result && (typeof result === 'object' || typeof result === 'function')
+        && typeof result.then === 'function') {
+        throw new TypeError('Database transaction hanya menerima callback synchronous; jangan gunakan async/await di dalam transaction.');
+      }
       database.exec('COMMIT');
+      started = false;
       markDirty();
       return result;
     } catch (error) {
-      try { database.exec('ROLLBACK'); } catch {}
+      if (started) {
+        try { database.exec('ROLLBACK'); } catch (rollbackError) {
+          logger.error('Database transaction rollback failed', {
+            error: rollbackError?.message ?? String(rollbackError),
+          });
+        }
+      }
       throw error;
     }
   }
