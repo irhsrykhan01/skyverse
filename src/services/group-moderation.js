@@ -27,6 +27,10 @@ function normalizeSettings(value) {
   };
 }
 
+export function isGroupModerationEnabled(settings) {
+  return Boolean(settings?.antilink || settings?.antispam || settings?.antibadword);
+}
+
 export function createGroupModerationService(repositories, { now = () => Date.now() } = {}) {
   const spamTrackers = new Map();
   const settingsCache = new Map();
