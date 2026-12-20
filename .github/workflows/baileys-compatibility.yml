@@ -1,0 +1,31 @@
+name: Baileys Controlled Compatibility
+
+on:
+  push:
+    branches: ['fix/audit-stabilitas']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22, 24]
+        baileys-version: ['7.2.2', '7.2.4']
+    name: Node ${{ matrix.node-version }} / Baileys ${{ matrix.baileys-version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Install locked project dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install matrix Baileys version without changing lockfile
+        run: npm install --no-save --package-lock=false --no-audit --no-fund "@whiskeysockets/baileys@${{ matrix.baileys-version }}"
+      - name: Confirm installed Baileys version
+        run: npm ls @whiskeysockets/baileys
+      - name: Run Baileys compatibility smoke
+        run: node src/diagnostics/baileys-compatibility-smoke.js
