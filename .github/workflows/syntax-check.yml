@@ -2,7 +2,7 @@ name: SkyVerse Reliability Checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'fix/**']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
       - name: Install media test tools
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg webp
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Check JavaScript syntax
