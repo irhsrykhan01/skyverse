@@ -113,13 +113,18 @@ try {
   assert.ok(frameCountMatch, 'Animated WebP container must expose its frame count.');
   assert.equal(Number(frameCountMatch[1]), 100, 'Animated WebP container must contain 100 frames.');
 
+  // Do not use stream.nb_read_frames here: some FFprobe builds omit that
+  // optional counter even with -count_frames. Enumerate decoded video frames
+  // instead; -select_streams v:0 ensures every entry belongs to the target
+  // video stream, and the frames array is stable across supported FFmpeg lines.
   const fixtureProbe = await runProcess('ffprobe', [
-    '-v', 'error', '-count_frames', '-select_streams', 'v:0',
-    '-show_entries', 'stream=nb_read_frames',
+    '-v', 'error', '-select_streams', 'v:0',
+    '-show_frames', '-show_entries', 'frame=media_type',
     '-of', 'json', animatedWebpPath,
-  ], { timeoutMs: 15_000, queueWaitTimeoutMs: 10_000 });
-  const fixtureStream = JSON.parse(fixtureProbe.stdout).streams?.[0];
-  assert.equal(Number(fixtureStream?.nb_read_frames), 100, 'Animated WebP fixture must decode all frames.');
+  ], { timeoutMs: 30_000, queueWaitTimeoutMs: 10_000 });
+  const fixtureFrames = JSON.parse(fixtureProbe.stdout).frames;
+  assert.ok(Array.isArray(fixtureFrames), 'FFprobe must return decoded video frames.');
+  assert.equal(fixtureFrames.length, 100, 'Animated WebP fixture must decode all frames.');
   await runProcess('ffmpeg', [
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', animatedWebpPath,
     '-map', '0:v:0', '-f', 'null', '-',
