@@ -142,7 +142,7 @@ export function createMessageContext({ socket, message, command, registry, ident
   async function sendPresence(type) { return socket.sendPresenceUpdate(type, chatId); }
   async function resolveStatusTargetJid() {
     const isPhoneJid = (value) => typeof value === 'string'
-      && /^[1-9][0-9]{7,14}@s\\.whatsapp\\.net$/.test(value)
+      && /^[1-9][0-9]{7,14}@s\.whatsapp\.net$/.test(value)
       && !value.includes(':');
     const directCandidates = [
       message?.key?.senderPn,
@@ -152,7 +152,7 @@ export function createMessageContext({ socket, message, command, registry, ident
       refreshedUser?.phone_jid,
       senderPhoneJid,
       storedNumber ? `${storedNumber}@s.whatsapp.net` : null,
-    ].map((value) => typeof value === 'string' ? value.replace(/:\\d+@/, '@') : value);
+    ].map((value) => typeof value === 'string' ? value.replace(/:\d+@/, '@') : value);
     const direct = directCandidates.find(isPhoneJid);
     if (direct) return direct;
 
