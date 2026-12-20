@@ -53,7 +53,7 @@ export function shouldBlockGroupMessage(settings, { metadataAvailable, botIsAdmi
 function buildBadwordPattern(word) {
   const chars = normalizeWord(word).replace(/[^\p{L}\p{N}]/gu, '');
   if (!chars) return null;
-  const body = [...chars].map((char) => char + '+').join('[^\p{L}\p{N}]*');
+  const body = [...chars].map((char) => char + '+').join('[^\\p{L}\\p{N}]*');
   return new RegExp('(?<![\\p{L}\\p{N}])' + body + '(?![\\p{L}\\p{N}])', 'iu');
 }
 
