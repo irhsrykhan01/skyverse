@@ -14,6 +14,29 @@ const oversizedOpusPath = join(directory, 'oversized.ogg');
 const animatedWebpPath = join(directory, 'animated.webp');
 const frameDirectory = join(directory, 'frames');
 
+function parseAnimatedWebpInfo(output) {
+  const canvasMatch = output.match(/Canvas size:\s*(\d+)\s*x\s*(\d+)/i);
+  const frameCountMatch = output.match(/Number of frames:\s*(\d+)/i);
+  assert.ok(canvasMatch, 'Animated WebP container must expose its canvas dimensions.');
+  assert.ok(frameCountMatch, 'Animated WebP container must expose its frame count.');
+  return {
+    width: Number(canvasMatch[1]),
+    height: Number(canvasMatch[2]),
+    frameCount: Number(frameCountMatch[1]),
+  };
+}
+
+async function countDecodedVideoFrames(filePath) {
+  const result = await runProcess('ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', filePath,
+    '-map', '0:v:0', '-f', 'framemd5', '-',
+  ], { timeoutMs: 30_000, queueWaitTimeoutMs: 10_000 });
+  return result.stdout
+    .split(/\r?\n/)
+    .filter((line) => line.trim() && !line.trim().startsWith('#'))
+    .length;
+}
+
 try {
   const bigEndianMetadata = {
     'sticker-pack-name': 'Big-endian pack',
@@ -105,26 +128,16 @@ try {
     timeoutMs: 15_000,
     queueWaitTimeoutMs: 10_000,
   });
-  const canvasMatch = fixtureInfo.stdout.match(/Canvas size:\s*(\d+)\s*x\s*(\d+)/i);
-  const frameCountMatch = fixtureInfo.stdout.match(/Number of frames:\s*(\d+)/i);
-  assert.ok(canvasMatch, 'Animated WebP container must expose its canvas dimensions.');
-  assert.equal(Number(canvasMatch[1]), 512, 'Animated WebP canvas width must be 512.');
-  assert.equal(Number(canvasMatch[2]), 512, 'Animated WebP canvas height must be 512.');
-  assert.ok(frameCountMatch, 'Animated WebP container must expose its frame count.');
-  assert.equal(Number(frameCountMatch[1]), 100, 'Animated WebP container must contain 100 frames.');
+  const fixtureAnimation = parseAnimatedWebpInfo(fixtureInfo.stdout);
+  assert.equal(fixtureAnimation.width, 512, 'Animated WebP canvas width must be 512.');
+  assert.equal(fixtureAnimation.height, 512, 'Animated WebP canvas height must be 512.');
+  assert.equal(fixtureAnimation.frameCount, 100, 'Animated WebP container must contain 100 frames.');
 
-  // Do not use stream.nb_read_frames here: some FFprobe builds omit that
-  // optional counter even with -count_frames. Enumerate decoded video frames
-  // instead; -select_streams v:0 ensures every entry belongs to the target
-  // video stream, and the frames array is stable across supported FFmpeg lines.
-  const fixtureProbe = await runProcess('ffprobe', [
-    '-v', 'error', '-select_streams', 'v:0',
-    '-show_frames', '-show_entries', 'frame=key_frame',
-    '-of', 'json', animatedWebpPath,
-  ], { timeoutMs: 30_000, queueWaitTimeoutMs: 10_000 });
-  const fixtureFrames = JSON.parse(fixtureProbe.stdout).frames;
-  assert.ok(Array.isArray(fixtureFrames), 'FFprobe must return decoded video frames.');
-  assert.equal(fixtureFrames.length, 100, 'Animated WebP fixture must decode all frames.');
+  // Count actual decoded frames with FFmpeg's framemd5 muxer. FFprobe's
+  // nb_read_frames is optional, and FFmpeg builds may not expose WebP frames
+  // through -show_frames even though the decoder can decode the animation.
+  const fixtureDecodedFrameCount = await countDecodedVideoFrames(animatedWebpPath);
+  assert.equal(fixtureDecodedFrameCount, 100, 'Animated WebP fixture must decode all frames.');
   await runProcess('ffmpeg', [
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', animatedWebpPath,
     '-map', '0:v:0', '-f', 'null', '-',
@@ -248,15 +261,23 @@ try {
   assert.equal(capturedSoundSticker.options.height, 512);
   const optimizedPath = join(directory, 'optimized.webp');
   await writeFile(optimizedPath, compressedWebp);
-  const [optimizedMetadata, originalMetadata] = await Promise.all([
-    runProcess('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,nb_read_frames', '-of', 'json', optimizedPath]),
-    runProcess('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,nb_read_frames', '-of', 'json', animatedWebpPath]),
+  const [
+    optimizedMetadata,
+    originalMetadata,
+    optimizedDecodedFrameCount,
+    originalDecodedFrameCount,
+  ] = await Promise.all([
+    runProcess('webpmux', ['-info', optimizedPath]),
+    runProcess('webpmux', ['-info', animatedWebpPath]),
+    countDecodedVideoFrames(optimizedPath),
+    countDecodedVideoFrames(animatedWebpPath),
   ]);
-  const optimizedStream = JSON.parse(optimizedMetadata.stdout).streams[0];
-  const originalStream = JSON.parse(originalMetadata.stdout).streams[0];
-  assert.equal(optimizedStream.width, originalStream.width, 'WebP width must be preserved.');
-  assert.equal(optimizedStream.height, originalStream.height, 'WebP height must be preserved.');
-  assert.equal(Number(optimizedStream.nb_read_frames), Number(originalStream.nb_read_frames), 'Animation frame count must be preserved.');
+  const optimizedAnimation = parseAnimatedWebpInfo(optimizedMetadata.stdout);
+  const originalAnimation = parseAnimatedWebpInfo(originalMetadata.stdout);
+  assert.equal(optimizedAnimation.width, originalAnimation.width, 'WebP canvas width must be preserved.');
+  assert.equal(optimizedAnimation.height, originalAnimation.height, 'WebP canvas height must be preserved.');
+  assert.equal(optimizedAnimation.frameCount, originalAnimation.frameCount, 'Animation container frame count must be preserved.');
+  assert.equal(optimizedDecodedFrameCount, originalDecodedFrameCount, 'Decoded animation frame count must be preserved.');
 
   console.log('Sticker watermark media integration passed: regular metadata, sound metadata with/without hash, metadata preservation through WebP recompression, OGG Opus passthrough, M4A conversion, oversized Opus compression, and native sound-sticker send payload.');
 
