@@ -66,6 +66,8 @@ try {
   const noticeResult = await premium.processNotifications(noticeSocket, now + DAY - 30 * 60 * 1000);
   assert.equal(noticeResult.notified, 1);
   assert.equal(sentNotices.some((item) => item.payload.text.includes('kurang dari 1 jam')), true);
+  assert.equal(sentNotices[0].payload.text.includes('\n'), true, 'Premium notice must contain a real newline.');
+  assert.equal(sentNotices[0].payload.text.includes('\\n'), false, 'Premium notice must not contain a literal escaped newline.');
   const expiryResult = await premium.processNotifications(noticeSocket, now + DAY + 1);
   assert.equal(expiryResult.expired, 1);
   assert.equal(expiryResult.expiryNotified, 1);
