@@ -151,7 +151,8 @@ export function createMessageContext({ socket, message, command, registry, ident
       directPhoneJid,
       refreshedUser?.phone_jid,
       senderPhoneJid,
-    ];
+      storedNumber ? `${storedNumber}@s.whatsapp.net` : null,
+    ].map((value) => typeof value === 'string' ? value.replace(/:\\d+@/, '@') : value);
     const direct = directCandidates.find(isPhoneJid);
     if (direct) return direct;
 
