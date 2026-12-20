@@ -403,14 +403,14 @@ async function ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author, s
       throw new Error('Jumlah frame hasil decode libwebp tidak cocok dengan container WebP sumber.');
     }
 
-    const qualities = [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30];
+    const qualities = [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25, 20, 15, 10, 5];
     let lastSize = sourceBuffer.length;
 
     for (const quality of qualities) {
       await rm(outputPath, { force: true }).catch(() => {});
       await rm(backgroundPath, { force: true }).catch(() => {});
 
-      const args = ['-loop', String(sourceInfo.loopCount)];
+      const args = ['-min_size', '-loop', String(sourceInfo.loopCount)];
       for (let index = 0; index < sourceFrames.length; index += 1) {
         args.push(
           '-lossy',
