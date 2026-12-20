@@ -26,6 +26,37 @@ function parseAnimatedWebpInfo(output) {
   };
 }
 
+function readUInt24LE(buffer, offset) {
+  return buffer[offset] | (buffer[offset + 1] << 8) | (buffer[offset + 2] << 16);
+}
+
+function parseAnimatedWebpBuffer(buffer) {
+  let width = null;
+  let height = null;
+  let frames = 0;
+  let offset = 12;
+
+  while (offset + 8 <= buffer.length) {
+    const type = buffer.subarray(offset, offset + 4).toString('ascii');
+    const size = buffer.readUInt32LE(offset + 4);
+    const payloadOffset = offset + 8;
+    const end = payloadOffset + size;
+    assert.ok(end <= buffer.length, 'WebP chunk must remain inside the RIFF container.');
+
+    if (type === 'VP8X') {
+      assert.ok(size >= 10, 'VP8X header must include canvas dimensions.');
+      width = readUInt24LE(buffer, payloadOffset + 4) + 1;
+      height = readUInt24LE(buffer, payloadOffset + 7) + 1;
+    } else if (type === 'ANMF') {
+      frames += 1;
+    }
+    offset = end + (size & 1);
+  }
+
+  assert.ok(Number.isInteger(width) && Number.isInteger(height), 'Animated WebP must expose its canvas dimensions.');
+  return { width, height, frameCount: frames };
+}
+
 function countAnimationFrames(buffer) {
   let offset = 12;
   let frames = 0;
@@ -253,7 +284,7 @@ try {
   assert.equal(compressedWebp.subarray(8, 12).toString('ascii'), 'WEBP');
   const compressedMetadata = await readStickerMetadata(compressedWebp);
   assert.equal(compressedMetadata['sticker-pack-id'], 'compressed-sound-id');
-  assert.equal(compressedMetadata['sound-sha256'], finalAudioHash, 'FFmpeg recompression must not retain a stale audio hash.');
+  assert.equal(compressedMetadata['sound-sha256'], finalAudioHash, 'Animated WebP recompression must not retain a stale audio hash.');
   assert.equal(compressedMetadata['custom-preserved-field'], 'survives-libwebp');
   assert.equal(compressedMetadata['sticker-pack-name'], 'SkyVerse Test');
   assert.equal(compressedMetadata['sticker-pack-publisher'], 'SkyVerse CI');
@@ -276,19 +307,12 @@ try {
   assert.equal(capturedSoundSticker.options.height, 512);
   const optimizedPath = join(directory, 'optimized.webp');
   await writeFile(optimizedPath, compressedWebp);
-  const [
-    optimizedMetadata,
-    originalMetadata,
-    optimizedDecodedFrameCount,
-    originalDecodedFrameCount,
-  ] = await Promise.all([
-    runProcess('webpmux', ['-info', optimizedPath]),
-    runProcess('webpmux', ['-info', animatedWebpPath]),
+  const optimizedAnimation = parseAnimatedWebpBuffer(compressedWebp);
+  const originalAnimation = fixtureAnimation;
+  const [optimizedDecodedFrameCount, originalDecodedFrameCount] = await Promise.all([
     decodeAnimatedWebpFrames(optimizedPath, join(directory, 'decoded-optimized-frames'), 'optimized-'),
     decodeAnimatedWebpFrames(animatedWebpPath, join(directory, 'decoded-original-frames'), 'original-'),
   ]);
-  const optimizedAnimation = parseAnimatedWebpInfo(optimizedMetadata.stdout);
-  const originalAnimation = parseAnimatedWebpInfo(originalMetadata.stdout);
   assert.equal(optimizedAnimation.width, originalAnimation.width, 'WebP canvas width must be preserved.');
   assert.equal(optimizedAnimation.height, originalAnimation.height, 'WebP canvas height must be preserved.');
   assert.equal(optimizedAnimation.frameCount, originalAnimation.frameCount, 'Animation container frame count must be preserved.');
