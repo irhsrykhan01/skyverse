@@ -175,9 +175,7 @@ export async function ensureStickerOpusAudio(sourceBuffer) {
     const isOggOpus = sourceBuffer.subarray(0, 4).toString('ascii') === 'OggS'
       && sourceBuffer.subarray(0, 512).includes(Buffer.from('OpusHead', 'ascii'))
       && probe.formats.includes('ogg')
-      && probe.stream?.codec_name === 'opus'
-      && Number(probe.stream?.sample_rate) === 48000
-      && Number(probe.stream?.channels) === 1;
+      && probe.stream?.codec_name === 'opus';
 
     let audioBuffer = sourceBuffer;
     if (!isOggOpus) {
