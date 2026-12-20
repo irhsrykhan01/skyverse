@@ -65,8 +65,7 @@ export function parseStickerExif(exifBuffer) {
     }
 
     const jsonText = exifBuffer.subarray(valueOffset, valueOffset + byteLength)
-      .toString('utf8')
-      .replace(/\\0+$/u, '');
+      .toString('utf8');
     let metadata;
     try {
       metadata = JSON.parse(jsonText);
@@ -121,7 +120,9 @@ export async function addExif(buffer, {
     const image = new WebP.Image();
     await image.load(buffer);
 
-    const existing = metadataOverride ?? await readStickerMetadata(buffer);
+    const existing = metadataOverride !== undefined
+      ? metadataOverride
+      : await readStickerMetadata(buffer);
     const metadata = {
       ...DEFAULT_METADATA,
       ...(existing && typeof existing === 'object' ? existing : {}),
