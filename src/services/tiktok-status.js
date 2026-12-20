@@ -118,7 +118,7 @@ export function createStatusCache({ cachePath = './data/tiktok-status-cache.json
 
   async function persist() {
     const snapshot = JSON.stringify(cache ?? {});
-    writeQueue = writeQueue.then(async () => {
+    writeQueue = writeQueue.catch(() => {}).then(async () => {
       await mkdir(dirname(cachePath), { recursive: true });
       const temporaryPath = cachePath + '.tmp';
       await writeFile(temporaryPath, snapshot, 'utf8');
@@ -204,7 +204,8 @@ export function createTikTokStatusService({
   }
 
   async function getFeed({ keyword = null, count = 20 } = {}) {
-    const endpoint = new URL(keyword ? 'feed/search' : 'feed/list', apiBaseUrl);
+    const normalizedBaseUrl = String(apiBaseUrl).endsWith('/') ? String(apiBaseUrl) : String(apiBaseUrl) + '/';
+    const endpoint = new URL(keyword ? 'feed/search' : 'feed/list', normalizedBaseUrl);
     endpoint.search = new URLSearchParams({
       ...(keyword ? { keywords: String(keyword).trim() } : {}),
       region: 'ID',
@@ -217,6 +218,7 @@ export function createTikTokStatusService({
     const until = cooldowns.get(userJid) ?? 0;
     const remaining = until - now();
     if (remaining > 0) return { allowed: false, remainingMs: remaining };
+    if (until) cooldowns.delete(userJid);
     return { allowed: true, remainingMs: 0 };
   }
 
