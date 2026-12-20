@@ -29,6 +29,6 @@ export const command = {
       'Tindakan pelanggaran: hapus pesan + warning; warning ke-6 memicu auto-kick.',
       '',
       'Aktifkan/nonaktifkan dengan .antilink, .antispam, .antibadword, .anticaps, .antimention, atau .antiduplicate.',
-    ].join('\\n'));
+    ].join('\n'));
   },
 };
