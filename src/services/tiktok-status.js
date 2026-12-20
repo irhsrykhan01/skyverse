@@ -24,8 +24,8 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function clampStatusCount(value, fallback = 3) {
   const parsed = Number.parseInt(String(value ?? ''), 10);
-  if (!Number.isFinite(parsed)) return Math.max(1, Math.min(5, fallback));
-  return Math.max(1, Math.min(5, parsed));
+  if (!Number.isFinite(parsed)) return Math.max(1, Math.min(10, fallback));
+  return Math.max(1, Math.min(10, parsed));
 }
 
 export function normalizeTikwmUrl(value) {
