@@ -248,10 +248,22 @@ export function createTikTokStatusService({
       if (!response.ok) throw new Error(`Gagal mengunduh video TikTok (HTTP ${response.status}).`);
       const declaredSize = Number(response.headers.get('content-length') ?? 0);
       if (declaredSize > MAX_DOWNLOAD_BYTES) throw new Error('Ukuran video sumber terlalu besar untuk diproses.');
-      const buffer = Buffer.from(await response.arrayBuffer());
-      if (buffer.length < MIN_OUTPUT_BYTES || buffer.length > MAX_DOWNLOAD_BYTES) {
-        throw new Error('Ukuran video sumber tidak valid atau terlalu besar.');
+      const chunks = [];
+      let downloadedBytes = 0;
+      if (!response.body) throw new Error('Stream video TikTok kosong.');
+      for await (const chunk of response.body) {
+        const part = Buffer.from(chunk);
+        downloadedBytes += part.length;
+        if (downloadedBytes > MAX_DOWNLOAD_BYTES) {
+          await response.body.cancel?.().catch(() => {});
+          throw new Error('Ukuran video sumber melewati batas unduhan 100 MB.');
+        }
+        chunks.push(part);
       }
+      if (downloadedBytes < MIN_OUTPUT_BYTES) {
+        throw new Error('Ukuran video sumber tidak valid atau terlalu kecil.');
+      }
+      const buffer = Buffer.concat(chunks, downloadedBytes);
       await writeFile(rawPath, buffer);
 
       const probe = await runProcess('ffprobe', [
