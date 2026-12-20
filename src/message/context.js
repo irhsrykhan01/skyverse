@@ -203,8 +203,8 @@ export function createMessageContext({ socket, message, command, registry, ident
 
     if (typeof socket?.onWhatsApp === 'function') {
       const phoneCandidates = directCandidates
-        .filter((value) => typeof value === 'string')
-        .map((value) => value.replace(/@s\.whatsapp\.net$/i, '').replace(/\D/g, ''))
+        .filter((value) => typeof value === 'string' && value.endsWith('@s.whatsapp.net'))
+        .map((value) => value.split('@')[0].split(':')[0].replace(/\D/g, ''))
         .filter((value) => /^[1-9][0-9]{7,14}$/.test(value));
       for (const number of phoneCandidates) {
         try {
