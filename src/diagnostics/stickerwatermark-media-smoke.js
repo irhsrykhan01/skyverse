@@ -254,7 +254,7 @@ try {
   const compressedMetadata = await readStickerMetadata(compressedWebp);
   assert.equal(compressedMetadata['sticker-pack-id'], 'compressed-sound-id');
   assert.equal(compressedMetadata['sound-sha256'], finalAudioHash, 'FFmpeg recompression must not retain a stale audio hash.');
-  assert.equal(compressedMetadata['custom-preserved-field'], 'survives-ffmpeg');
+  assert.equal(compressedMetadata['custom-preserved-field'], 'survives-libwebp');
   assert.equal(compressedMetadata['sticker-pack-name'], 'SkyVerse Test');
   assert.equal(compressedMetadata['sticker-pack-publisher'], 'SkyVerse CI');
 
