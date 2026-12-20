@@ -386,7 +386,6 @@ async function ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author, s
   const directory = await mkdtemp(join(tmpdir(), 'skyverse-stickerwatermark-webp-'));
   const inputPath = join(directory, 'source.webp');
   const outputPath = join(directory, 'optimized.webp');
-  const backgroundPath = join(directory, 'optimized-background.webp');
 
   try {
     await writeFile(inputPath, sourceBuffer);
@@ -408,7 +407,6 @@ async function ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author, s
 
     for (const quality of qualities) {
       await rm(outputPath, { force: true }).catch(() => {});
-      await rm(backgroundPath, { force: true }).catch(() => {});
 
       const args = ['-min_size', '-loop', String(sourceInfo.loopCount)];
       for (let index = 0; index < sourceFrames.length; index += 1) {
@@ -427,15 +425,10 @@ async function ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author, s
         queueWaitTimeoutMs: 15_000,
       });
 
-      // img2webp preserves per-frame timing and loop count. Restore the
-      // source canvas background separately because it is an ANIM property.
-      await runProcess('webpmux', [
-        '-set', 'bgcolor', sourceInfo.backgroundColor,
-        outputPath,
-        '-o', backgroundPath,
-      ], { timeoutMs: 15_000, queueWaitTimeoutMs: 10_000 });
-
-      const candidate = await readFile(backgroundPath);
+      // img2webp preserves per-frame timing, loop count, and its default
+      // animation background. Read the encoder output directly; webpmux
+      // cannot reliably re-mux every valid img2webp animation build.
+      const candidate = await readFile(outputPath);
       lastSize = candidate.length;
       if (candidate.length > MAX_SOUND_STICKER_BYTES) continue;
 
@@ -450,7 +443,7 @@ async function ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author, s
       }
 
       const decodedCandidateFrames = await dumpAnimatedWebpFrames(
-        backgroundPath,
+        outputPath,
         join(directory, 'optimized-frames-' + quality),
         'optimized-',
       );
