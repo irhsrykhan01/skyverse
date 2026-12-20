@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runProcess } from '../services/media/ffmpeg.js';
@@ -71,9 +71,7 @@ try {
   assert.equal(compressedWebp.subarray(0, 4).toString('ascii'), 'RIFF');
   assert.equal(compressedWebp.subarray(8, 12).toString('ascii'), 'WEBP');
   const optimizedPath = join(directory, 'optimized.webp');
-  const optimizedProbe = join(directory, 'optimized-probe.json');
-  const originalProbePath = join(directory, 'original-probe.json');
-  await import('node:fs/promises').then(({ writeFile }) => writeFile(optimizedPath, compressedWebp));
+  await writeFile(optimizedPath, compressedWebp);
   const [optimizedMetadata, originalMetadata] = await Promise.all([
     runProcess('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,nb_read_frames', '-of', 'json', optimizedPath]),
     runProcess('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,nb_read_frames', '-of', 'json', animatedWebpPath]),
