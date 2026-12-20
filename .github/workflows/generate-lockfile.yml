@@ -1,0 +1,60 @@
+name: Generate npm lockfile
+
+on:
+  push:
+    branches:
+      - fix/audit-stabilitas
+    paths:
+      - .github/workflows/generate-lockfile.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: generate-npm-lockfile
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out audit branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/audit-stabilitas
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Record toolchain
+        run: |
+          node --version
+          npm --version
+          npm config get registry
+
+      - name: Generate lockfile with npm
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Validate lockfile with npm ci
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify repository checks
+        run: npm run check
+
+      - name: Commit generated lockfile
+        run: |
+          test -s package-lock.json
+          node --input-type=module -e "const lock = JSON.parse(require('node:fs').readFileSync('package-lock.json', 'utf8')); if (lock.lockfileVersion !== 3) throw new Error('Expected npm lockfileVersion 3'); if (lock.name !== 'skyverse') throw new Error('Unexpected lockfile package name'); console.log('Validated npm lockfileVersion:', lock.lockfileVersion)"
+          git diff --check
+          git diff --exit-code -- package.json
+          git add package-lock.json
+          if git diff --cached --quiet; then
+            echo "No package-lock.json changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build: add npm-generated dependency lockfile"
+          git push origin HEAD:refs/heads/fix/audit-stabilitas
