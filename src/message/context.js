@@ -15,7 +15,7 @@ export function resolveSenderJid(message, socket) {
 export function resolveSenderPhoneJid(message, senderJid, resolveLidPhoneJid) {
   const key = message?.key ?? {};
   const isPhoneJid = (value) => typeof value === 'string' && value.endsWith('@s.whatsapp.net');
-  const directPhoneJid = [key.participantAlt, key.remoteJidAlt, senderJid].find(isPhoneJid);
+  const directPhoneJid = [key.senderPn, key.participantAlt, key.remoteJidAlt, senderJid].find(isPhoneJid);
   if (directPhoneJid) return directPhoneJid;
 
   const mappedPhoneJid = resolveLidPhoneJid?.(senderJid);
@@ -140,6 +140,41 @@ export function createMessageContext({ socket, message, command, registry, ident
   async function react(emoji = '👍') { return socket.sendMessage(chatId, { react: { text: emoji, key: message.key } }); }
   async function read() { if (message.key?.id) return socket.readMessages([message.key]); }
   async function sendPresence(type) { return socket.sendPresenceUpdate(type, chatId); }
+  async function resolveStatusTargetJid() {
+    const isPhoneJid = (value) => typeof value === 'string'
+      && /^[1-9][0-9]{7,14}@s\\.whatsapp\\.net$/.test(value)
+      && !value.includes(':');
+    const directCandidates = [
+      message?.key?.senderPn,
+      message?.key?.participantAlt,
+      message?.key?.remoteJidAlt,
+      directPhoneJid,
+      refreshedUser?.phone_jid,
+      senderPhoneJid,
+    ];
+    const direct = directCandidates.find(isPhoneJid);
+    if (direct) return direct;
+
+    const lidCandidates = [
+      senderJid,
+      message?.key?.participant,
+      message?.key?.remoteJid,
+      message?.key?.participantAlt,
+      message?.key?.remoteJidAlt,
+    ].filter((jid) => typeof jid === 'string' && jid.endsWith('@lid'));
+
+    for (const lid of lidCandidates) {
+      try {
+        const mapped = await socket?.signalRepository?.lidMapping?.getPNForLID?.(lid);
+        if (isPhoneJid(mapped)) return mapped;
+      } catch {
+        // An unavailable or incomplete LID mapping must fail closed.
+      }
+      const cached = resolveLidPhoneJid?.(lid);
+      if (isPhoneJid(cached)) return cached;
+    }
+    return null;
+  }
   async function downloadMedia(targetMessage = message, options = {}) { return downloadResolvedMedia({ socket, message: targetMessage, retries: 2, logger: console, preferMessage: options.preferMessage === true }); }
   async function sendMedia(buffer, type, options = {}) {
     const payload = buildMediaPayload(buffer, type, options);
@@ -186,7 +221,7 @@ export function createMessageContext({ socket, message, command, registry, ident
     chatId, chatType, senderJid, senderPhoneJid, senderNumber: userNumber,
     user: refreshedUser, isGroup, isChannel, isBroadcast, isPrivate, isOwner, isPremium,
     capabilities, getGroupMetadata, isAdmin, permissionLevel, reply, react, read, sendPresence,
-    getNewsletterReplyTarget, group, newsletter, calculate,
+    getNewsletterReplyTarget, resolveStatusTargetJid, group, newsletter, calculate,
     attendance, scheduleAttendance, cachePollMessage: (pollMessage) => socket.skyverseCacheMessage?.(pollMessage),
     media: Object.freeze({ toMp3, toImage, toVideo, toGifPlayback, toCompress, toSticker, toAnimatedSticker, toAnimatedStickerFromFrames, toSoundSticker, toChannelSoundSticker, toChannelSoundStickerFromBuffers, toVoiceNote, toHd, toStickerWatermark, getProcessStats: getMediaProcessStats, download: downloadMedia, send: sendMedia, sendSoundSticker }),
   });
