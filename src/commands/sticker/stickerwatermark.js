@@ -127,7 +127,7 @@ function normalizeSoundStickerSeconds(value) {
   return Math.max(1, Math.min(30, Math.round(Number.isFinite(seconds) && seconds > 0 ? seconds : 1)));
 }
 
-export async function sendWatermarkedSoundSticker(ctx, stickerBuffer, audioBuffer, audioData) {
+export async function sendWatermarkedSoundSticker(ctx, stickerData, stickerBuffer, audioBuffer, audioData) {
   const seconds = Number(audioData?.seconds);
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 30) {
     throw new Error('Audio sound sticker harus berdurasi 1–30 detik. Audio asli tidak dikirim agar hasil tidak menjadi stiker bisu.');
@@ -149,8 +149,10 @@ export async function sendWatermarkedSoundSticker(ctx, stickerBuffer, audioBuffe
   // Keep the original Opus bytes intact and let its native sender build the envelope.
   return ctx.media.sendSoundSticker(stickerBuffer, audioBuffer, {
     seconds: normalizeSoundStickerSeconds(seconds),
-    emoji: '🎵',
-    isAnimated: false,
+    emoji: stickerData?.stickerEmoji ?? '🎵',
+    width: stickerData?.width,
+    height: stickerData?.height,
+    isAnimated: Boolean(stickerData?.isAnimated),
   });
 }
 
@@ -194,6 +196,7 @@ export const command = {
 
         await sendWatermarkedSoundSticker(
           ctx,
+          audioSticker.stickerMessage,
           watermarkedSticker,
           parts.audioBuffer,
           audioSticker.audioMessage,
