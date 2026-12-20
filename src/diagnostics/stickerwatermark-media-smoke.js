@@ -26,14 +26,15 @@ function parseAnimatedWebpInfo(output) {
   };
 }
 
-async function countDecodedVideoFrames(filePath) {
-  const result = await runProcess('ffmpeg', [
-    '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', filePath,
-    '-map', '0:v:0', '-f', 'framemd5', '-',
+async function decodeAnimatedWebpFrames(filePath, outputDirectory, prefix) {
+  await mkdir(outputDirectory, { recursive: true });
+  await runProcess('anim_dump', [
+    '-folder', outputDirectory,
+    '-prefix', prefix,
+    filePath,
   ], { timeoutMs: 30_000, queueWaitTimeoutMs: 10_000 });
-  return result.stdout
-    .split(/\r?\n/)
-    .filter((line) => line.trim() && !line.trim().startsWith('#'))
+  return (await readdir(outputDirectory))
+    .filter((name) => name.startsWith(prefix) && name.endsWith('.png'))
     .length;
 }
 
@@ -133,10 +134,14 @@ try {
   assert.equal(fixtureAnimation.height, 512, 'Animated WebP canvas height must be 512.');
   assert.equal(fixtureAnimation.frameCount, 100, 'Animated WebP container must contain 100 frames.');
 
-  // Count actual decoded frames with FFmpeg's framemd5 muxer. FFprobe's
-  // nb_read_frames is optional, and FFmpeg builds may not expose WebP frames
-  // through -show_frames even though the decoder can decode the animation.
-  const fixtureDecodedFrameCount = await countDecodedVideoFrames(animatedWebpPath);
+  // Use libwebp's animation decoder. FFmpeg 8's still-image WebP decoder
+  // skips ANIM/ANMF chunks, so FFprobe/FFmpeg frame counters cannot validate
+  // animated WebP in this CI environment.
+  const fixtureDecodedFrameCount = await decodeAnimatedWebpFrames(
+    animatedWebpPath,
+    join(directory, 'decoded-source-frames'),
+    'source-',
+  );
   assert.equal(fixtureDecodedFrameCount, 100, 'Animated WebP fixture must decode all frames.');
   await runProcess('ffmpeg', [
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', animatedWebpPath,
@@ -269,8 +274,8 @@ try {
   ] = await Promise.all([
     runProcess('webpmux', ['-info', optimizedPath]),
     runProcess('webpmux', ['-info', animatedWebpPath]),
-    countDecodedVideoFrames(optimizedPath),
-    countDecodedVideoFrames(animatedWebpPath),
+    decodeAnimatedWebpFrames(optimizedPath, join(directory, 'decoded-optimized-frames'), 'optimized-'),
+    decodeAnimatedWebpFrames(animatedWebpPath, join(directory, 'decoded-original-frames'), 'original-'),
   ]);
   const optimizedAnimation = parseAnimatedWebpInfo(optimizedMetadata.stdout);
   const originalAnimation = parseAnimatedWebpInfo(originalMetadata.stdout);
