@@ -17,6 +17,7 @@ import { isMathQuizReply, answerMathQuiz } from '../games/mathquiz.js';
 import { formatCommandError } from '../utils/errors.js';
 import { reportError } from '../utils/error-handler.js';
 import { createMessageDeduplicator } from '../utils/idempotency.js';
+import { createIngressDeduplicationKey } from './ingress.js';
 import { createFairMessageQueue } from '../utils/message-queue.js';
 import { isGameSessionReply, handleGameSessionReply } from '../games/manager.js';
 import { createGroupModerationService, isGroupModerationEnabled, shouldBlockGroupMessage } from '../services/group-moderation.js';
@@ -1046,7 +1047,12 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       for (const message of messages ?? []) {
         const incomingChatId = message?.key?.remoteJid;
         const incomingMessageId = message?.key?.id;
-        if (incomingChatId && incomingMessageId && !ingressSeen.claim(`${incomingChatId}:${incomingMessageId}`)) {
+        if (incomingChatId && incomingMessageId && !ingressSeen.claim(createIngressDeduplicationKey({
+          primaryRuntime,
+          instanceNumber,
+          chatId: incomingChatId,
+          messageId: incomingMessageId,
+        }))) {
           logger.debug('Duplicate WhatsApp message delivery ignored at ingress.', {
             chatId: incomingChatId,
             messageId: incomingMessageId,
