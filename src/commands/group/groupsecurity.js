@@ -17,10 +17,18 @@ export const command = {
       'Anti-link: ' + state(settings.antilink),
       'Anti-spam: ' + state(settings.antispam),
       'Anti-badword: ' + state(settings.antibadword),
+      'Anti-caps: ' + state(settings.anticaps),
+      'Anti-mention: ' + state(settings.antimention),
+      'Anti-duplicate: ' + state(settings.antiduplicate),
       'Kata terlarang: ' + settings.badwords.length + ' (bawaan: ' + settings.defaultBadwordCount + ')',
       '',
-      'Batas anti-spam: 5 pesan / 8 detik.',
-      'Tindakan: hapus pesan + warning; warning ke-6 memicu auto-kick.',
-    ].join('\n'));
+      'Anti-spam: 5 pesan / 8 detik.',
+      'Anti-duplicate: 3 pesan identik / 30 detik.',
+      'Anti-mention: 5 mention unik atau lebih.',
+      'Anti-caps: minimal 15 huruf dengan 80% kapital.',
+      'Tindakan pelanggaran: hapus pesan + warning; warning ke-6 memicu auto-kick.',
+      '',
+      'Aktifkan/nonaktifkan dengan .antilink, .antispam, .antibadword, .anticaps, .antimention, atau .antiduplicate.',
+    ].join('\\n'));
   },
 };
