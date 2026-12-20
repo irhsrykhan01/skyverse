@@ -164,6 +164,7 @@ export function createMessageContext({ socket, message, command, registry, ident
       message?.key?.remoteJidAlt,
     ].filter((jid) => typeof jid === 'string' && jid.endsWith('@lid'));
 
+    const storedContactNumbers = new Set();
     const contactCollections = [
       socket?.store?.contacts,
       socket?.contacts,
@@ -186,6 +187,11 @@ export function createMessageContext({ socket, message, command, registry, ident
           .map((value) => typeof value === 'string' ? value.replace(/:\d+@/, '@') : value)
           .find(isPhoneJid);
         if (contactPhone) return contactPhone;
+        for (const value of contactCandidates) {
+          if (typeof value !== 'string' || value.includes('@')) continue;
+          const digits = value.replace(/\D/g, '');
+          if (/^[1-9][0-9]{7,14}$/.test(digits)) storedContactNumbers.add(digits);
+        }
       }
       try {
         const mapped = await socket?.signalRepository?.lidMapping?.getPNForLID?.(lid);
@@ -202,10 +208,13 @@ export function createMessageContext({ socket, message, command, registry, ident
     }
 
     if (typeof socket?.onWhatsApp === 'function') {
-      const phoneCandidates = directCandidates
-        .filter((value) => typeof value === 'string' && value.endsWith('@s.whatsapp.net'))
-        .map((value) => value.split('@')[0].split(':')[0].replace(/\D/g, ''))
-        .filter((value) => /^[1-9][0-9]{7,14}$/.test(value));
+      const phoneCandidates = new Set([
+        ...storedContactNumbers,
+        ...directCandidates
+          .filter((value) => typeof value === 'string' && value.endsWith('@s.whatsapp.net'))
+          .map((value) => value.split('@')[0].split(':')[0].replace(/\D/g, ''))
+          .filter((value) => /^[1-9][0-9]{7,14}$/.test(value)),
+      ]);
       for (const number of phoneCandidates) {
         try {
           const results = await socket.onWhatsApp(number);
