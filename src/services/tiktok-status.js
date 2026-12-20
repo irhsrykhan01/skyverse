@@ -102,6 +102,13 @@ export function createStatusCache({ cachePath = './data/tiktok-status-cache.json
         continue;
       }
       for (const [id, timestamp] of Object.entries(entries)) {
+        if (id === '__statusMessages' && timestamp && typeof timestamp === 'object') {
+          for (const [messageId, sentAt] of Object.entries(timestamp)) {
+            if (!Number.isFinite(Number(sentAt)) || Number(sentAt) < cutoff) delete timestamp[messageId];
+          }
+          if (!Object.keys(timestamp).length) delete entries[id];
+          continue;
+        }
         if (!Number.isFinite(Number(timestamp)) || Number(timestamp) < cutoff) delete entries[id];
       }
       if (!Object.keys(entries).length) delete cache[user];
@@ -137,6 +144,20 @@ export function createStatusCache({ cachePath = './data/tiktok-status-cache.json
       prune();
       const seen = cache[userJid] ?? {};
       return videos.filter((video) => !seen[video.id]);
+    },
+    async recordStatusMessage(userJid, messageId) {
+      if (!messageId) return;
+      await load();
+      prune();
+      cache[userJid] ??= {};
+      cache[userJid].__statusMessages ??= {};
+      cache[userJid].__statusMessages[String(messageId)] = now();
+      await persist();
+    },
+    async getStatusMessages(userJid) {
+      await load();
+      prune();
+      return Object.keys(cache[userJid]?.__statusMessages ?? {});
     },
     async cleanup() {
       await load();
