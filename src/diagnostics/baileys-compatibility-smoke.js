@@ -23,7 +23,7 @@ import { createRichMessage, sendRichMessage } from '../platform/whatsapp/rich.js
 const installedPackage = JSON.parse(
   await readFile(join(process.cwd(), 'node_modules/@whiskeysockets/baileys/package.json'), 'utf8'),
 );
-assert.match(installedPackage.version, /^7\\.2\\.[24]$/);
+assert.match(installedPackage.version, /^7\.2\.[24]$/);
 
 for (const [name, value] of Object.entries({
   Browsers,
