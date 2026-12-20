@@ -90,7 +90,7 @@ try {
     '-compression_level', '6', join(frameDirectory, 'frame-%03d.webp'),
   ], { timeoutMs: 60_000, queueWaitTimeoutMs: 15_000 });
   const framePaths = (await readdir(frameDirectory))
-    .filter((name) => /^frame-\\d{3}\\.webp$/.test(name))
+    .filter((name) => /^frame-\d{3}\.webp$/.test(name))
     .sort()
     .map((name) => join(frameDirectory, name));
   assert.equal(framePaths.length, 100, 'Animated WebP fixture must contain all 100 source frames.');
