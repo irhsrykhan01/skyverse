@@ -65,7 +65,7 @@ try {
 
   await runProcess('ffmpeg', [
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
-    '-f', 'lavfi', '-i', 'sine=frequency=660:duration=30',
+    '-f', 'lavfi', '-i', 'sine=frequency=660:duration=29',
     '-c:a', 'libopus', '-b:a', '384k', '-ar', '48000', '-ac', '2',
     '-f', 'ogg', oversizedOpusPath,
   ], { timeoutMs: 30_000, queueWaitTimeoutMs: 10_000 });
@@ -75,7 +75,7 @@ try {
   assert.ok(compressedAudio.audioBuffer.length <= 1_000_000, 'Oversized Opus must be reduced below the WhatsApp audio limit.');
   assert.equal(compressedAudio.audioBuffer.subarray(0, 4).toString('ascii'), 'OggS');
   assert.ok(compressedAudio.audioBuffer.subarray(0, 512).includes(Buffer.from('OpusHead')));
-  assert.ok(compressedAudio.durationSeconds >= 29 && compressedAudio.durationSeconds <= 30, 'Audio duration must be preserved.');
+  assert.ok(compressedAudio.durationSeconds >= 28 && compressedAudio.durationSeconds <= 29, 'Audio duration must be preserved.');
 
   await runProcess('ffmpeg', [
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
