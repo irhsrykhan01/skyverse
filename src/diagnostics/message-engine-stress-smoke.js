@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createFairMessageQueue } from '../utils/message-queue.js';
 import { createMessageDeduplicator } from '../utils/idempotency.js';
+import { createIngressDeduplicationKey } from '../message/ingress.js';
 
 let clock = 1_000;
 const dedupe = createMessageDeduplicator({ ttlMs: 60_000, maxEntries: 20_000, now: () => clock });
@@ -11,6 +12,40 @@ assert.equal(dedupe.claim('group@g.us:one-message-id'), false);
 assert.equal(dedupe.claim('another-group@g.us:one-message-id'), true, 'The same message ID in a different chat must remain independent.');
 clock += 60_001;
 assert.equal(dedupe.claim('group@g.us:one-message-id'), true, 'Expired idempotency keys must become reusable.');
+
+// All runtimes may share one bounded coordinator, but message identity must be
+// scoped to the WhatsApp account that received it. A message ID seen by the
+// primary account must not suppress the same ID delivered to a JadiBot account.
+let ingressClock = 10_000;
+const sharedIngress = createMessageDeduplicator({ ttlMs: 120_000, maxEntries: 20_000, now: () => ingressClock });
+const primaryKey = createIngressDeduplicationKey({
+  primaryRuntime: true,
+  chatId: '120363000000000000@g.us',
+  messageId: 'same-message-id',
+});
+const childOneKey = createIngressDeduplicationKey({
+  primaryRuntime: false,
+  instanceNumber: '6281111111111',
+  chatId: '120363000000000000@g.us',
+  messageId: 'same-message-id',
+});
+const childTwoKey = createIngressDeduplicationKey({
+  primaryRuntime: false,
+  instanceNumber: '6282222222222',
+  chatId: '120363000000000000@g.us',
+  messageId: 'same-message-id',
+});
+assert.notEqual(primaryKey, childOneKey, 'Primary and JadiBot ingress keys must be isolated.');
+assert.notEqual(childOneKey, childTwoKey, 'Different JadiBot accounts must have independent ingress keys.');
+assert.equal(sharedIngress.claim(primaryKey), true, 'Primary must accept its first delivery.');
+assert.equal(sharedIngress.claim(primaryKey), false, 'Primary duplicate delivery must be suppressed.');
+assert.equal(sharedIngress.claim(childOneKey), true, 'JadiBot one must accept the same message ID independently.');
+assert.equal(sharedIngress.claim(childOneKey), false, 'JadiBot one duplicate delivery must be suppressed.');
+assert.equal(sharedIngress.claim(childTwoKey), true, 'JadiBot two must accept the same message ID independently.');
+assert.equal(sharedIngress.claim(primaryKey), false, 'A child delivery must not clear primary deduplication state.');
+ingressClock += 120_001;
+assert.equal(sharedIngress.claim(primaryKey), true, 'Scoped ingress keys must expire normally.');
+assert.equal(sharedIngress.claim(childOneKey), true, 'Scoped child keys must expire normally.');
 
 let active = 0;
 let maxActive = 0;
