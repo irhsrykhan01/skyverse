@@ -248,7 +248,10 @@ export function createPremiumService({ database, repositories, logger = console 
         const remaining = row.kind === '1h' ? 'kurang dari 1 jam' : 'kurang dari 24 jam';
         try {
           await socket.sendMessage(row.jid, {
-            text: '⏳ *SKYVERSE PREMIUM*\nMasa aktif Premium kamu akan berakhir ' + remaining + '. Hubungi Owner jika ingin memperpanjang membership.',
+            text: [
+              '⏳ *SKYVERSE PREMIUM*',
+              'Masa aktif Premium kamu akan berakhir ' + remaining + '. Hubungi Owner jika ingin memperpanjang membership.',
+            ].join('\n'),
           });
           const column = row.kind === '1h' ? 'notified_1h_at' : 'notified_24h_at';
           database.exec(`UPDATE premium_memberships SET ${column}=?,updated_at=? WHERE jid=? AND ${column} IS NULL`, [now, now, row.jid]);
@@ -264,7 +267,10 @@ export function createPremiumService({ database, repositories, logger = console 
       for (const row of expiredPending) {
         try {
           await socket.sendMessage(row.jid, {
-            text: 'ℹ️ *SKYVERSE PREMIUM*\nMasa aktif Premium kamu telah berakhir. Akun kembali menggunakan akses Free. Hubungi Owner jika ingin membeli atau mengaktifkan Premium kembali.',
+            text: [
+              'ℹ️ *SKYVERSE PREMIUM*',
+              'Masa aktif Premium kamu telah berakhir. Akun kembali menggunakan akses Free. Hubungi Owner jika ingin membeli atau mengaktifkan Premium kembali.',
+            ].join('\n'),
           });
           database.exec('UPDATE premium_memberships SET expired_notified_at=?,updated_at=? WHERE jid=? AND expired_notified_at IS NULL', [now, now, row.jid]);
           expiryNotified += 1;
