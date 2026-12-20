@@ -2,11 +2,12 @@ import {
   downloadContentFromMessage,
   normalizeMessageContent,
 } from '@whiskeysockets/baileys';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runProcess } from '../../services/media/ffmpeg.js';
-import { addExif } from '../../services/media/sticker-metadata.js';
+import { addExif, readStickerMetadata } from '../../services/media/sticker-metadata.js';
 import { DEFAULT_STICKER_PACK_AUTHOR } from '../../services/media/sticker-exif.js';
 
 const MAX_SOUND_STICKER_BYTES = 500 * 1024;
@@ -247,6 +248,7 @@ export async function ensureStickerOpusAudio(sourceBuffer) {
     }
     return {
       audioBuffer,
+      audioReencoded: audioBuffer !== sourceBuffer,
       durationSeconds: Math.max(1, Math.ceil(probe.duration)),
       mimetype: 'audio/ogg; codecs=opus',
     };
@@ -301,7 +303,7 @@ async function probeWebp(filePath) {
   };
 }
 
-export async function ensureStickerWebpSize(sourceBuffer, { packname, author }) {
+export async function ensureStickerWebpSize(sourceBuffer, { packname, author, soundSha256 }) {
   const sourceAnimation = inspectWebpAnimation(sourceBuffer);
   const directory = await mkdtemp(join(tmpdir(), 'skyverse-stickerwatermark-webp-'));
   const inputPath = join(directory, 'source.webp');
@@ -309,7 +311,9 @@ export async function ensureStickerWebpSize(sourceBuffer, { packname, author }) 
   try {
     await writeFile(inputPath, sourceBuffer);
     const originalProbe = await probeWebp(inputPath);
-    const originalWatermarked = await addExif(sourceBuffer, { packname, author });
+    const sourceMetadata = await readStickerMetadata(sourceBuffer);
+    const metadataOptions = { packname, author, metadata: sourceMetadata, soundSha256 };
+    const originalWatermarked = await addExif(sourceBuffer, metadataOptions);
     if (originalWatermarked.length <= MAX_SOUND_STICKER_BYTES) return originalWatermarked;
 
     // Quality is reduced before resolution or frame rate. Dimensions, frame
@@ -374,7 +378,9 @@ export async function ensureStickerWebpSize(sourceBuffer, { packname, author }) 
           throw new Error('Kompresi WebP mengubah durasi animasi terlalu jauh; hasil ditolak.');
         }
       }
-      const watermarked = await addExif(candidate, { packname, author });
+      // FFmpeg drops EXIF while re-encoding. Reapply the original metadata
+      // object so sound-sha256 and unrelated WhatsApp fields are not lost.
+      const watermarked = await addExif(candidate, metadataOptions);
       if (watermarked.length <= MAX_SOUND_STICKER_BYTES) return watermarked;
       lastSize = watermarked.length;
     }
@@ -486,9 +492,14 @@ export const command = {
           throw new Error('Sound sticker dikenali, tetapi struktur audio tidak lengkap. Tidak ada fallback ke stiker biasa.');
         }
         const downloaded = await downloadAudioStickerParts(sound.stickerMessage, sound.audioMessage);
+        const sourceMetadata = await readStickerMetadata(downloaded.webpBuffer);
+        const finalAudioHash = sourceMetadata && Object.hasOwn(sourceMetadata, 'sound-sha256')
+          ? createHash('sha256').update(downloaded.audioBuffer).digest('base64')
+          : undefined;
         const watermarkedWebp = await ensureStickerWebpSize(downloaded.webpBuffer, {
           packname: pack.slice(0, 100),
           author: (author || DEFAULT_STICKER_PACK_AUTHOR).slice(0, 100),
+          soundSha256: finalAudioHash,
         });
 
         logSoundStickerDiagnostic(ctx, {
