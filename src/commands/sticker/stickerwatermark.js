@@ -3,7 +3,7 @@ import {
   normalizeMessageContent,
 } from '@whiskeysockets/baileys';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runProcess } from '../../services/media/ffmpeg.js';
@@ -303,8 +303,177 @@ async function probeWebp(filePath) {
   };
 }
 
+function readUInt24LE(buffer, offset) {
+  return buffer[offset] | (buffer[offset + 1] << 8) | (buffer[offset + 2] << 16);
+}
+
+function inspectAnimatedWebpContainer(buffer) {
+  const animation = inspectWebpAnimation(buffer);
+  if (!animation.animated) throw new Error('WebP tidak berisi frame animasi.');
+
+  let canvasWidth = null;
+  let canvasHeight = null;
+  let loopCount = null;
+  let backgroundColor = null;
+  const durations = [];
+  let offset = 12;
+
+  while (offset + 8 <= buffer.length) {
+    const type = buffer.subarray(offset, offset + 4).toString('ascii');
+    const size = buffer.readUInt32LE(offset + 4);
+    const payloadOffset = offset + 8;
+    const end = payloadOffset + size;
+    if (end > buffer.length) throw new Error('Struktur chunk animasi WebP rusak.');
+
+    if (type === 'VP8X') {
+      if (size < 10) throw new Error('Header VP8X tidak lengkap.');
+      canvasWidth = readUInt24LE(buffer, payloadOffset + 4) + 1;
+      canvasHeight = readUInt24LE(buffer, payloadOffset + 7) + 1;
+    } else if (type === 'ANIM') {
+      if (size < 6) throw new Error('Header ANIM tidak lengkap.');
+      const blue = buffer[payloadOffset];
+      const green = buffer[payloadOffset + 1];
+      const red = buffer[payloadOffset + 2];
+      const alpha = buffer[payloadOffset + 3];
+      backgroundColor = [alpha, red, green, blue].join(',');
+      loopCount = buffer.readUInt16LE(payloadOffset + 4);
+    } else if (type === 'ANMF') {
+      if (size < 16) throw new Error('Header ANMF tidak lengkap.');
+      durations.push(readUInt24LE(buffer, payloadOffset + 12));
+    }
+
+    offset = end + (size & 1);
+  }
+
+  if (!Number.isInteger(canvasWidth) || canvasWidth < 1
+    || !Number.isInteger(canvasHeight) || canvasHeight < 1
+    || !Number.isInteger(loopCount)
+    || !backgroundColor
+    || durations.length !== animation.frames) {
+    throw new Error('Metadata canvas, loop, atau durasi animasi WebP tidak lengkap.');
+  }
+
+  return {
+    width: canvasWidth,
+    height: canvasHeight,
+    frameCount: durations.length,
+    durations,
+    loopCount,
+    backgroundColor,
+  };
+}
+
+async function dumpAnimatedWebpFrames(inputPath, outputDirectory, prefix) {
+  await mkdir(outputDirectory, { recursive: true });
+  await runProcess('anim_dump', [
+    '-folder', outputDirectory,
+    '-prefix', prefix,
+    inputPath,
+  ], { timeoutMs: 60_000, queueWaitTimeoutMs: 15_000 });
+
+  const framePaths = (await readdir(outputDirectory))
+    .filter((name) => name.startsWith(prefix) && name.endsWith('.png'))
+    .sort()
+    .map((name) => join(outputDirectory, name));
+
+  if (framePaths.length === 0) {
+    throw new Error('libwebp tidak menghasilkan frame hasil decode animasi.');
+  }
+  return framePaths;
+}
+
+async function ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author, soundSha256 }) {
+  const directory = await mkdtemp(join(tmpdir(), 'skyverse-stickerwatermark-webp-'));
+  const inputPath = join(directory, 'source.webp');
+  const outputPath = join(directory, 'optimized.webp');
+  const backgroundPath = join(directory, 'optimized-background.webp');
+
+  try {
+    await writeFile(inputPath, sourceBuffer);
+    const sourceInfo = inspectAnimatedWebpContainer(sourceBuffer);
+    const sourceMetadata = await readStickerMetadata(sourceBuffer);
+    const metadataOptions = { packname, author, metadata: sourceMetadata, soundSha256 };
+    const sourceFrames = await dumpAnimatedWebpFrames(
+      inputPath,
+      join(directory, 'source-frames'),
+      'source-',
+    );
+
+    if (sourceFrames.length !== sourceInfo.frameCount) {
+      throw new Error('Jumlah frame hasil decode libwebp tidak cocok dengan container WebP sumber.');
+    }
+
+    const qualities = [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30];
+    let lastSize = sourceBuffer.length;
+
+    for (const quality of qualities) {
+      await rm(outputPath, { force: true }).catch(() => {});
+      await rm(backgroundPath, { force: true }).catch(() => {});
+
+      const args = ['-loop', String(sourceInfo.loopCount)];
+      for (let index = 0; index < sourceFrames.length; index += 1) {
+        args.push(
+          '-lossy',
+          '-q', String(quality),
+          '-m', '1',
+          '-d', String(sourceInfo.durations[index]),
+          sourceFrames[index],
+        );
+      }
+      args.push('-o', outputPath);
+
+      await runProcess('img2webp', args, {
+        timeoutMs: 60_000,
+        queueWaitTimeoutMs: 15_000,
+      });
+
+      // img2webp preserves per-frame timing and loop count. Restore the
+      // source canvas background separately because it is an ANIM property.
+      await runProcess('webpmux', [
+        '-set', 'bgcolor', sourceInfo.backgroundColor,
+        outputPath,
+        '-o', backgroundPath,
+      ], { timeoutMs: 15_000, queueWaitTimeoutMs: 10_000 });
+
+      const candidate = await readFile(backgroundPath);
+      lastSize = candidate.length;
+      if (candidate.length > MAX_SOUND_STICKER_BYTES) continue;
+
+      const candidateInfo = inspectAnimatedWebpContainer(candidate);
+      if (candidateInfo.width !== sourceInfo.width
+        || candidateInfo.height !== sourceInfo.height
+        || candidateInfo.frameCount !== sourceInfo.frameCount
+        || candidateInfo.loopCount !== sourceInfo.loopCount
+        || candidateInfo.backgroundColor !== sourceInfo.backgroundColor
+        || candidateInfo.durations.some((duration, index) => duration !== sourceInfo.durations[index])) {
+        throw new Error('Kompresi WebP mengubah resolusi, frame, timing, loop, atau background animasi; hasil ditolak.');
+      }
+
+      const decodedCandidateFrames = await dumpAnimatedWebpFrames(
+        backgroundPath,
+        join(directory, 'optimized-frames-' + quality),
+        'optimized-',
+      );
+      if (decodedCandidateFrames.length !== sourceInfo.frameCount) {
+        throw new Error('Kompresi WebP menghasilkan jumlah frame decode yang berbeda; hasil ditolak.');
+      }
+
+      const watermarked = await addExif(candidate, metadataOptions);
+      lastSize = watermarked.length;
+      if (watermarked.length <= MAX_SOUND_STICKER_BYTES) return watermarked;
+    }
+
+    throw new Error('WebP sound sticker masih melebihi batas 500 KB setelah kompresi kualitas adaptif libwebp. Resolusi, jumlah frame, dan timing animasi tidak diturunkan (hasil terakhir ' + Math.ceil(lastSize / 1024) + ' KB).');
+  } finally {
+    await rm(directory, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 export async function ensureStickerWebpSize(sourceBuffer, { packname, author, soundSha256 }) {
   const sourceAnimation = inspectWebpAnimation(sourceBuffer);
+  if (sourceAnimation.animated) {
+    return ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author, soundSha256 });
+  }
   const directory = await mkdtemp(join(tmpdir(), 'skyverse-stickerwatermark-webp-'));
   const inputPath = join(directory, 'source.webp');
   const outputPath = join(directory, 'optimized.webp');
