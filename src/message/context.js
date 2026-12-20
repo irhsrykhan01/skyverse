@@ -183,35 +183,35 @@ export function createMessageContext({ socket, message, command, registry, ident
           contact?.id,
         ];
         const contactPhone = contactCandidates
-          .map((value) => typeof value === 'string' ? value.replace(/:\\d+@/, '@') : value)
+          .map((value) => typeof value === 'string' ? value.replace(/:\d+@/, '@') : value)
           .find(isPhoneJid);
         if (contactPhone) return contactPhone;
       }
       try {
         const mapped = await socket?.signalRepository?.lidMapping?.getPNForLID?.(lid);
-        if (typeof mapped === 'string' && isPhoneJid(mapped.replace(/:\\d+@/, '@'))) {
-          return mapped.replace(/:\\d+@/, '@');
+        if (typeof mapped === 'string' && isPhoneJid(mapped.replace(/:\d+@/, '@'))) {
+          return mapped.replace(/:\d+@/, '@');
         }
       } catch {
         // An unavailable or incomplete LID mapping must fail closed.
       }
       const cached = resolveLidPhoneJid?.(lid);
-      if (typeof cached === 'string' && isPhoneJid(cached.replace(/:\\d+@/, '@'))) {
-        return cached.replace(/:\\d+@/, '@');
+      if (typeof cached === 'string' && isPhoneJid(cached.replace(/:\d+@/, '@'))) {
+        return cached.replace(/:\d+@/, '@');
       }
     }
 
     if (typeof socket?.onWhatsApp === 'function') {
       const phoneCandidates = directCandidates
         .filter((value) => typeof value === 'string')
-        .map((value) => value.replace(/@s\\.whatsapp\\.net$/i, '').replace(/\\D/g, ''))
+        .map((value) => value.replace(/@s\.whatsapp\.net$/i, '').replace(/\D/g, ''))
         .filter((value) => /^[1-9][0-9]{7,14}$/.test(value));
       for (const number of phoneCandidates) {
         try {
           const results = await socket.onWhatsApp(number);
           const entries = Array.isArray(results) ? results : results ? [results] : [];
           const verified = entries.find((entry) => entry?.exists && isPhoneJid(entry?.jid));
-          if (verified) return verified.jid.replace(/:\\d+@/, '@');
+          if (verified) return verified.jid.replace(/:\d+@/, '@');
         } catch {
           // onWhatsApp is advisory; unresolved identities still fail closed.
         }
