@@ -26,6 +26,20 @@ function parseAnimatedWebpInfo(output) {
   };
 }
 
+function countAnimationFrames(buffer) {
+  let offset = 12;
+  let frames = 0;
+  while (offset + 8 <= buffer.length) {
+    const type = buffer.subarray(offset, offset + 4).toString('ascii');
+    const size = buffer.readUInt32LE(offset + 4);
+    const end = offset + 8 + size;
+    assert.ok(end <= buffer.length, 'WebP chunk must remain inside the RIFF container.');
+    if (type === 'ANMF') frames += 1;
+    offset = end + (size & 1);
+  }
+  return frames;
+}
+
 async function decodeAnimatedWebpFrames(filePath, outputDirectory, prefix) {
   await mkdir(outputDirectory, { recursive: true });
   await runProcess('anim_dump', [
@@ -122,9 +136,8 @@ try {
   for (const framePath of framePaths) webpmuxArgs.push('-frame', framePath, '+50');
   webpmuxArgs.push('-loop', '0', '-o', animatedWebpPath);
   await runProcess('webpmux', webpmuxArgs, { timeoutMs: 30_000, queueWaitTimeoutMs: 15_000 });
-  // ffprobe reports 0x0 dimensions for some valid animated-WebP streams
-  // (notably FFmpeg 8 builds). Read the animation canvas from libwebp's
-  // container parser, and use ffprobe only for decoded frame counting.
+  // ffprobe reports 0x0 dimensions and incomplete frame counters for some
+  // valid animated-WebP streams. Read canvas and frame metadata from libwebp.
   const fixtureInfo = await runProcess('webpmux', ['-info', animatedWebpPath], {
     timeoutMs: 15_000,
     queueWaitTimeoutMs: 10_000,
@@ -143,10 +156,6 @@ try {
     'source-',
   );
   assert.equal(fixtureDecodedFrameCount, 100, 'Animated WebP fixture must decode all frames.');
-  await runProcess('ffmpeg', [
-    '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', animatedWebpPath,
-    '-map', '0:v:0', '-f', 'null', '-',
-  ], { timeoutMs: 30_000, queueWaitTimeoutMs: 10_000 });
   const oversizedWebp = await readFile(animatedWebpPath);
   const finalAudioHash = createHash('sha256').update(originalOgg).digest('base64');
 
@@ -219,7 +228,7 @@ try {
   assert.equal(soundWithoutHashMetadata['sticker-pack-name'], 'Updated no-hash pack');
   assert.equal(Object.hasOwn(soundWithoutHashMetadata, 'sound-sha256'), false);
 
-  // Ensure the FFmpeg recompression path also restores source metadata and the final audio hash.
+  // Ensure the libwebp animation recompression path restores source metadata and the final audio hash.
   const oversizedSoundWebp = await addExif(oversizedWebp, {
     packname: 'Original compressed sound pack',
     author: 'Original compressed sound author',
@@ -229,9 +238,10 @@ try {
       'sticker-pack-publisher': 'Original compressed sound author',
       emojis: ['🔊'],
       'sound-sha256': 'old-hash-before-reencode',
-      'custom-preserved-field': 'survives-ffmpeg',
+      'custom-preserved-field': 'survives-libwebp',
     },
   });
+  assert.equal(countAnimationFrames(oversizedSoundWebp), 100, 'Writing WhatsApp EXIF must preserve all animated WebP frames.');
   assert.ok(oversizedWebp.length > 500 * 1024, 'Animated WebP fixture must exercise adaptive sticker compression.');
   const compressedWebp = await ensureStickerWebpSize(oversizedSoundWebp, {
     packname: 'SkyVerse Test',
