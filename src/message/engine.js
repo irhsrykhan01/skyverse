@@ -323,9 +323,10 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       return shouldBlockGroupMessage(settings, { metadataAvailable: true, botIsAdmin: false });
     }
 
+    const moderationContext = { mentions: getMentionedJids(message) };
     const violation = isPrivilegedSender
       ? groupModeration.checkBadword(chatId, text)
-      : groupModeration.checkMessage(chatId, senderJid, text);
+      : groupModeration.checkMessage(chatId, senderJid, text, moderationContext);
     if (!violation) return false;
 
     let deleted = true;
@@ -355,7 +356,10 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     }
     const reason = violation.reason === 'link' ? 'tautan tidak diizinkan'
       : violation.reason === 'badword' ? 'kata terlarang'
-        : 'spam pesan beruntun';
+        : violation.reason === 'mention_spam' ? 'terlalu banyak mention'
+          : violation.reason === 'caps' ? 'pesan huruf kapital berlebihan'
+            : violation.reason === 'duplicate' ? 'pesan berulang'
+              : 'spam pesan beruntun';
     const mention = senderJid ? '@' + String(senderJid).split('@')[0] : 'anggota';
     const actionText = isPrivilegedSender
       ? '\nℹ️ Filter kata berlaku untuk admin/owner, tetapi warning dan auto-kick tidak diterapkan.'
