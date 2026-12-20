@@ -15,12 +15,12 @@ function getQuotedMessageContext(message) {
   const visited = new Set();
   const contextKeys = [
     'extendedTextMessage', 'imageMessage', 'videoMessage', 'ptvMessage',
-    'audioMessage', 'stickerMessage', 'documentMessage',
+    'audioMessage', 'stickerMessage', 'audioStickerMessage', 'documentMessage',
   ];
   const wrapperKeys = [
     'ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2',
     'viewOnceMessageV2Extension', 'documentWithCaptionMessage',
-    'editedMessage', 'protocolMessage',
+    'editedMessage', 'protocolMessage', 'audioStickerMessage',
   ];
 
   while (queue.length) {
@@ -36,29 +36,48 @@ function getQuotedMessageContext(message) {
 
     for (const key of wrapperKeys) {
       const nested = current[key]?.message ?? current[key];
-      if (nested && typeof nested === 'object') queue.push(nested);
+      if (nested && typeof nested === 'object' && nested !== current[key]) queue.push(nested);
     }
     if (current.message && typeof current.message === 'object') queue.push(current.message);
   }
   return null;
 }
 
+/**
+ * Resolve both sound-sticker encodings seen in WhatsApp/WAProto:
+ * - stickerMessage.audioMessage (field 26 on stickerMessage)
+ * - audioStickerMessage containing stickerMessage + audioMessage, either
+ *   directly or under its message envelope (field 134 wrapper).
+ *
+ * Keep the original protobuf objects intact; only their media bytes are
+ * downloaded and the visual WebP is modified by the watermark command.
+ */
 export function getAudioStickerParts(message) {
   const contextInfo = getQuotedMessageContext(message);
   const quotedRaw = contextInfo?.quotedMessage;
   if (!quotedRaw) return null;
 
   const quoted = normalizeMessageContent(quotedRaw) ?? quotedRaw;
-  const stickerData = quoted?.audioStickerMessage?.message?.stickerMessage
+  const audioStickerWrapper = quoted?.audioStickerMessage ?? null;
+  const audioStickerContent = audioStickerWrapper?.message ?? audioStickerWrapper;
+
+  const stickerData = audioStickerContent?.stickerMessage
+    ?? audioStickerWrapper?.stickerMessage
     ?? quoted?.stickerMessage
     ?? null;
+  const audioData = audioStickerContent?.audioMessage
+    ?? audioStickerWrapper?.audioMessage
+    ?? stickerData?.audioMessage
+    ?? null;
 
-  if (!stickerData?.audioMessage) return null;
+  if (!stickerData || !audioData) return null;
+
   return {
     contextInfo,
     quoted,
     stickerMessage: stickerData,
-    audioMessage: stickerData.audioMessage,
+    audioMessage: audioData,
+    wrapperType: audioStickerWrapper ? 'audioStickerMessage' : 'stickerMessage',
   };
 }
 
@@ -73,10 +92,14 @@ async function streamToBuffer(stream, maxBytes, label) {
   return Buffer.concat(chunks, total);
 }
 
-async function downloadAudioStickerParts(stickerData) {
+async function downloadAudioStickerParts(stickerData, audioData = stickerData?.audioMessage) {
+  if (!stickerData || !audioData) {
+    throw new Error('Struktur sound sticker tidak lengkap: media visual atau audio tidak ditemukan.');
+  }
+
   const [stickerStream, audioStream] = await Promise.all([
     downloadContentFromMessage(stickerData, 'sticker'),
-    downloadContentFromMessage(stickerData.audioMessage, 'audio'),
+    downloadContentFromMessage(audioData, 'audio'),
   ]);
   const [stickerBuffer, audioBuffer] = await Promise.all([
     streamToBuffer(stickerStream, MAX_STICKER_DOWNLOAD_BYTES, 'Visual sound sticker'),
@@ -104,8 +127,8 @@ function normalizeSoundStickerSeconds(value) {
   return Math.max(1, Math.min(30, Math.round(Number.isFinite(seconds) && seconds > 0 ? seconds : 1)));
 }
 
-export async function sendWatermarkedSoundSticker(ctx, stickerData, stickerBuffer, audioBuffer) {
-  const seconds = Number(stickerData?.audioMessage?.seconds);
+export async function sendWatermarkedSoundSticker(ctx, stickerBuffer, audioBuffer, audioData) {
+  const seconds = Number(audioData?.seconds);
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 30) {
     throw new Error('Audio sound sticker harus berdurasi 1–30 detik. Audio asli tidak dikirim agar hasil tidak menjadi stiker bisu.');
   }
@@ -126,10 +149,8 @@ export async function sendWatermarkedSoundSticker(ctx, stickerData, stickerBuffe
   // Keep the original Opus bytes intact and let its native sender build the envelope.
   return ctx.media.sendSoundSticker(stickerBuffer, audioBuffer, {
     seconds: normalizeSoundStickerSeconds(seconds),
-    emoji: stickerData?.stickerEmoji ?? '🎵',
-    width: stickerData?.width,
-    height: stickerData?.height,
-    isAnimated: stickerData?.isAnimated,
+    emoji: '🎵',
+    isAnimated: false,
   });
 }
 
@@ -155,7 +176,10 @@ export const command = {
     await ctx.react('⏳');
     try {
       if (audioSticker) {
-        const parts = await downloadAudioStickerParts(audioSticker.stickerMessage);
+        const parts = await downloadAudioStickerParts(
+          audioSticker.stickerMessage,
+          audioSticker.audioMessage,
+        );
         // EXIF is injected into the WebP visual only. The original Ogg/Opus
         // bytes are passed through unchanged to preserve audio compatibility.
         const watermarkedSticker = await addExif(parts.stickerBuffer, {
@@ -170,9 +194,9 @@ export const command = {
 
         await sendWatermarkedSoundSticker(
           ctx,
-          audioSticker.stickerMessage,
           watermarkedSticker,
           parts.audioBuffer,
+          audioSticker.audioMessage,
         );
       } else {
         // Keep the original regular/animated sticker path unchanged.
