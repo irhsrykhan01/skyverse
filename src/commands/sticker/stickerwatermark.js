@@ -410,7 +410,7 @@ async function ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author, s
       await rm(outputPath, { force: true }).catch(() => {});
       await rm(backgroundPath, { force: true }).catch(() => {});
 
-      const args = ['-loop', String(sourceInfo.loopCount)];
+      const args = ['-min_size', '-loop', String(sourceInfo.loopCount)];
       for (let index = 0; index < sourceFrames.length; index += 1) {
         args.push(
           '-lossy',
