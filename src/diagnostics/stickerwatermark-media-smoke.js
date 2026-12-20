@@ -98,15 +98,32 @@ try {
   for (const framePath of framePaths) webpmuxArgs.push('-frame', framePath, '+50');
   webpmuxArgs.push('-loop', '0', '-o', animatedWebpPath);
   await runProcess('webpmux', webpmuxArgs, { timeoutMs: 30_000, queueWaitTimeoutMs: 15_000 });
+  // ffprobe reports 0x0 dimensions for some valid animated-WebP streams
+  // (notably FFmpeg 8 builds). Read the animation canvas from libwebp's
+  // container parser, and use ffprobe only for decoded frame counting.
+  const fixtureInfo = await runProcess('webpmux', ['-info', animatedWebpPath], {
+    timeoutMs: 15_000,
+    queueWaitTimeoutMs: 10_000,
+  });
+  const canvasMatch = fixtureInfo.stdout.match(/Canvas size:\\s*(\\d+)\\s*x\\s*(\\d+)/i);
+  const frameCountMatch = fixtureInfo.stdout.match(/Number of frames:\\s*(\\d+)/i);
+  assert.ok(canvasMatch, 'Animated WebP container must expose its canvas dimensions.');
+  assert.equal(Number(canvasMatch[1]), 512, 'Animated WebP canvas width must be 512.');
+  assert.equal(Number(canvasMatch[2]), 512, 'Animated WebP canvas height must be 512.');
+  assert.ok(frameCountMatch, 'Animated WebP container must expose its frame count.');
+  assert.equal(Number(frameCountMatch[1]), 100, 'Animated WebP container must contain 100 frames.');
+
   const fixtureProbe = await runProcess('ffprobe', [
     '-v', 'error', '-count_frames', '-select_streams', 'v:0',
-    '-show_entries', 'stream=width,height,nb_read_frames',
+    '-show_entries', 'stream=nb_read_frames',
     '-of', 'json', animatedWebpPath,
   ], { timeoutMs: 15_000, queueWaitTimeoutMs: 10_000 });
   const fixtureStream = JSON.parse(fixtureProbe.stdout).streams?.[0];
-  assert.equal(Number(fixtureStream?.width), 512, 'Animated WebP fixture must have valid dimensions.');
-  assert.equal(Number(fixtureStream?.height), 512, 'Animated WebP fixture must have valid dimensions.');
   assert.equal(Number(fixtureStream?.nb_read_frames), 100, 'Animated WebP fixture must decode all frames.');
+  await runProcess('ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', animatedWebpPath,
+    '-map', '0:v:0', '-f', 'null', '-',
+  ], { timeoutMs: 30_000, queueWaitTimeoutMs: 10_000 });
   const oversizedWebp = await readFile(animatedWebpPath);
   const finalAudioHash = createHash('sha256').update(originalOgg).digest('base64');
 
