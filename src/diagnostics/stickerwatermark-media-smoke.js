@@ -105,8 +105,8 @@ try {
     timeoutMs: 15_000,
     queueWaitTimeoutMs: 10_000,
   });
-  const canvasMatch = fixtureInfo.stdout.match(/Canvas size:\\s*(\\d+)\\s*x\\s*(\\d+)/i);
-  const frameCountMatch = fixtureInfo.stdout.match(/Number of frames:\\s*(\\d+)/i);
+  const canvasMatch = fixtureInfo.stdout.match(/Canvas size:\s*(\d+)\s*x\s*(\d+)/i);
+  const frameCountMatch = fixtureInfo.stdout.match(/Number of frames:\s*(\d+)/i);
   assert.ok(canvasMatch, 'Animated WebP container must expose its canvas dimensions.');
   assert.equal(Number(canvasMatch[1]), 512, 'Animated WebP canvas width must be 512.');
   assert.equal(Number(canvasMatch[2]), 512, 'Animated WebP canvas height must be 512.');
