@@ -33,8 +33,10 @@ assert.equal(filterStatusDuration(parsedArray, 70).length, 2);
 
 assert.equal(clampStatusCount('0'), 1);
 assert.equal(clampStatusCount('3'), 3);
-assert.equal(clampStatusCount('99'), 5);
+assert.equal(clampStatusCount('10'), 10);
+assert.equal(clampStatusCount('99'), 10);
 assert.equal(clampStatusCount('invalid'), 3);
+assert.equal(clampStatusCount('invalid', 20), 10);
 
 assert.equal(isValidPrivateStatusJid('628123456789@s.whatsapp.net'), true);
 assert.equal(isValidPrivateStatusJid('12345@lid'), false);
