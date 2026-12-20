@@ -158,7 +158,7 @@ async function probeAudioFile(filePath) {
   };
 }
 
-async function ensureStickerOpusAudio(sourceBuffer) {
+export async function ensureStickerOpusAudio(sourceBuffer) {
   if (!Buffer.isBuffer(sourceBuffer) || sourceBuffer.length === 0) {
     throw new Error('Audio sound sticker kosong setelah diunduh.');
   }
@@ -353,7 +353,7 @@ export const command = {
           },
           seconds: downloaded.durationSeconds,
           mimetype: downloaded.mimetype,
-          ptt: true,
+          ptt: typeof sound.audioMessage.ptt === 'boolean' ? sound.audioMessage.ptt : null,
           waveformBytes: Number.isFinite(sound.audioMessage.waveform?.length) ? sound.audioMessage.waveform.length : 0,
           isAnimated: sound.stickerMessage.isAnimated ?? null,
           sendPath: 'sendAudioSticker',
