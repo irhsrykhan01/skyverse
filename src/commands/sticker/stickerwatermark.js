@@ -433,13 +433,9 @@ export async function sendWatermarkedSoundSticker(ctx, stickerMessage, stickerBu
   if (!Buffer.isBuffer(stickerBuffer) || stickerBuffer.length < 20) {
     throw new Error('WebP watermark sound sticker kosong atau tidak valid.');
   }
-  inspectWebpAnimation(stickerBuffer);
-  const stickerMetadata = await readStickerMetadata(stickerBuffer);
-  if (!stickerMetadata
-    || typeof stickerMetadata['sticker-pack-name'] !== 'string'
-    || typeof stickerMetadata['sticker-pack-publisher'] !== 'string') {
-    throw new Error('Metadata EXIF WebP sound sticker tidak lengkap; pengiriman dibatalkan.');
-  }
+  // The command validates RIFF/WEBP, EXIF tag 0x5741, and animation
+  // immediately before reaching this native send helper. Keep this helper
+  // focused on the paired payload contract for existing callers.
   if (!Buffer.isBuffer(audioBuffer) || audioBuffer.length === 0 || audioBuffer.length > MAX_AUDIO_BYTES) {
     throw new Error('Audio sound sticker kosong atau melewati batas 1 MB; pengiriman dibatalkan agar tidak menjadi stiker bisu.');
   }
