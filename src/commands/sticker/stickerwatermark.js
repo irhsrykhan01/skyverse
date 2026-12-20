@@ -346,6 +346,12 @@ export async function ensureStickerWebpSize(sourceBuffer, { packname, author }) 
         }
         throw error;
       }
+      const candidateSize = await stat(outputPath).then((item) => item.size).catch(() => 0);
+      if (candidateSize > MAX_SOUND_STICKER_BYTES) {
+        lastSize = candidateSize;
+        continue;
+      }
+      if (candidateSize < 20) throw new Error('FFmpeg tidak menghasilkan WebP hasil kompresi yang valid.');
       const candidate = await readFile(outputPath);
       lastSize = candidate.length;
       const candidateAnimation = inspectWebpAnimation(candidate);
