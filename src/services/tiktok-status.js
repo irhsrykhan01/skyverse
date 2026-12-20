@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { config } from '../config/index.js';
 import { runProcess } from './media/ffmpeg.js';
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -118,7 +119,7 @@ export function createStatusCache({ cachePath = './data/tiktok-status-cache.json
   async function persist() {
     const snapshot = JSON.stringify(cache ?? {});
     writeQueue = writeQueue.then(async () => {
-      await mkdir(join(cachePath, '..'), { recursive: true });
+      await mkdir(dirname(cachePath), { recursive: true });
       const temporaryPath = cachePath + '.tmp';
       await writeFile(temporaryPath, snapshot, 'utf8');
       await rename(temporaryPath, cachePath);
@@ -313,4 +314,9 @@ export function createTikTokStatusService({
   });
 }
 
-export const tikTokStatusService = createTikTokStatusService();
+export const tikTokStatusService = createTikTokStatusService({
+  cachePath: config.tiktokStatusCachePath,
+  cooldownMs: config.tiktokStatusCooldownMs,
+  maxDurationSec: config.tiktokStatusMaxDurationSec,
+  apiBaseUrl: config.tikwmApiUrl,
+});
