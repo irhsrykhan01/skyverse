@@ -433,8 +433,15 @@ export async function sendWatermarkedSoundSticker(ctx, stickerMessage, stickerBu
   if (!Buffer.isBuffer(stickerBuffer) || stickerBuffer.length < 20) {
     throw new Error('WebP watermark sound sticker kosong atau tidak valid.');
   }
-  if (!Buffer.isBuffer(audioBuffer) || audioBuffer.length === 0) {
-    throw new Error('Audio sound sticker kosong; pengiriman dibatalkan agar tidak menjadi stiker bisu.');
+  inspectWebpAnimation(stickerBuffer);
+  const stickerMetadata = await readStickerMetadata(stickerBuffer);
+  if (!stickerMetadata
+    || typeof stickerMetadata['sticker-pack-name'] !== 'string'
+    || typeof stickerMetadata['sticker-pack-publisher'] !== 'string') {
+    throw new Error('Metadata EXIF WebP sound sticker tidak lengkap; pengiriman dibatalkan.');
+  }
+  if (!Buffer.isBuffer(audioBuffer) || audioBuffer.length === 0 || audioBuffer.length > MAX_AUDIO_BYTES) {
+    throw new Error('Audio sound sticker kosong atau melewati batas 1 MB; pengiriman dibatalkan agar tidak menjadi stiker bisu.');
   }
   if (!isValidOpusStickerAudio(audioBuffer)) {
     throw new Error('Audio sound sticker bukan OGG Opus valid; pengiriman dibatalkan.');
@@ -443,6 +450,9 @@ export async function sendWatermarkedSoundSticker(ctx, stickerMessage, stickerBu
   const seconds = Number.isFinite(audioInfo.durationSeconds)
     ? Math.max(1, Math.round(audioInfo.durationSeconds))
     : null;
+  if (seconds !== null && (seconds < 1 || seconds > 30)) {
+    throw new Error('Durasi audio sound sticker harus berada dalam rentang 1–30 detik.');
+  }
   // Match .saudio exactly: ctx.media.sendSoundSticker(stickerWebp, opusBuffer, { seconds, emoji }).
   // This delegates both fresh E2EE uploads and WAProto field 134/26 wrapping to Baileys 7.2.2.
   return ctx.media.sendSoundSticker(stickerBuffer, audioBuffer, {
@@ -516,6 +526,7 @@ export const command = {
           },
           seconds: downloaded.durationSeconds,
           mimetype: downloaded.mimetype,
+          audioReencoded: downloaded.audioReencoded,
           ptt: typeof sound.audioMessage.ptt === 'boolean' ? sound.audioMessage.ptt : null,
           waveformBytes: Number.isFinite(sound.audioMessage.waveform?.length) ? sound.audioMessage.waveform.length : 0,
           isAnimated: sound.stickerMessage.isAnimated ?? null,
