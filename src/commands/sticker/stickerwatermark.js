@@ -112,8 +112,14 @@ export function inspectQuotedSticker(message) {
     sourceShape,
     quotedKeys,
     parts: stickerMessage && audioMessage
-      ? { stickerMessage, audioMessage, contextInfo, quoted: normalized }
-      : { stickerMessage, audioMessage: null, contextInfo, quoted: normalized },
+      ? {
+        stickerMessage,
+        audioMessage,
+        contextInfo,
+        quoted: normalized,
+        wrapperType: audioStickerWrapper ? 'audioStickerMessage' : 'stickerMessage',
+      }
+      : { stickerMessage, audioMessage: null, contextInfo, quoted: normalized, wrapperType: null },
   };
 }
 
@@ -178,36 +184,58 @@ export async function ensureStickerOpusAudio(sourceBuffer) {
       && probe.stream?.codec_name === 'opus';
 
     let audioBuffer = sourceBuffer;
-    if (!isOggOpus) {
-      await runProcess('ffmpeg', [
-        '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
-        '-i', inputPath,
-        '-map', '0:a:0',
-        '-vn',
-        '-t', '30',
-        '-af', 'aresample=48000:async=1,asetpts=PTS-STARTPTS',
-        '-avoid_negative_ts', 'make_zero',
-        '-map_metadata', '-1',
-        '-map_chapters', '-1',
-        '-c:a', 'libopus',
-        '-b:a', '36k',
-        '-ar', '48000',
-        '-ac', '1',
-        '-application', 'voip',
-        '-frame_duration', '20',
-        '-f', 'ogg',
-        outputPath,
-      ], { timeoutMs: 30_000, queueWaitTimeoutMs: 15_000 });
-      audioBuffer = await readFile(outputPath);
-      probe = await probeAudioFile(outputPath);
-      if (audioBuffer.length < 100
-        || audioBuffer.subarray(0, 4).toString('ascii') !== 'OggS'
-        || !audioBuffer.subarray(0, 512).includes(Buffer.from('OpusHead', 'ascii'))
-        || !probe.formats.includes('ogg')
-        || probe.stream?.codec_name !== 'opus'
-        || Number(probe.stream?.sample_rate) !== 48000
-        || Number(probe.stream?.channels) !== 1) {
-        throw new Error('Konversi audio gagal menghasilkan OGG Opus mono 48 kHz yang valid.');
+    if (!isOggOpus || sourceBuffer.length > MAX_AUDIO_BYTES) {
+      const bitrates = isOggOpus ? ['48k', '40k', '32k', '24k', '16k'] : ['36k'];
+      let lastEncodeError = null;
+      let normalized = false;
+      for (const bitrate of bitrates) {
+        await rm(outputPath, { force: true }).catch(() => {});
+        try {
+          await runProcess('ffmpeg', [
+            '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+            '-i', inputPath,
+            '-map', '0:a:0',
+            '-vn',
+            '-t', '30',
+            '-af', 'aresample=48000:async=1,asetpts=PTS-STARTPTS',
+            '-avoid_negative_ts', 'make_zero',
+            '-map_metadata', '-1',
+            '-map_chapters', '-1',
+            '-c:a', 'libopus',
+            '-b:a', bitrate,
+            '-vbr', 'on',
+            '-ar', '48000',
+            '-ac', '1',
+            '-application', 'voip',
+            '-frame_duration', '20',
+            '-f', 'ogg',
+            outputPath,
+          ], { timeoutMs: 30_000, queueWaitTimeoutMs: 15_000 });
+          const candidate = await readFile(outputPath);
+          const candidateProbe = await probeAudioFile(outputPath);
+          if (candidate.length >= 100
+            && candidate.length <= MAX_AUDIO_BYTES
+            && candidate.subarray(0, 4).toString('ascii') === 'OggS'
+            && candidate.subarray(0, 512).includes(Buffer.from('OpusHead', 'ascii'))
+            && candidateProbe.formats.includes('ogg')
+            && candidateProbe.stream?.codec_name === 'opus'
+            && Number(candidateProbe.stream?.sample_rate) === 48000
+            && Number(candidateProbe.stream?.channels) === 1
+            && Number.isFinite(candidateProbe.duration)
+            && candidateProbe.duration > 0
+            && candidateProbe.duration <= 30) {
+            audioBuffer = candidate;
+            probe = candidateProbe;
+            normalized = true;
+            break;
+          }
+          lastEncodeError = new Error('Profil audio ' + bitrate + ' belum memenuhi format atau batas ukuran WhatsApp.');
+        } catch (error) {
+          lastEncodeError = error;
+        }
+      }
+      if (!normalized) {
+        throw new Error('Audio sound sticker tetap melebihi batas 1 MB atau gagal dinormalisasi ke OGG Opus. ' + (lastEncodeError?.message ?? ''));
       }
     }
 
@@ -222,6 +250,129 @@ export async function ensureStickerOpusAudio(sourceBuffer) {
       durationSeconds: Math.max(1, Math.ceil(probe.duration)),
       mimetype: 'audio/ogg; codecs=opus',
     };
+  } finally {
+    await rm(directory, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+function inspectWebpAnimation(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 20
+    || buffer.subarray(0, 4).toString('ascii') !== 'RIFF'
+    || buffer.subarray(8, 12).toString('ascii') !== 'WEBP'
+    || buffer.readUInt32LE(4) + 8 !== buffer.length) {
+    throw new Error('WebP sound sticker tidak valid sebelum kompresi.');
+  }
+  let offset = 12;
+  let frames = 0;
+  while (offset + 8 <= buffer.length) {
+    const type = buffer.subarray(offset, offset + 4).toString('ascii');
+    const size = buffer.readUInt32LE(offset + 4);
+    const end = offset + 8 + size;
+    if (end > buffer.length) throw new Error('Struktur chunk WebP sound sticker rusak.');
+    if (type === 'ANMF') frames += 1;
+    offset = end + (size & 1);
+  }
+  return { animated: frames > 0, frames };
+}
+
+async function probeWebp(filePath) {
+  const { stdout } = await runProcess('ffprobe', [
+    '-v', 'error',
+    '-count_frames',
+    '-select_streams', 'v:0',
+    '-show_entries', 'stream=width,height,nb_read_frames,avg_frame_rate,duration:format=duration',
+    '-of', 'json',
+    filePath,
+  ], { timeoutMs: 15_000, queueWaitTimeoutMs: 10_000 });
+  let metadata;
+  try { metadata = JSON.parse(stdout); }
+  catch { throw new Error('ffprobe mengembalikan metadata WebP yang tidak valid.'); }
+  const stream = metadata.streams?.[0];
+  const frames = Number(stream?.nb_read_frames);
+  const duration = Number(stream?.duration ?? metadata.format?.duration);
+  if (!stream || !Number.isFinite(Number(stream.width)) || !Number.isFinite(Number(stream.height))) {
+    throw new Error('Dimensi WebP tidak dapat dibaca.');
+  }
+  return {
+    width: Number(stream.width),
+    height: Number(stream.height),
+    frames: Number.isInteger(frames) && frames > 0 ? frames : null,
+    duration: Number.isFinite(duration) && duration > 0 ? duration : null,
+  };
+}
+
+export async function ensureStickerWebpSize(sourceBuffer, { packname, author }) {
+  const sourceAnimation = inspectWebpAnimation(sourceBuffer);
+  const directory = await mkdtemp(join(tmpdir(), 'skyverse-stickerwatermark-webp-'));
+  const inputPath = join(directory, 'source.webp');
+  const outputPath = join(directory, 'optimized.webp');
+  try {
+    await writeFile(inputPath, sourceBuffer);
+    const originalProbe = await probeWebp(inputPath);
+    const originalWatermarked = await addExif(sourceBuffer, { packname, author });
+    if (originalWatermarked.length <= MAX_SOUND_STICKER_BYTES) return originalWatermarked;
+
+    // Quality is reduced before resolution or frame rate. Dimensions, frame
+    // count, alpha, and animation timestamps are kept as hard invariants.
+    const qualities = [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30];
+    let lastSize = originalWatermarked.length;
+    for (const quality of qualities) {
+      await rm(outputPath, { force: true }).catch(() => {});
+      const args = [
+        '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+        '-i', inputPath,
+        '-map', '0:v:0',
+        '-an',
+        ...(sourceAnimation.animated && originalProbe.frames ? ['-frames:v', String(originalProbe.frames)] : ['-frames:v', '1']),
+        '-vsync', '0',
+        '-c:v', 'libwebp',
+        '-lossless', '0',
+        '-q:v', String(quality),
+        '-compression_level', '1',
+        '-preset', 'picture',
+        '-pix_fmt', 'yuva420p',
+        '-loop', '0',
+        '-f', 'webp',
+        '-fs', String(MAX_SOUND_STICKER_BYTES + 1),
+        outputPath,
+      ];
+      try {
+        await runProcess('ffmpeg', args, { timeoutMs: 25_000, queueWaitTimeoutMs: 15_000 });
+      } catch (error) {
+        const size = await stat(outputPath).then((item) => item.size).catch(() => 0);
+        if (size > MAX_SOUND_STICKER_BYTES) {
+          lastSize = size;
+          continue;
+        }
+        throw error;
+      }
+      const candidate = await readFile(outputPath);
+      lastSize = candidate.length;
+      const candidateAnimation = inspectWebpAnimation(candidate);
+      if (sourceAnimation.animated && (!candidateAnimation.animated || candidateAnimation.frames !== sourceAnimation.frames)) {
+        throw new Error('Kompresi WebP mengubah jumlah frame animasi; hasil ditolak untuk menjaga gerakan sticker.');
+      }
+      if (!sourceAnimation.animated && candidateAnimation.animated) {
+        throw new Error('Kompresi WebP mengubah sticker statis menjadi animasi; hasil ditolak.');
+      }
+      const candidateProbe = await probeWebp(outputPath);
+      if (candidateProbe.width !== originalProbe.width || candidateProbe.height !== originalProbe.height) {
+        throw new Error('Kompresi WebP mengubah resolusi asli; hasil ditolak.');
+      }
+      if (sourceAnimation.animated && originalProbe.frames && candidateProbe.frames !== originalProbe.frames) {
+        throw new Error('Kompresi WebP mengubah jumlah frame hasil decode; hasil ditolak.');
+      }
+      if (sourceAnimation.animated && originalProbe.duration && candidateProbe.duration) {
+        const tolerance = Math.max(0.08, originalProbe.duration / Math.max(1, originalProbe.frames ?? sourceAnimation.frames));
+        if (Math.abs(candidateProbe.duration - originalProbe.duration) > tolerance) {
+          throw new Error('Kompresi WebP mengubah durasi animasi terlalu jauh; hasil ditolak.');
+        }
+      }
+      const watermarked = await addExif(candidate, { packname, author });
+      if (watermarked.length <= MAX_SOUND_STICKER_BYTES) return watermarked;
+      lastSize = watermarked.length;
+    }
+    throw new Error('WebP sound sticker masih melebihi batas 500 KB setelah kompresi kualitas adaptif. Resolusi dan frame rate tidak diturunkan agar sticker tidak buram atau patah-patah (hasil terakhir ' + Math.ceil(lastSize / 1024) + ' KB).');
   } finally {
     await rm(directory, { recursive: true, force: true }).catch(() => {});
   }
@@ -329,13 +480,10 @@ export const command = {
           throw new Error('Sound sticker dikenali, tetapi struktur audio tidak lengkap. Tidak ada fallback ke stiker biasa.');
         }
         const downloaded = await downloadAudioStickerParts(sound.stickerMessage, sound.audioMessage);
-        const watermarkedWebp = await addExif(downloaded.webpBuffer, {
+        const watermarkedWebp = await ensureStickerWebpSize(downloaded.webpBuffer, {
           packname: pack.slice(0, 100),
           author: (author || DEFAULT_STICKER_PACK_AUTHOR).slice(0, 100),
         });
-        if (watermarkedWebp.length > MAX_SOUND_STICKER_BYTES) {
-          throw new Error('WebP setelah EXIF berukuran ' + (watermarkedWebp.length / 1024).toFixed(1) + ' KB; batas sound sticker 500 KB.');
-        }
 
         logSoundStickerDiagnostic(ctx, {
           quotedKeys: inspected.quotedKeys,
