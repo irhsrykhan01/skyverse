@@ -34,6 +34,9 @@ assert.ok(groupModerationDefaults.badwords.length >= 15);
 service.setFeature(group, 'antibadword', true);
 assert.equal(service.checkMessage(group, sender, 'dasar ANJING kamu').reason, 'badword');
 assert.equal(service.checkMessage(group, sender, 'dasar goblok kamu').reason, 'badword');
+assert.equal(service.checkMessage(group, sender, 'dasar a.n.j.i.n.g kamu').reason, 'badword', 'Badword matcher must catch punctuation obfuscation.');
+assert.equal(service.checkMessage(group, sender, 'dasar 4nj1ng kamu').reason, 'badword', 'Badword matcher must catch common leetspeak substitutions.');
+assert.equal(service.checkMessage(group, sender, 'anjinggg kamu').reason, 'badword', 'Badword matcher must catch repeated-letter evasion.');
 assert.equal(service.checkMessage(group, sender, 'anjinglaut bukan kata makian utuh'), null);
 service.addBadword(group, 'kata terlarang');
 assert.equal(service.checkMessage(group, sender, 'ini KATA TERLARANG ya').reason, 'badword');
@@ -59,6 +62,24 @@ commandContext.parsed.args = ['add', 'shared cache word'];
 await badwordCommand.execute(commandContext);
 assert.equal(service.checkMessage(group, sender, 'shared cache word')?.reason, 'badword',
   'Badword command changes must invalidate the shared moderation cache immediately.');
+
+service.setFeature(group, 'anticaps', true);
+assert.equal(service.checkMessage(group, sender, 'INI PESAN KAPITAL YANG SANGAT PANJANG SEKALI').reason, 'caps');
+assert.equal(service.checkMessage(group, sender, 'Ini pesan normal dengan Huruf Campuran'), null);
+service.setFeature(group, 'anticaps', false);
+
+service.setFeature(group, 'antimention', true);
+assert.equal(service.checkMessage(group, sender, 'halo', { mentions: ['1@s.whatsapp.net', '2@s.whatsapp.net', '3@s.whatsapp.net', '4@s.whatsapp.net'] }), null);
+assert.equal(service.checkMessage(group, sender, 'halo', { mentions: ['1@s.whatsapp.net', '2@s.whatsapp.net', '3@s.whatsapp.net', '4@s.whatsapp.net', '5@s.whatsapp.net'] }).reason, 'mention_spam');
+service.setFeature(group, 'antimention', false);
+
+service.setFeature(group, 'antiduplicate', true);
+assert.equal(service.checkMessage(group, sender, 'pesan sama berulang'), null);
+clock += 1_000;
+assert.equal(service.checkMessage(group, sender, 'pesan sama berulang'), null);
+clock += 1_000;
+assert.equal(service.checkMessage(group, sender, 'pesan sama berulang').reason, 'duplicate');
+service.setFeature(group, 'antiduplicate', false);
 
 service.setFeature(group, 'antispam', true);
 for (let index = 0; index < 4; index += 1) assert.equal(service.checkMessage(group, sender, 'pesan ' + index), null);
@@ -89,4 +110,4 @@ const kickResult = await kickAfterWarningLimit({
 assert.equal(kickResult.kicked, true);
 assert.deepEqual(kicked, { jid: group, jids: [sender], action: 'remove' });
 assert.equal((await kickAfterWarningLimit({ socket: {}, groupJid: group, participant: { ...target, admin: 'admin' }, warningCount: 6 })).reason, 'admin_exempt');
-console.log('Group security smoke tests passed: link detection, built-in/custom badwords, spam window, persistent warnings and sixth-warning auto-kick.');
+console.log('Group security smoke tests passed: link detection, normalized built-in/custom badwords, caps, mention spam, duplicate messages, spam window, persistent warnings and sixth-warning auto-kick.');
