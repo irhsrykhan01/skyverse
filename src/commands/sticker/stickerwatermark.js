@@ -152,7 +152,7 @@ export async function sendWatermarkedSoundSticker(ctx, stickerData, stickerBuffe
     emoji: stickerData?.stickerEmoji ?? '🎵',
     width: stickerData?.width,
     height: stickerData?.height,
-    isAnimated: Boolean(stickerData?.isAnimated),
+    isAnimated: typeof stickerData?.isAnimated === 'boolean' ? stickerData.isAnimated : undefined,
   });
 }
 
