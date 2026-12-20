@@ -119,7 +119,7 @@ try {
   // video stream, and the frames array is stable across supported FFmpeg lines.
   const fixtureProbe = await runProcess('ffprobe', [
     '-v', 'error', '-select_streams', 'v:0',
-    '-show_frames', '-show_entries', 'frame=media_type',
+    '-show_frames', '-show_entries', 'frame=key_frame',
     '-of', 'json', animatedWebpPath,
   ], { timeoutMs: 30_000, queueWaitTimeoutMs: 10_000 });
   const fixtureFrames = JSON.parse(fixtureProbe.stdout).frames;
