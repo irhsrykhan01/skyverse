@@ -4,8 +4,8 @@ import {
   tikTokStatusService,
 } from '../../services/tiktok-status.js';
 
-const UPLOAD_GAP_MIN_MS = 4000;
-const UPLOAD_GAP_MAX_MS = 6000;
+const UPLOAD_GAP_MIN_MS = 60_000;
+const UPLOAD_GAP_MAX_MS = 90_000;
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const randomDelay = () => UPLOAD_GAP_MIN_MS
@@ -24,14 +24,15 @@ function helpText(prefix) {
   return [
     '*TikTok ke WhatsApp Status — SkyVerse*',
     '',
-    `• ${prefix}ttstatus — kirim 3 video trending Indonesia.`,
-    `• ${prefix}ttstatus 1-5 — tentukan jumlah video.`,
-    `• ${prefix}ttstatus cari <kata kunci> — cari video TikTok, maksimal 3.`,
+    `• ${prefix}ttstatus — kirim 5 video trending Indonesia.`,
+    `• ${prefix}ttstatus 1-10 — tentukan jumlah video (maksimal 10).`,
+    `• ${prefix}ttstatus cari <kata kunci> — cari video TikTok, maksimal 10.`,
     `• ${prefix}ttstatus test — tes privat (khusus owner).`,
     '',
     '*Privasi:* Status dikirim menggunakan statusJidList yang hanya berisi nomor peminta. Jika nomor tidak bisa diverifikasi, pengiriman dibatalkan.',
     '*Masa tayang:* Status mengikuti masa berlaku WhatsApp, sekitar 24 jam.',
-    '*Cooldown:* 5 menit per pengguna.',
+    '*Jeda unggahan:* 60–90 detik antarvideo. Ini membatasi lonjakan pengiriman, bukan jaminan bebas pembatasan WhatsApp.',
+    '*Cooldown:* 5 menit per pengguna setelah pengiriman berhasil.',
     '',
     'Simpan nomor WhatsApp bot di kontak agar Status lebih mudah muncul dan dapat dilihat sesuai pengaturan privasi WhatsApp.',
   ].join('\n');
@@ -117,7 +118,7 @@ export const command = {
       }
     }
 
-    let count = isTest ? 1 : 3;
+    let count = isTest ? 1 : 5;
     let keyword = null;
     if (!isTest && first === 'cari') {
       keyword = args.slice(1).join(' ').trim();
