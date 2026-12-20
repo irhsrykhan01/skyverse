@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runProcess } from '../services/media/ffmpeg.js';
@@ -12,6 +12,7 @@ const opusPath = join(directory, 'source.ogg');
 const m4aPath = join(directory, 'source.m4a');
 const oversizedOpusPath = join(directory, 'oversized.ogg');
 const animatedWebpPath = join(directory, 'animated.webp');
+const frameDirectory = join(directory, 'frames');
 
 try {
   const bigEndianMetadata = {
@@ -77,12 +78,35 @@ try {
   assert.ok(compressedAudio.audioBuffer.subarray(0, 512).includes(Buffer.from('OpusHead')));
   assert.ok(compressedAudio.durationSeconds >= 29 && compressedAudio.durationSeconds <= 30, 'Audio duration must be preserved.');
 
+  // FFmpeg's WebP muxer can emit an invalid animated container on some
+  // distro builds. Encode valid still frames, then assemble the animation with
+  // Google's WebP muxer so this fixture exercises a standards-compliant ANIM.
+  await mkdir(frameDirectory, { recursive: true });
   await runProcess('ffmpeg', [
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
     '-f', 'lavfi', '-i', 'testsrc2=size=512x512:rate=20:duration=5',
-    '-an', '-c:v', 'libwebp', '-lossless', '0', '-q:v', '95',
-    '-compression_level', '6', '-loop', '0', '-f', 'webp', animatedWebpPath,
-  ], { timeoutMs: 30_000, queueWaitTimeoutMs: 10_000 });
+    '-an', '-vf', 'fps=20', '-frames:v', '100',
+    '-c:v', 'libwebp', '-lossless', '0', '-q:v', '95',
+    '-compression_level', '6', join(frameDirectory, 'frame-%03d.webp'),
+  ], { timeoutMs: 60_000, queueWaitTimeoutMs: 15_000 });
+  const framePaths = (await readdir(frameDirectory))
+    .filter((name) => /^frame-\\d{3}\\.webp$/.test(name))
+    .sort()
+    .map((name) => join(frameDirectory, name));
+  assert.equal(framePaths.length, 100, 'Animated WebP fixture must contain all 100 source frames.');
+  const webpmuxArgs = [];
+  for (const framePath of framePaths) webpmuxArgs.push('-frame', framePath, '+50');
+  webpmuxArgs.push('-loop', '0', '-o', animatedWebpPath);
+  await runProcess('webpmux', webpmuxArgs, { timeoutMs: 30_000, queueWaitTimeoutMs: 15_000 });
+  const fixtureProbe = await runProcess('ffprobe', [
+    '-v', 'error', '-count_frames', '-select_streams', 'v:0',
+    '-show_entries', 'stream=width,height,nb_read_frames',
+    '-of', 'json', animatedWebpPath,
+  ], { timeoutMs: 15_000, queueWaitTimeoutMs: 10_000 });
+  const fixtureStream = JSON.parse(fixtureProbe.stdout).streams?.[0];
+  assert.equal(Number(fixtureStream?.width), 512, 'Animated WebP fixture must have valid dimensions.');
+  assert.equal(Number(fixtureStream?.height), 512, 'Animated WebP fixture must have valid dimensions.');
+  assert.equal(Number(fixtureStream?.nb_read_frames), 100, 'Animated WebP fixture must decode all frames.');
   const oversizedWebp = await readFile(animatedWebpPath);
   const finalAudioHash = createHash('sha256').update(originalOgg).digest('base64');
 
