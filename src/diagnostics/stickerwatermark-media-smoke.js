@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runProcess } from '../services/media/ffmpeg.js';
 import { ensureStickerOpusAudio, ensureStickerWebpSize, sendWatermarkedSoundSticker } from '../commands/sticker/stickerwatermark.js';
-import { addExif, readStickerMetadata } from '../services/media/sticker-metadata.js';
+import { addExif, parseStickerExif, readStickerMetadata } from '../services/media/sticker-metadata.js';
 
 const directory = await mkdtemp(join(tmpdir(), 'skyverse-stickerwatermark-media-test-'));
 const opusPath = join(directory, 'source.ogg');
@@ -14,6 +14,24 @@ const oversizedOpusPath = join(directory, 'oversized.ogg');
 const animatedWebpPath = join(directory, 'animated.webp');
 
 try {
+  const bigEndianMetadata = {
+    'sticker-pack-name': 'Big-endian pack',
+    'sticker-pack-publisher': 'Big-endian author',
+    'sound-sha256': 'big-endian-hash',
+  };
+  const bigEndianJson = Buffer.from(JSON.stringify(bigEndianMetadata), 'utf8');
+  const bigEndianExif = Buffer.alloc(22 + bigEndianJson.length);
+  bigEndianExif.write('MM', 0, 'ascii');
+  bigEndianExif.writeUInt16BE(42, 2);
+  bigEndianExif.writeUInt32BE(8, 4);
+  bigEndianExif.writeUInt16BE(1, 8);
+  bigEndianExif.writeUInt16BE(0x5741, 10);
+  bigEndianExif.writeUInt16BE(7, 12);
+  bigEndianExif.writeUInt32BE(bigEndianJson.length, 14);
+  bigEndianExif.writeUInt32BE(22, 18);
+  bigEndianJson.copy(bigEndianExif, 22);
+  assert.deepEqual(parseStickerExif(bigEndianExif), bigEndianMetadata, 'Parser must support big-endian WhatsApp EXIF tag 0x5741.');
+
   await runProcess('ffmpeg', [
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
     '-f', 'lavfi', '-i', 'sine=frequency=880:duration=1.25',
