@@ -180,7 +180,7 @@ try {
     media: { sendSoundSticker: async () => { throw new Error('Channel send must not be attempted.'); } },
   }, audioStickerParts.stickerMessage, watermarkStickerBytes, originalSoundBytes);
 } catch (error) {
-  channelSoundStickerRejected = /tidak mendukung sound sticker untuk Channel atau Status/i.test(error?.message ?? '');
+  channelSoundStickerRejected = /sound sticker tidak didukung untuk WhatsApp Channel atau Status/i.test(error?.message ?? '');
 }
 assert(channelSoundStickerRejected, 'Sound sticker watermark must reject unsupported WhatsApp Channel destinations.');
 let statusSoundStickerRejected = false;
@@ -191,7 +191,7 @@ try {
     media: { sendSoundSticker: async () => { throw new Error('Status send must not be attempted.'); } },
   }, audioStickerParts.stickerMessage, watermarkStickerBytes, originalSoundBytes);
 } catch (error) {
-  statusSoundStickerRejected = /tidak mendukung sound sticker untuk Channel atau Status/i.test(error?.message ?? '');
+  statusSoundStickerRejected = /sound sticker tidak didukung untuk WhatsApp Channel atau Status/i.test(error?.message ?? '');
 }
 assert(statusSoundStickerRejected, 'Sound sticker watermark must reject unsupported WhatsApp Status destinations.');
 const wrappedAudioStickerCommand = {
