@@ -3,16 +3,27 @@ const MAX_BADWORDS = 100;
 const MAX_SPAM_TRACKERS = 10_000;
 const SPAM_WINDOW_MS = 8_000;
 const SPAM_THRESHOLD = 5;
+const DUPLICATE_WINDOW_MS = 30_000;
+const DUPLICATE_THRESHOLD = 3;
+const MENTION_THRESHOLD = 5;
+const CAPS_MIN_LETTERS = 15;
+const CAPS_RATIO = 0.8;
 const DEFAULT_BADWORDS = Object.freeze([
-  'anjing', 'anjir', 'asu', 'babi', 'bangsat', 'bajingan', 'brengsek',
-  'kampret', 'keparat', 'kontol', 'memek', 'ngentot', 'jancuk',
-  'tolol', 'goblok', 'idiot', 'tai', 'fuck', 'shit', 'bitch', 'asshole',
+  'anjing', 'anjir', 'anjay', 'asu', 'babi', 'bangsat', 'bajingan',
+  'brengsek', 'kampret', 'keparat', 'sialan', 'setan', 'monyet',
+  'kontol', 'memek', 'ngentot', 'entot', 'jancuk', 'jancok', 'cok',
+  'tolol', 'goblok', 'goblog', 'bodoh', 'bego', 'dungu', 'idiot',
+  'tai', 'taik', 'pukimak', 'kimak', 'puki', 'pepek', 'titit',
+  'lonte', 'jablay', 'perek', 'sange', 'fuck', 'fucking', 'shit',
+  'bullshit', 'bitch', 'bastard', 'asshole', 'dick', 'pussy',
+  'motherfucker', 'damn', 'wtf',
 ]);
 const DEFAULT_BADWORD_SET = new Set(DEFAULT_BADWORDS);
+const LEET_MAP = Object.freeze({ '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '8': 'b', '@': 'a', '$': 's' });
 const LINK_PATTERN = /(?:https?:\/\/|www\.|(?:chat\.)?whatsapp\.com\/|wa\.me\/|(?:t\.me|telegram\.me)\/|discord\.gg\/|(?:[a-z0-9-]+\.)+(?:com|net|org|id|co|io|me|gg|xyz|info|biz|app|dev|site|online|store|top|link|tv)(?:[/:?#]|\b))/i;
 
 function normalizeWord(value) {
-  return String(value ?? '').trim().toLocaleLowerCase('id-ID').replace(/\s+/g, ' ');
+  return String(value ?? '').normalize('NFKC').trim().toLocaleLowerCase('id-ID').replace(/\s+/g, ' ');
 }
 
 function normalizeSettings(value) {
@@ -22,21 +33,46 @@ function normalizeSettings(value) {
     antilink: parsed?.antilink === true,
     antispam: parsed?.antispam === true,
     antibadword: parsed?.antibadword === true,
+    anticaps: parsed?.anticaps === true,
+    antimention: parsed?.antimention === true,
+    antiduplicate: parsed?.antiduplicate === true,
     badwords: [...new Set((Array.isArray(parsed?.badwords) ? parsed.badwords : [])
       .map(normalizeWord).filter((word) => word && word.length <= 80 && !DEFAULT_BADWORD_SET.has(word)))].slice(0, MAX_BADWORDS),
   };
 }
 
 export function isGroupModerationEnabled(settings) {
-  return Boolean(settings?.antilink || settings?.antispam || settings?.antibadword);
+  return Boolean(settings?.antilink || settings?.antispam || settings?.antibadword
+    || settings?.anticaps || settings?.antimention || settings?.antiduplicate);
 }
 
 export function shouldBlockGroupMessage(settings, { metadataAvailable, botIsAdmin } = {}) {
   return isGroupModerationEnabled(settings) && (!metadataAvailable || !botIsAdmin);
 }
 
+function buildBadwordPattern(word) {
+  const chars = normalizeWord(word).replace(/[^\p{L}\p{N}]/gu, '');
+  if (!chars) return null;
+  const body = [...chars].map((char) => char + '+').join('[^\p{L}\p{N}]*');
+  return new RegExp('(?<![\\p{L}\\p{N}])' + body + '(?![\\p{L}\\p{N}])', 'iu');
+}
+
+function normalizeForBadwordMatch(value) {
+  return String(value ?? '').normalize('NFKC').toLocaleLowerCase('id-ID')
+    .replace(/[0-9@$]/g, (char) => LEET_MAP[char] ?? char);
+}
+
+function getLetterStats(value) {
+  const letters = String(value ?? '').match(/\p{L}/gu) ?? [];
+  if (letters.length < CAPS_MIN_LETTERS) return { count: letters.length, ratio: 0 };
+  const uppercase = letters.filter((letter) => letter === letter.toLocaleUpperCase('id-ID')
+    && letter !== letter.toLocaleLowerCase('id-ID')).length;
+  return { count: letters.length, ratio: uppercase / letters.length };
+}
+
 export function createGroupModerationService(repositories, { now = () => Date.now() } = {}) {
   const spamTrackers = new Map();
+  const duplicateTrackers = new Map();
   const settingsCache = new Map();
   const SETTINGS_CACHE_TTL_MS = 15_000;
   const MAX_SETTINGS_CACHE = 1_000;
@@ -57,6 +93,7 @@ export function createGroupModerationService(repositories, { now = () => Date.no
     const settings = getStored(groupJid);
     return Object.freeze({ ...settings, badwords: [...DEFAULT_BADWORDS, ...settings.badwords], defaultBadwordCount: DEFAULT_BADWORDS.length });
   }
+
   function save(groupJid, settings) {
     if (!groupJid?.endsWith('@g.us')) throw new TypeError('Group JID tidak valid.');
     const normalized = normalizeSettings(JSON.stringify(settings));
@@ -66,12 +103,16 @@ export function createGroupModerationService(repositories, { now = () => Date.no
     while (settingsCache.size > MAX_SETTINGS_CACHE) settingsCache.delete(settingsCache.keys().next().value);
     return get(groupJid);
   }
+
   function setFeature(groupJid, feature, enabled) {
-    if (!['antilink', 'antispam', 'antibadword'].includes(feature)) throw new TypeError('Fitur moderasi tidak dikenal.');
+    if (!['antilink', 'antispam', 'antibadword', 'anticaps', 'antimention', 'antiduplicate'].includes(feature)) {
+      throw new TypeError('Fitur moderasi tidak dikenal.');
+    }
     const settings = getStored(groupJid);
     settings[feature] = Boolean(enabled);
     return save(groupJid, settings);
   }
+
   function addBadword(groupJid, value) {
     const word = normalizeWord(value);
     if (word.length < 2 || word.length > 80) throw new RangeError('Kata harus terdiri dari 2–80 karakter.');
@@ -82,6 +123,7 @@ export function createGroupModerationService(repositories, { now = () => Date.no
     settings.badwords.push(word);
     return { added: true, settings: save(groupJid, settings) };
   }
+
   function removeBadword(groupJid, value) {
     const word = normalizeWord(value);
     if (DEFAULT_BADWORD_SET.has(word)) return { removed: false, builtIn: true, settings: get(groupJid) };
@@ -91,25 +133,56 @@ export function createGroupModerationService(repositories, { now = () => Date.no
     settings.badwords = next;
     return { removed, settings: removed ? save(groupJid, settings) : get(groupJid) };
   }
+
   function checkBadword(groupJid, text) {
     const settings = get(groupJid);
     if (!settings.antibadword) return null;
-    const body = String(text ?? '').trim();
-    if (!body) return null;
-    const normalizedBody = ' ' + normalizeWord(body).replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ';
-    const matched = settings.badwords.find((word) => {
-      const normalizedWord = normalizeWord(word).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-      return normalizedWord && normalizedBody.includes(' ' + normalizedWord + ' ');
-    });
+    const body = normalizeForBadwordMatch(text);
+    if (!body.trim()) return null;
+    const matched = settings.badwords.find((word) => buildBadwordPattern(word)?.test(body) ?? false);
     return matched ? { reason: 'badword', matched } : null;
   }
-  function checkMessage(groupJid, senderJid, text) {
+
+  function checkMessage(groupJid, senderJid, text, { mentions = [] } = {}) {
     const settings = get(groupJid);
     const body = String(text ?? '').trim();
     if (!body) return null;
     if (settings.antilink && LINK_PATTERN.test(body)) return { reason: 'link' };
     const badword = checkBadword(groupJid, body);
     if (badword) return badword;
+
+    const uniqueMentions = new Set(mentions.map(String));
+    if (settings.antimention && uniqueMentions.size >= MENTION_THRESHOLD) {
+      return { reason: 'mention_spam', count: uniqueMentions.size };
+    }
+
+    if (settings.anticaps) {
+      const stats = getLetterStats(body);
+      if (stats.count >= CAPS_MIN_LETTERS && stats.ratio >= CAPS_RATIO) {
+        return { reason: 'caps', ratio: stats.ratio };
+      }
+    }
+
+    if (settings.antiduplicate && senderJid && body.length >= 8) {
+      const key = groupJid + ':' + senderJid;
+      const timestamp = now();
+      const normalized = normalizeWord(body);
+      const previous = duplicateTrackers.get(key);
+      const recent = previous?.text === normalized && timestamp - previous.lastAt <= DUPLICATE_WINDOW_MS
+        ? { count: previous.count + 1, text: normalized, lastAt: timestamp }
+        : { count: 1, text: normalized, lastAt: timestamp };
+      if (duplicateTrackers.size >= MAX_SPAM_TRACKERS && !duplicateTrackers.has(key)) {
+        const oldest = duplicateTrackers.keys().next().value;
+        if (oldest) duplicateTrackers.delete(oldest);
+      }
+      duplicateTrackers.delete(key);
+      duplicateTrackers.set(key, recent);
+      if (recent.count >= DUPLICATE_THRESHOLD) {
+        duplicateTrackers.delete(key);
+        return { reason: 'duplicate', count: recent.count };
+      }
+    }
+
     if (settings.antispam && senderJid) {
       const key = groupJid + ':' + senderJid;
       const timestamp = now();
@@ -128,6 +201,17 @@ export function createGroupModerationService(repositories, { now = () => Date.no
     }
     return null;
   }
+
   return Object.freeze({ get, setFeature, addBadword, removeBadword, checkBadword, checkMessage });
 }
-export const groupModerationDefaults = Object.freeze({ badwords: DEFAULT_BADWORDS, spamWindowMs: SPAM_WINDOW_MS, spamThreshold: SPAM_THRESHOLD });
+
+export const groupModerationDefaults = Object.freeze({
+  badwords: DEFAULT_BADWORDS,
+  spamWindowMs: SPAM_WINDOW_MS,
+  spamThreshold: SPAM_THRESHOLD,
+  duplicateWindowMs: DUPLICATE_WINDOW_MS,
+  duplicateThreshold: DUPLICATE_THRESHOLD,
+  mentionThreshold: MENTION_THRESHOLD,
+  capsMinLetters: CAPS_MIN_LETTERS,
+  capsRatio: CAPS_RATIO,
+});
