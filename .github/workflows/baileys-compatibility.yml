@@ -26,6 +26,6 @@ jobs:
       - name: Install matrix Baileys version without changing lockfile
         run: npm install --no-save --package-lock=false --no-audit --no-fund "@whiskeysockets/baileys@${{ matrix.baileys-version }}"
       - name: Confirm installed Baileys version
-        run: npm ls @whiskeysockets/baileys
+        run: node -e "const p = JSON.parse(require('node:fs').readFileSync('node_modules/@whiskeysockets/baileys/package.json', 'utf8')); console.log('Baileys ' + p.version);"
       - name: Run Baileys compatibility smoke
         run: node src/diagnostics/baileys-compatibility-smoke.js
