@@ -260,7 +260,7 @@ export function createTikTokStatusService({
         }
         chunks.push(part);
       }
-      if (downloadedBytes < MIN_OUTPUT_BYTES) {
+      if (downloadedBytes < 16) {
         throw new Error('Ukuran video sumber tidak valid atau terlalu kecil.');
       }
       const buffer = Buffer.concat(chunks, downloadedBytes);
