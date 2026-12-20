@@ -168,7 +168,7 @@ await sendWatermarkedSoundSticker({
     sendSoundSticker: async (...args) => { watermarkSoundSend = args; },
     send: async () => { throw new Error('Sound sticker must not fall back to a regular sticker.'); },
   },
-}, audioStickerParts.stickerMessage, watermarkStickerBytes, originalSoundBytes);
+}, audioStickerParts.stickerMessage, watermarkStickerBytes, originalSoundBytes, audioStickerParts.audioMessage, { durationSeconds: 7, mimetype: 'audio/ogg; codecs=opus' });
 assert(watermarkSoundSend?.[0] === watermarkStickerBytes, 'Sticker watermark must send the EXIF-updated WebP visual.');
 assert(watermarkSoundSend?.[1] === originalSoundBytes, 'Sticker watermark must preserve and forward the original Opus audio bytes unchanged.');
 assert(watermarkSoundSend?.[2]?.seconds === 7, 'Sticker watermark must preserve the original sound sticker duration.');
