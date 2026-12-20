@@ -2,7 +2,7 @@ import {
   downloadContentFromMessage,
   normalizeMessageContent,
 } from '@whiskeysockets/baileys';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runProcess } from '../../services/media/ffmpeg.js';
