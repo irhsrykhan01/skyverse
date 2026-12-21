@@ -3,12 +3,13 @@ import {
   normalizeMessageContent,
 } from '@whiskeysockets/baileys';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runProcess } from '../../services/media/ffmpeg.js';
 import { addExif, readStickerMetadata } from '../../services/media/sticker-metadata.js';
 import { DEFAULT_STICKER_PACK_AUTHOR } from '../../services/media/sticker-exif.js';
+import { streamToBuffer } from '../../utils/stream-buffer.js';
 
 const MAX_SOUND_STICKER_BYTES = 500 * 1024;
 const MAX_AUDIO_BYTES = 1_000_000;
@@ -126,17 +127,6 @@ export function inspectQuotedSticker(message) {
 
 export function getAudioStickerParts(message) {
   return inspectQuotedSticker(message).parts;
-}
-
-async function streamToBuffer(stream, maxBytes, label) {
-  const chunks = [];
-  let total = 0;
-  for await (const chunk of stream) {
-    total += chunk.length;
-    if (total > maxBytes) throw new Error(label + ' melebihi batas ukuran.');
-    chunks.push(Buffer.from(chunk));
-  }
-  return Buffer.concat(chunks, total);
 }
 
 export function isValidOpusStickerAudio(buffer) {
@@ -303,8 +293,170 @@ async function probeWebp(filePath) {
   };
 }
 
+function readUInt24LE(buffer, offset) {
+  return buffer[offset] | (buffer[offset + 1] << 8) | (buffer[offset + 2] << 16);
+}
+
+function inspectAnimatedWebpContainer(buffer) {
+  const animation = inspectWebpAnimation(buffer);
+  if (!animation.animated) throw new Error('WebP tidak berisi frame animasi.');
+
+  let canvasWidth = null;
+  let canvasHeight = null;
+  let loopCount = null;
+  let backgroundColor = null;
+  const durations = [];
+  let offset = 12;
+
+  while (offset + 8 <= buffer.length) {
+    const type = buffer.subarray(offset, offset + 4).toString('ascii');
+    const size = buffer.readUInt32LE(offset + 4);
+    const payloadOffset = offset + 8;
+    const end = payloadOffset + size;
+    if (end > buffer.length) throw new Error('Struktur chunk animasi WebP rusak.');
+
+    if (type === 'VP8X') {
+      if (size < 10) throw new Error('Header VP8X tidak lengkap.');
+      canvasWidth = readUInt24LE(buffer, payloadOffset + 4) + 1;
+      canvasHeight = readUInt24LE(buffer, payloadOffset + 7) + 1;
+    } else if (type === 'ANIM') {
+      if (size < 6) throw new Error('Header ANIM tidak lengkap.');
+      const blue = buffer[payloadOffset];
+      const green = buffer[payloadOffset + 1];
+      const red = buffer[payloadOffset + 2];
+      const alpha = buffer[payloadOffset + 3];
+      backgroundColor = [alpha, red, green, blue].join(',');
+      loopCount = buffer.readUInt16LE(payloadOffset + 4);
+    } else if (type === 'ANMF') {
+      if (size < 16) throw new Error('Header ANMF tidak lengkap.');
+      durations.push(readUInt24LE(buffer, payloadOffset + 12));
+    }
+
+    offset = end + (size & 1);
+  }
+
+  if (!Number.isInteger(canvasWidth) || canvasWidth < 1
+    || !Number.isInteger(canvasHeight) || canvasHeight < 1
+    || !Number.isInteger(loopCount)
+    || !backgroundColor
+    || durations.length !== animation.frames) {
+    throw new Error('Metadata canvas, loop, atau durasi animasi WebP tidak lengkap.');
+  }
+
+  return {
+    width: canvasWidth,
+    height: canvasHeight,
+    frameCount: durations.length,
+    durations,
+    loopCount,
+    backgroundColor,
+  };
+}
+
+async function dumpAnimatedWebpFrames(inputPath, outputDirectory, prefix) {
+  await mkdir(outputDirectory, { recursive: true });
+  await runProcess('anim_dump', [
+    '-folder', outputDirectory,
+    '-prefix', prefix,
+    inputPath,
+  ], { timeoutMs: 60_000, queueWaitTimeoutMs: 15_000 });
+
+  const framePaths = (await readdir(outputDirectory))
+    .filter((name) => name.startsWith(prefix) && name.endsWith('.png'))
+    .sort()
+    .map((name) => join(outputDirectory, name));
+
+  if (framePaths.length === 0) {
+    throw new Error('libwebp tidak menghasilkan frame hasil decode animasi.');
+  }
+  return framePaths;
+}
+
+async function ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author, soundSha256 }) {
+  const directory = await mkdtemp(join(tmpdir(), 'skyverse-stickerwatermark-webp-'));
+  const inputPath = join(directory, 'source.webp');
+  const outputPath = join(directory, 'optimized.webp');
+
+  try {
+    await writeFile(inputPath, sourceBuffer);
+    const sourceInfo = inspectAnimatedWebpContainer(sourceBuffer);
+    const sourceMetadata = await readStickerMetadata(sourceBuffer);
+    const metadataOptions = { packname, author, metadata: sourceMetadata, soundSha256 };
+    const sourceFrames = await dumpAnimatedWebpFrames(
+      inputPath,
+      join(directory, 'source-frames'),
+      'source-',
+    );
+
+    if (sourceFrames.length !== sourceInfo.frameCount) {
+      throw new Error('Jumlah frame hasil decode libwebp tidak cocok dengan container WebP sumber.');
+    }
+
+    const qualities = [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25, 20, 15, 10, 5];
+    let lastSize = sourceBuffer.length;
+
+    for (const quality of qualities) {
+      await rm(outputPath, { force: true }).catch(() => {});
+
+      const args = ['-min_size', '-loop', String(sourceInfo.loopCount)];
+      for (let index = 0; index < sourceFrames.length; index += 1) {
+        args.push(
+          '-lossy',
+          '-q', String(quality),
+          '-m', '1',
+          '-d', String(sourceInfo.durations[index]),
+          sourceFrames[index],
+        );
+      }
+      args.push('-o', outputPath);
+
+      await runProcess('img2webp', args, {
+        timeoutMs: 60_000,
+        queueWaitTimeoutMs: 15_000,
+      });
+
+      // img2webp preserves per-frame timing, loop count, and its default
+      // animation background. Read the encoder output directly; webpmux
+      // cannot reliably re-mux every valid img2webp animation build.
+      const candidate = await readFile(outputPath);
+      lastSize = candidate.length;
+      if (candidate.length > MAX_SOUND_STICKER_BYTES) continue;
+
+      const candidateInfo = inspectAnimatedWebpContainer(candidate);
+      if (candidateInfo.width !== sourceInfo.width
+        || candidateInfo.height !== sourceInfo.height
+        || candidateInfo.frameCount !== sourceInfo.frameCount
+        || candidateInfo.loopCount !== sourceInfo.loopCount
+        || candidateInfo.backgroundColor !== sourceInfo.backgroundColor
+        || candidateInfo.durations.some((duration, index) => duration !== sourceInfo.durations[index])) {
+        throw new Error('Kompresi WebP mengubah resolusi, frame, timing, loop, atau background animasi; hasil ditolak.');
+      }
+
+      const decodedCandidateFrames = await dumpAnimatedWebpFrames(
+        outputPath,
+        join(directory, 'optimized-frames-' + quality),
+        'optimized-',
+      );
+      if (decodedCandidateFrames.length !== sourceInfo.frameCount) {
+        throw new Error('Kompresi WebP menghasilkan jumlah frame decode yang berbeda; hasil ditolak.');
+      }
+
+      const watermarked = await addExif(candidate, metadataOptions);
+      lastSize = watermarked.length;
+      if (watermarked.length <= MAX_SOUND_STICKER_BYTES) return watermarked;
+    }
+
+    throw new Error('WebP sound sticker masih melebihi batas 500 KB setelah kompresi kualitas adaptif libwebp. Resolusi, jumlah frame, dan timing animasi tidak diturunkan (hasil terakhir ' + Math.ceil(lastSize / 1024) + ' KB).');
+  } finally {
+    await rm(directory, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 export async function ensureStickerWebpSize(sourceBuffer, { packname, author, soundSha256 }) {
   const sourceAnimation = inspectWebpAnimation(sourceBuffer);
+  if (sourceAnimation.animated) {
+    return ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author, soundSha256 });
+  }
   const directory = await mkdtemp(join(tmpdir(), 'skyverse-stickerwatermark-webp-'));
   const inputPath = join(directory, 'source.webp');
   const outputPath = join(directory, 'optimized.webp');
@@ -401,10 +553,18 @@ async function downloadAudioStickerParts(stickerMessage, audioMessage) {
     downloadContentFromMessage(stickerMessage, 'sticker'),
     downloadContentFromMessage(audioMessage, 'audio'),
   ]);
-  const [webpBuffer, downloadedAudio] = await Promise.all([
-    streamToBuffer(stickerStream, MAX_STICKER_DOWNLOAD_BYTES, 'WebP sound sticker'),
-    streamToBuffer(audioStream, MAX_AUDIO_INPUT_BYTES, 'Audio sound sticker'),
-  ]);
+  let webpBuffer;
+  let downloadedAudio;
+  try {
+    [webpBuffer, downloadedAudio] = await Promise.all([
+      streamToBuffer(stickerStream, MAX_STICKER_DOWNLOAD_BYTES, 'WebP sound sticker'),
+      streamToBuffer(audioStream, MAX_AUDIO_INPUT_BYTES, 'Audio sound sticker'),
+    ]);
+  } catch (error) {
+    stickerStream.destroy?.();
+    audioStream.destroy?.();
+    throw error;
+  }
   if (webpBuffer.length < 20
     || webpBuffer.subarray(0, 4).toString('ascii') !== 'RIFF'
     || webpBuffer.subarray(8, 12).toString('ascii') !== 'WEBP') {
@@ -421,6 +581,18 @@ function logSoundStickerDiagnostic(ctx, details) {
     ...details,
   };
   console.info('[SkyVerse media diagnostic]', JSON.stringify(log));
+}
+
+function sendProgressReaction(ctx, emoji) {
+  void Promise.resolve()
+    .then(() => ctx.react(emoji))
+    .catch((error) => {
+      console.warn('[SkyVerse media diagnostic]', JSON.stringify({
+        event: 'stickerwatermark-reaction-failed',
+        emoji,
+        error: String(error?.message ?? error).slice(0, 300),
+      }));
+    });
 }
 
 export async function sendWatermarkedSoundSticker(ctx, stickerMessage, stickerBuffer, audioBuffer, audioData, audioInfo = {}) {
@@ -491,7 +663,7 @@ export const command = {
       sendPath: inspected.detectedSoundSticker ? 'sendAudioSticker' : 'regular-sticker',
     });
 
-    await ctx.react('⏳');
+    sendProgressReaction(ctx, '⏳');
     try {
       if (inspected.detectedSoundSticker) {
         if (!sound?.stickerMessage || !sound?.audioMessage) {
@@ -555,7 +727,7 @@ export const command = {
         });
         await ctx.media.send(output, 'sticker');
       }
-      await ctx.react('☑️');
+      sendProgressReaction(ctx, '☑️');
     } catch (error) {
       logSoundStickerDiagnostic(ctx, {
         detectedSoundSticker: inspected.detectedSoundSticker,
@@ -564,7 +736,7 @@ export const command = {
         errorName: error?.name ?? 'Error',
         errorMessage: String(error?.message ?? error).slice(0, 500),
       });
-      await ctx.react('❌');
+      sendProgressReaction(ctx, '❌');
       throw error;
     }
   },

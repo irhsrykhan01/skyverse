@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import { createFairMessageQueue } from '../utils/message-queue.js';
 import { createMessageDeduplicator } from '../utils/idempotency.js';
+import { createIngressDeduplicationKey } from '../message/ingress.js';
+import { withTimeout } from '../utils/with-timeout.js';
+
+// A metadata request that never settles must not hold a message worker forever.
+assert.equal(await withTimeout(Promise.resolve('metadata'), 100), 'metadata');
+await assert.rejects(
+  withTimeout(new Promise(() => {}), 10, {
+    message: 'metadata lookup timeout',
+    code: 'GROUP_METADATA_TIMEOUT',
+  }),
+  (error) => error.code === 'GROUP_METADATA_TIMEOUT' && error.message === 'metadata lookup timeout',
+);
 
 let clock = 1_000;
 const dedupe = createMessageDeduplicator({ ttlMs: 60_000, maxEntries: 20_000, now: () => clock });
@@ -11,6 +23,40 @@ assert.equal(dedupe.claim('group@g.us:one-message-id'), false);
 assert.equal(dedupe.claim('another-group@g.us:one-message-id'), true, 'The same message ID in a different chat must remain independent.');
 clock += 60_001;
 assert.equal(dedupe.claim('group@g.us:one-message-id'), true, 'Expired idempotency keys must become reusable.');
+
+// All runtimes may share one bounded coordinator, but message identity must be
+// scoped to the WhatsApp account that received it. A message ID seen by the
+// primary account must not suppress the same ID delivered to a JadiBot account.
+let ingressClock = 10_000;
+const sharedIngress = createMessageDeduplicator({ ttlMs: 120_000, maxEntries: 20_000, now: () => ingressClock });
+const primaryKey = createIngressDeduplicationKey({
+  primaryRuntime: true,
+  chatId: '120363000000000000@g.us',
+  messageId: 'same-message-id',
+});
+const childOneKey = createIngressDeduplicationKey({
+  primaryRuntime: false,
+  instanceNumber: '6281111111111',
+  chatId: '120363000000000000@g.us',
+  messageId: 'same-message-id',
+});
+const childTwoKey = createIngressDeduplicationKey({
+  primaryRuntime: false,
+  instanceNumber: '6282222222222',
+  chatId: '120363000000000000@g.us',
+  messageId: 'same-message-id',
+});
+assert.notEqual(primaryKey, childOneKey, 'Primary and JadiBot ingress keys must be isolated.');
+assert.notEqual(childOneKey, childTwoKey, 'Different JadiBot accounts must have independent ingress keys.');
+assert.equal(sharedIngress.claim(primaryKey), true, 'Primary must accept its first delivery.');
+assert.equal(sharedIngress.claim(primaryKey), false, 'Primary duplicate delivery must be suppressed.');
+assert.equal(sharedIngress.claim(childOneKey), true, 'JadiBot one must accept the same message ID independently.');
+assert.equal(sharedIngress.claim(childOneKey), false, 'JadiBot one duplicate delivery must be suppressed.');
+assert.equal(sharedIngress.claim(childTwoKey), true, 'JadiBot two must accept the same message ID independently.');
+assert.equal(sharedIngress.claim(primaryKey), false, 'A child delivery must not clear primary deduplication state.');
+ingressClock += 120_001;
+assert.equal(sharedIngress.claim(primaryKey), true, 'Scoped ingress keys must expire normally.');
+assert.equal(sharedIngress.claim(childOneKey), true, 'Scoped child keys must expire normally.');
 
 let active = 0;
 let maxActive = 0;
@@ -68,4 +114,44 @@ for (const sequences of observedByChat.values()) {
   }
 }
 
-console.log(`Message engine stress tests passed: ${accepted} accepted, ${rejected} rejected at capacity, max concurrency ${maxActive}/4; per-chat FIFO and duplicate claims verified.`);
+// Queue telemetry must expose wait and execution durations and retain rejection details.
+let releaseFirst;
+const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+let starts = 0;
+const rejectedEvents = [];
+const telemetryQueue = createFairMessageQueue({
+  concurrency: 1,
+  maxPending: 2,
+  maxPendingPerChat: 1,
+  run: async (task) => {
+    starts += 1;
+    if (task.id === 'first') await firstGate;
+  },
+  onReject: (task, chatId, metrics) => rejectedEvents.push({ task, chatId, ...metrics }),
+});
+assert.equal(telemetryQueue.enqueue('telemetry@g.us', { id: 'first' }).accepted, true);
+assert.equal(telemetryQueue.enqueue('telemetry@g.us', { id: 'second' }).accepted, true);
+const rejectedTelemetry = telemetryQueue.enqueue('telemetry@g.us', { id: 'third' });
+assert.equal(rejectedTelemetry.accepted, false);
+assert.equal(rejectedTelemetry.reason, 'chat_capacity');
+assert.equal(rejectedEvents.length, 1);
+assert.equal(rejectedEvents[0].task.id, 'third');
+assert.equal(rejectedEvents[0].reason, 'chat_capacity');
+await new Promise((resolve) => setTimeout(resolve, 10));
+releaseFirst();
+for (let attempt = 0; attempt < 1_000; attempt += 1) {
+  const stats = telemetryQueue.getStats();
+  if (stats.activeWorkers === 0 && stats.pendingMessages === 0) break;
+  await new Promise((resolve) => setTimeout(resolve, 2));
+}
+const telemetryStats = telemetryQueue.getStats();
+assert.equal(starts, 2, 'Only accepted tasks should execute.');
+assert.equal(telemetryStats.enqueuedMessages, 2);
+assert.equal(telemetryStats.processedMessages, 2);
+assert.equal(telemetryStats.rejectedMessages, 1);
+assert.ok(telemetryStats.totalQueueWaitMs >= 0);
+assert.ok(telemetryStats.maxQueueWaitMs >= 0);
+assert.ok(telemetryStats.totalExecutionMs >= 0);
+assert.ok(telemetryStats.averageExecutionMs >= 0);
+
+console.log(`Message engine stress tests passed: ${accepted} accepted, ${rejected} rejected at capacity, max concurrency ${maxActive}/4; per-chat FIFO, duplicate claims, queue telemetry and overload reporting verified.`);

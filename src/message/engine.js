@@ -17,6 +17,7 @@ import { isMathQuizReply, answerMathQuiz } from '../games/mathquiz.js';
 import { formatCommandError } from '../utils/errors.js';
 import { reportError } from '../utils/error-handler.js';
 import { createMessageDeduplicator } from '../utils/idempotency.js';
+import { createIngressDeduplicationKey } from './ingress.js';
 import { createFairMessageQueue } from '../utils/message-queue.js';
 import { isGameSessionReply, handleGameSessionReply } from '../games/manager.js';
 import { createGroupModerationService, isGroupModerationEnabled, shouldBlockGroupMessage } from '../services/group-moderation.js';
@@ -29,6 +30,7 @@ import { getMediaProcessStats } from '../services/media/ffmpeg.js';
 import { getBombSessionStats } from '../games/bomb.js';
 import { getMathQuizSessionStats } from '../games/mathquiz.js';
 import { getTicTacToeSessionStats } from '../games/tictactoe.js';
+import { withTimeout } from '../utils/with-timeout.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -118,8 +120,12 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const groupModeration = createGroupModerationService(repositories);
   const groupWarnings = createGroupWarningService(repositories);
   const moderationNoticeAt = new Map();
+  const queueOverloadNoticeAt = new Map();
+  const messageProcessingNoticeAt = new Map();
   // Short-lived metadata cache avoids a WhatsApp network lookup on every group message.
   const GROUP_METADATA_TTL = 15_000;
+  const GROUP_METADATA_LOOKUP_TIMEOUT_MS = 12_000;
+  const GROUP_METADATA_FAILURE_TTL_MS = 5_000;
   const MAX_GROUP_METADATA_CACHE = 500;
   const groupMetadataCache = new Map();
 
@@ -132,10 +138,32 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       return cached.promise;
     }
     const entry = { socket, expiresAt: now + GROUP_METADATA_TTL, promise: null };
-    entry.promise = Promise.resolve().then(() => socket.groupMetadata(groupJid)).catch((error) => {
-      if (groupMetadataCache.get(groupJid) === entry) groupMetadataCache.delete(groupJid);
-      throw error;
-    });
+    const lookupStartedAt = Date.now();
+    const metadataLookup = Promise.resolve().then(() => socket.groupMetadata(groupJid));
+    entry.promise = withTimeout(metadataLookup, GROUP_METADATA_LOOKUP_TIMEOUT_MS, {
+      message: `Group metadata lookup timed out after ${GROUP_METADATA_LOOKUP_TIMEOUT_MS}ms.`,
+      code: 'GROUP_METADATA_TIMEOUT',
+    })
+      .then((metadata) => {
+        const durationMs = Date.now() - lookupStartedAt;
+        if (durationMs >= 1_000) {
+          logger.warn('Group metadata lookup was slow.', { chatId: groupJid, durationMs });
+        }
+        return metadata;
+      })
+      .catch((error) => {
+        const durationMs = Date.now() - lookupStartedAt;
+        if (groupMetadataCache.get(groupJid) === entry) {
+          // Briefly cache failures to avoid starting a new stuck request for
+          // every incoming message while WhatsApp metadata is unavailable.
+          entry.expiresAt = Date.now() + GROUP_METADATA_FAILURE_TTL_MS;
+        }
+        logger.warn('Group metadata lookup failed.', {
+          chatId: groupJid, durationMs, code: error?.code ?? null,
+          error: error?.message ?? String(error),
+        });
+        throw error;
+      });
     groupMetadataCache.delete(groupJid);
     groupMetadataCache.set(groupJid, entry);
     while (groupMetadataCache.size > MAX_GROUP_METADATA_CACHE) groupMetadataCache.delete(groupMetadataCache.keys().next().value);
@@ -163,22 +191,68 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       staleSocketMessages += 1;
       return false;
     },
-    onError: (error, chatId) => reportError(logger, error, { context: 'message-processing', details: { chatId } }),
+    onError: (error, chatId, task) => {
+      reportError(logger, error, {
+        context: 'message-processing',
+        details: { chatId, messageId: task?.message?.key?.id },
+      });
+      // Unexpected failures outside command.execute() must not leave group
+      // commands silently ignored. Keep the notice bounded per chat.
+      if (!chatId?.endsWith('@g.us') || task?.socket !== activeSocket) return;
+      const parsed = parseIncomingMessage(task?.message, config.prefix);
+      if (!parsed) return;
+      const now = Date.now();
+      if ((messageProcessingNoticeAt.get(chatId) ?? 0) > now) return;
+      setBoundedCacheEntry(messageProcessingNoticeAt, chatId, now + 10_000, 2_000);
+      void Promise.resolve()
+        .then(() => task.socket.sendMessage(chatId, {
+          text: '⚠️ SkyVerse mengalami error saat memproses command ini. Hasilnya belum dapat dikonfirmasi; jangan spam command yang sama. Coba lagi setelah beberapa saat.',
+        }))
+        .catch((noticeError) => {
+          logger.warn('Message processing error notice could not be delivered.', {
+            chatId, error: noticeError?.message ?? String(noticeError),
+          });
+        });
+    },
+    onTaskStart: (task, chatId, metrics) => {
+      if (metrics.queueWaitMs >= 3_000) {
+        logger.warn('Incoming message waited unusually long in the execution queue.', {
+          chatId, messageId: task?.message?.key?.id, queueWaitMs: metrics.queueWaitMs,
+          activeWorkers: metrics.activeWorkers, pendingMessages: metrics.pendingMessages,
+        });
+      }
+    },
+    onTaskComplete: (task, chatId, metrics) => {
+      if (metrics.executionMs >= 5_000) {
+        logger.warn('Incoming message processing took unusually long.', {
+          chatId, messageId: task?.message?.key?.id, executionMs: metrics.executionMs,
+          queueWaitMs: metrics.queueWaitMs, ok: metrics.ok, failed: metrics.failed,
+        });
+      }
+    },
+    onReject: (task, chatId, metrics) => {
+      logger.warn('Incoming message rejected by execution queue; it will not be retried automatically.', {
+        chatId, messageId: task?.message?.key?.id, reason: metrics.reason,
+        globalPending: metrics.pendingMessages, chatPending: metrics.chatPendingMessages,
+        globalLimit: 250, chatLimit: 50,
+      });
+      const now = Date.now();
+      if ((queueOverloadNoticeAt.get(chatId) ?? 0) > now || task?.socket !== activeSocket) return;
+      setBoundedCacheEntry(queueOverloadNoticeAt, chatId, now + 10_000, 2_000);
+      void task.socket.sendMessage(chatId, {
+        text: '⚠️ SkyVerse sedang menangani terlalu banyak pesan. Command ini belum diproses; tunggu sebentar lalu kirim ulang.',
+      }).catch((error) => {
+        logger.warn('Queue overload notice could not be delivered.', {
+          chatId, error: error?.message ?? String(error),
+        });
+      });
+    },
   });
 
   function enqueueMessage(socket, message) {
     if (socket !== activeSocket || !shouldQueueIncomingMessage(message)) return;
     const result = messageQueue.enqueue(message.key.remoteJid, { socket, message });
-    if (!result.accepted && result.reason !== 'invalid') {
-      const stats = messageQueue.getStats();
-      logger.warn('Message queue capacity reached; incoming message skipped.', {
-        chatId: message.key.remoteJid,
-        reason: result.reason,
-        globalLimit: stats.maxPendingMessages,
-        chatLimit: 50,
-        globalPending: stats.pendingMessages,
-      });
-    }
+
   }
 
   function prune(force = false) {
@@ -610,6 +684,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         groupMetadata: groupMetadataCache.size,
         lidMappings: lidToPn.size,
         moderationNotices: moderationNoticeAt.size,
+        queueOverloadNotices: queueOverloadNoticeAt.size,
+        messageProcessingNotices: messageProcessingNoticeAt.size,
         assistant: assistant.getStats?.() ?? {},
       }),
       timers: Object.freeze({ attendance: attendanceTimers.size, reminders: reminderTimers.size, ticTacToe: ticTacToeTimers.size }),
@@ -872,8 +948,25 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       return;
     }
 
-    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, premium, groupModeration, jadibotManager, getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null });
-    const permission = await context.permissionLevel(command.permission);
+    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, premium, groupModeration, jadibotManager, resolveGroupMetadata: () => getCachedGroupMetadata(socket, chatId), getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null });
+    let permission;
+    try {
+      permission = await context.permissionLevel(command.permission);
+    } catch (error) {
+      logger.warn('Command permission could not be verified.', {
+        chatId, messageId, command: command.name,
+        code: error?.code ?? null, error: error?.message ?? String(error),
+      });
+      try {
+        await context.reply('⚠️ SkyVerse tidak dapat memverifikasi status admin grup saat ini. Command tidak dijalankan; coba lagi sebentar.');
+      } catch (replyError) {
+        logger.warn('Permission verification notice could not be delivered.', {
+          chatId, messageId, command: command.name,
+          error: replyError?.message ?? String(replyError),
+        });
+      }
+      return;
+    }
     if ((PERMISSION_ORDER[permission] ?? 0) < (PERMISSION_ORDER[command.permission] ?? 0)) { await context.reply('Kamu tidak memiliki izin untuk menggunakan command ini.'); return; }
     if (command.access === 'premium' && !context.isOwner && !context.isPremium) {
       await context.reply('🔒 *Command Premium*\nCommand ini hanya tersedia untuk member Premium. Ketik .premium untuk informasi pembelian.');
@@ -898,6 +991,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     let slowReactionTimer = null;
     let slowReactionShown = false;
     let payment = null;
+    let commandStartedAt = null;
     try {
       if (command.cost > 0 && !context.isOwner) {
         payment = economy.spendCoins(senderJid, command.cost, `command:${command.name}`);
@@ -905,29 +999,48 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }
       repositories.commands.increment(command.name, senderJid);
       slowReactionTimer = setTimeout(async () => { slowReactionShown = true; await safeReact(context, '⏳'); }, slowCommandDelay);
+      commandStartedAt = Date.now();
       logger.debug('Command execution started.', { pid: process.pid, chatId, messageId, command: command.name });
       await command.execute(context);
+      const commandDurationMs = Date.now() - commandStartedAt;
+      logger.info(`Bot = ${command.name} selesai`, { pid: process.pid, chatId, messageId, durationMs: commandDurationMs });
       if (command.name === 'tictactoe') {
         const game = getTicTacToe(chatId);
         if (game) scheduleTicTacToeTimeout(chatId, game.lastActionAt);
       }
-      if (slowReactionShown) await safeReact(context, '✅');
-      logger.info(`Bot = ${command.name} selesai`, { pid: process.pid, chatId, messageId });
+      if (slowReactionShown) void safeReact(context, '✅');
+
     } catch (error) {
       const code = errorCode(error);
       const friendly = userInputMessage(error);
+      if (commandStartedAt !== null) {
+        logger.warn('Command execution failed.', {
+          pid: process.pid, chatId, messageId, command: command.name,
+          durationMs: Date.now() - commandStartedAt, code,
+        });
+      }
       if (payment?.ok) {
         try { economy.addCoins(senderJid, payment.spent, `refund:command:${command.name}`); } catch (refundError) { logger.error(`Error refund = ${refundError?.message ?? String(refundError)}`); }
       }
       if (cooldownKey) cooldowns.delete(cooldownKey);
       reportError(logger, error, { context: 'command-execution', details: { command: command.name, code } });
-      if (slowReactionShown) await safeReact(context, '❌');
+      if (slowReactionShown) void safeReact(context, '❌');
       const safeError = friendly || formatCommandError(error);
-      const explained = await assistant.explainCommandError({
+      // Deliver a deterministic fallback immediately. Gemini is supplemental and
+      // must never hold a message worker or become a prerequisite for user feedback.
+      try { await context.reply(safeError); }
+      catch (replyError) {
+        logger.error('Command fallback error reply failed.', {
+          command: command.name, chatId, messageId,
+          error: replyError?.message ?? String(replyError),
+        });
+      }
+      void assistant.explainCommandError({
         commandName: command.name, safeMessage: safeError, chatId, senderJid,
-        send: (text) => context.reply(text),
-      }).catch((assistantError) => { logger.warn('Assistant error explanation failed.', { error: assistantError?.message ?? String(assistantError) }); return false; });
-      if (!explained) { try { await context.reply(safeError); } catch {} }
+        send: (text) => context.reply('🧠 *Penjelasan tambahan*\n' + text),
+      }).catch((assistantError) => {
+        logger.warn('Assistant error explanation failed.', { error: assistantError?.message ?? String(assistantError) });
+      });
     } finally { if (slowReactionTimer) clearTimeout(slowReactionTimer); }
   }
 
@@ -1062,7 +1175,12 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       for (const message of messages ?? []) {
         const incomingChatId = message?.key?.remoteJid;
         const incomingMessageId = message?.key?.id;
-        if (incomingChatId && incomingMessageId && !ingressSeen.claim(`${incomingChatId}:${incomingMessageId}`)) {
+        if (incomingChatId && incomingMessageId && !ingressSeen.claim(createIngressDeduplicationKey({
+          primaryRuntime,
+          instanceNumber,
+          chatId: incomingChatId,
+          messageId: incomingMessageId,
+        }))) {
           logger.debug('Duplicate WhatsApp message delivery ignored at ingress.', {
             chatId: incomingChatId,
             messageId: incomingMessageId,

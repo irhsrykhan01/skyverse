@@ -3,6 +3,7 @@ import { getPermissionLevel } from '../security/permissions.js';
 import { createGroupService, createCapabilityEngine, calculate, createNewsletterService } from '../services/index.js';
 import { toMp3, toImage, toVideo, toGifPlayback, toCompress, toSticker, toAnimatedSticker, toAnimatedStickerFromFrames, toSoundSticker, toChannelSoundSticker, toChannelSoundStickerFromBuffers, toVoiceNote, toHd, toStickerWatermark, getMediaProcessStats } from '../services/media/index.js';
 import { downloadResolvedMedia } from '../services/media/resolver.js';
+import { withTimeout } from '../utils/with-timeout.js';
 
 export function resolveSenderJid(message, socket) {
   const key = message?.key ?? {};
@@ -82,7 +83,7 @@ export function buildMediaPayload(buffer, type, options = {}) {
   return { document: buffer, mimetype: options.mimetype ?? 'application/octet-stream', fileName: options.fileName ?? 'SkyVerse.bin' };
 }
 
-export function createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, premium, groupModeration, jadibotManager, getRuntimeStats, getDatabaseStats, attendance, reminders, scheduleAttendance, scheduleReminder, cancelScheduledReminder, resolveNewsletterMessage, resolveLidPhoneJid }) {
+export function createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, premium, groupModeration, jadibotManager, resolveGroupMetadata, getRuntimeStats, getDatabaseStats, attendance, reminders, scheduleAttendance, scheduleReminder, cancelScheduledReminder, resolveNewsletterMessage, resolveLidPhoneJid }) {
   const chatId = message.key?.remoteJid ?? '';
   const senderJid = resolveSenderJid(message, socket);
   const directPhoneJid = resolveSenderPhoneJid(message, senderJid, resolveLidPhoneJid);
@@ -116,7 +117,16 @@ export function createMessageContext({ socket, message, command, registry, ident
 
   async function getGroupMetadata() {
     if (!isGroup) return null;
-    groupMetadataPromise ??= socket.groupMetadata(chatId);
+    groupMetadataPromise ??= typeof resolveGroupMetadata === 'function'
+      ? resolveGroupMetadata()
+      : withTimeout(
+        Promise.resolve().then(() => socket.groupMetadata(chatId)),
+        12_000,
+        {
+          message: 'Group metadata lookup timed out after 12000ms.',
+          code: 'GROUP_METADATA_TIMEOUT',
+        },
+      );
     return groupMetadataPromise;
   }
 
