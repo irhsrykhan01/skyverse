@@ -121,6 +121,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const groupWarnings = createGroupWarningService(repositories);
   const moderationNoticeAt = new Map();
   const queueOverloadNoticeAt = new Map();
+  const messageProcessingNoticeAt = new Map();
   // Short-lived metadata cache avoids a WhatsApp network lookup on every group message.
   const GROUP_METADATA_TTL = 15_000;
   const GROUP_METADATA_LOOKUP_TIMEOUT_MS = 12_000;
@@ -190,7 +191,29 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       staleSocketMessages += 1;
       return false;
     },
-    onError: (error, chatId, task) => reportError(logger, error, { context: 'message-processing', details: { chatId, messageId: task?.message?.key?.id } }),
+    onError: (error, chatId, task) => {
+      reportError(logger, error, {
+        context: 'message-processing',
+        details: { chatId, messageId: task?.message?.key?.id },
+      });
+      // Unexpected failures outside command.execute() must not leave group
+      // commands silently ignored. Keep the notice bounded per chat.
+      if (!chatId?.endsWith('@g.us') || task?.socket !== activeSocket) return;
+      const parsed = parseIncomingMessage(task?.message, config.prefix);
+      if (!parsed) return;
+      const now = Date.now();
+      if ((messageProcessingNoticeAt.get(chatId) ?? 0) > now) return;
+      setBoundedCacheEntry(messageProcessingNoticeAt, chatId, now + 10_000, 2_000);
+      void Promise.resolve()
+        .then(() => task.socket.sendMessage(chatId, {
+          text: '⚠️ SkyVerse mengalami error saat memproses command ini. Hasilnya belum dapat dikonfirmasi; jangan spam command yang sama. Coba lagi setelah beberapa saat.',
+        }))
+        .catch((noticeError) => {
+          logger.warn('Message processing error notice could not be delivered.', {
+            chatId, error: noticeError?.message ?? String(noticeError),
+          });
+        });
+    },
     onTaskStart: (task, chatId, metrics) => {
       if (metrics.queueWaitMs >= 3_000) {
         logger.warn('Incoming message waited unusually long in the execution queue.', {
@@ -662,6 +685,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         lidMappings: lidToPn.size,
         moderationNotices: moderationNoticeAt.size,
         queueOverloadNotices: queueOverloadNoticeAt.size,
+        messageProcessingNotices: messageProcessingNoticeAt.size,
         assistant: assistant.getStats?.() ?? {},
       }),
       timers: Object.freeze({ attendance: attendanceTimers.size, reminders: reminderTimers.size, ticTacToe: ticTacToeTimers.size }),
