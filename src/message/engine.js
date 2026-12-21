@@ -30,6 +30,7 @@ import { getMediaProcessStats } from '../services/media/ffmpeg.js';
 import { getBombSessionStats } from '../games/bomb.js';
 import { getMathQuizSessionStats } from '../games/mathquiz.js';
 import { getTicTacToeSessionStats } from '../games/tictactoe.js';
+import { withTimeout } from '../utils/with-timeout.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -122,6 +123,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const queueOverloadNoticeAt = new Map();
   // Short-lived metadata cache avoids a WhatsApp network lookup on every group message.
   const GROUP_METADATA_TTL = 15_000;
+  const GROUP_METADATA_LOOKUP_TIMEOUT_MS = 12_000;
   const MAX_GROUP_METADATA_CACHE = 500;
   const groupMetadataCache = new Map();
 
@@ -135,8 +137,11 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     }
     const entry = { socket, expiresAt: now + GROUP_METADATA_TTL, promise: null };
     const lookupStartedAt = Date.now();
-    entry.promise = Promise.resolve()
-      .then(() => socket.groupMetadata(groupJid))
+    const metadataLookup = Promise.resolve().then(() => socket.groupMetadata(groupJid));
+    entry.promise = withTimeout(metadataLookup, GROUP_METADATA_LOOKUP_TIMEOUT_MS, {
+      message: `Group metadata lookup timed out after ${GROUP_METADATA_LOOKUP_TIMEOUT_MS}ms.`,
+      code: 'GROUP_METADATA_TIMEOUT',
+    })
       .then((metadata) => {
         const durationMs = Date.now() - lookupStartedAt;
         if (durationMs >= 1_000) {
@@ -148,7 +153,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         const durationMs = Date.now() - lookupStartedAt;
         if (groupMetadataCache.get(groupJid) === entry) groupMetadataCache.delete(groupJid);
         logger.warn('Group metadata lookup failed.', {
-          chatId: groupJid, durationMs, error: error?.message ?? String(error),
+          chatId: groupJid, durationMs, code: error?.code ?? null,
+          error: error?.message ?? String(error),
         });
         throw error;
       });
