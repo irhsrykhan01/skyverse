@@ -9,6 +9,7 @@ export const command = {
   maxArgs: 0,
   cooldown: 5000,
   async execute(ctx) {
+    ctx.media.enqueue(async () => {
     const media = await ctx.media.download();
     if (media.type !== 'video') {
       throw new Error('Reply video yang ingin dijadikan Video Note.');
@@ -27,6 +28,7 @@ export const command = {
     await ctx.media.send(output, 'video', {
       mimetype: 'video/mp4',
       ptv: true,
+    });
     });
   },
 };
