@@ -9,6 +9,7 @@ export const command = {
   maxArgs: 0,
   cooldown: 3000,
   async execute(ctx) {
+    ctx.media.enqueue(async () => {
     const media = await ctx.media.download();
     if (!['sticker', 'video'].includes(media.type)) {
       throw new Error('Reply sticker atau video yang ingin diubah menjadi gambar.');
@@ -20,5 +21,6 @@ export const command = {
     }
 
     await ctx.media.send(output, 'image', { mimetype: 'image/jpeg' });
+    });
   },
 };
