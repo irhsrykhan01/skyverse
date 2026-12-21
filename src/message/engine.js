@@ -124,6 +124,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   // Short-lived metadata cache avoids a WhatsApp network lookup on every group message.
   const GROUP_METADATA_TTL = 15_000;
   const GROUP_METADATA_LOOKUP_TIMEOUT_MS = 12_000;
+  const GROUP_METADATA_FAILURE_TTL_MS = 5_000;
   const MAX_GROUP_METADATA_CACHE = 500;
   const groupMetadataCache = new Map();
 
@@ -151,7 +152,11 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       })
       .catch((error) => {
         const durationMs = Date.now() - lookupStartedAt;
-        if (groupMetadataCache.get(groupJid) === entry) groupMetadataCache.delete(groupJid);
+        if (groupMetadataCache.get(groupJid) === entry) {
+          // Briefly cache failures to avoid starting a new stuck request for
+          // every incoming message while WhatsApp metadata is unavailable.
+          entry.expiresAt = Date.now() + GROUP_METADATA_FAILURE_TTL_MS;
+        }
         logger.warn('Group metadata lookup failed.', {
           chatId: groupJid, durationMs, code: error?.code ?? null,
           error: error?.message ?? String(error),
