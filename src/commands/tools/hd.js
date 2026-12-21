@@ -13,10 +13,12 @@ export const command = {
   maxArgs: 1,
   cooldown: 5000,
   async execute(ctx) {
+    ctx.media.enqueue(async () => {
     const media = await ctx.media.download();
     if (media.type !== 'image') throw new Error('HD membutuhkan gambar.');
     const scale = Number(ctx.parsed.args[0] ?? 2);
     const output = await toHd(media.buffer, { scale });
     await ctx.media.send(output, 'image', { mimetype: 'image/jpeg', caption: `SkyVerse HD ${scale}x` });
+    });
   },
 };
