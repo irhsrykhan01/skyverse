@@ -19,7 +19,7 @@ import {
 } from '../services/media/ffmpeg.js';
 
 assert.deepEqual(staticStickerQualityProfiles(), [90, 85, 80, 75, 70, 65, 60, 55]);
-assert.deepEqual(staticStickerResolutionProfiles(), [512, 448, 384, 320, 256]);
+assert.deepEqual(staticStickerResolutionProfiles(), [512, 384, 320, 256]);
 const animatedProfiles = animatedStickerProfiles();
 assert.equal(animatedProfiles[0].fps, 15, 'Animated sticker must start at 15 FPS.');
 assert.equal(animatedProfiles[0].quality, 90, 'Animated sticker must try highest quality first.');
@@ -27,6 +27,7 @@ assert.ok(animatedProfiles.slice(0, 12).every((profile) => profile.fps === 15), 
 assert.deepEqual(animatedProfiles.slice(0, 12).map((profile) => profile.size), Array(12).fill(512));
 assert.deepEqual(animatedProfiles.slice(12, 15).map((profile) => profile.fps), [12, 10, 8]);
 assert.deepEqual(animatedProfiles.slice(-3).map((profile) => profile.size), [384, 320, 256]);
+assert.equal(MEDIA_OPERATION_TIMEOUTS.staticStickerMs, 45_000, 'Static sticker adaptive encoding must have a bounded total runtime.');
 assert.equal(MEDIA_OPERATION_TIMEOUTS.animatedStickerMs, 45_000, 'Animated sticker fallback must have a bounded total runtime.');
 assert.equal(MEDIA_OPERATION_TIMEOUTS.soundStickerMs, 60_000, 'Sound sticker adaptive encoding must have a bounded total runtime.');
 assert.equal(MEDIA_OPERATION_TIMEOUTS.mediaDownloadMs, 45_000, 'WhatsApp media download must not hang indefinitely.');
