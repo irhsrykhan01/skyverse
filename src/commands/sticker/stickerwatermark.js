@@ -663,9 +663,9 @@ export const command = {
       sendPath: inspected.detectedSoundSticker ? 'sendAudioSticker' : 'regular-sticker',
     });
 
-    sendProgressReaction(ctx, '⏳');
-    try {
-      if (inspected.detectedSoundSticker) {
+    ctx.media.enqueue(async () => {
+      try {
+        if (inspected.detectedSoundSticker) {
         if (!sound?.stickerMessage || !sound?.audioMessage) {
           throw new Error('Sound sticker dikenali, tetapi struktur audio tidak lengkap. Tidak ada fallback ke stiker biasa.');
         }
@@ -727,17 +727,16 @@ export const command = {
         });
         await ctx.media.send(output, 'sticker');
       }
-      sendProgressReaction(ctx, '☑️');
-    } catch (error) {
-      logSoundStickerDiagnostic(ctx, {
-        detectedSoundSticker: inspected.detectedSoundSticker,
-        sourceShape: inspected.sourceShape,
-        sendPath: inspected.detectedSoundSticker ? 'sendAudioSticker-failed' : 'regular-sticker-failed',
-        errorName: error?.name ?? 'Error',
-        errorMessage: String(error?.message ?? error).slice(0, 500),
-      });
-      sendProgressReaction(ctx, '❌');
-      throw error;
-    }
+      } catch (error) {
+        logSoundStickerDiagnostic(ctx, {
+          detectedSoundSticker: inspected.detectedSoundSticker,
+          sourceShape: inspected.sourceShape,
+          sendPath: inspected.detectedSoundSticker ? 'sendAudioSticker-failed' : 'regular-sticker-failed',
+          errorName: error?.name ?? 'Error',
+          errorMessage: String(error?.message ?? error).slice(0, 500),
+        });
+        throw error;
+      }
+    });
   },
 };
