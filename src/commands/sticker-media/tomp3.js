@@ -9,6 +9,7 @@ export const command = {
   maxArgs: 0,
   cooldown: 3000,
   async execute(ctx) {
+    ctx.media.enqueue(async () => {
     const media = await ctx.media.download();
     const allowed = media.type === 'audio' || media.type === 'video' || (media.type === 'document' && /^(audio|video)\//i.test(media.mimetype));
     if (!allowed) throw new Error('tomp3 membutuhkan audio atau video.');
@@ -19,5 +20,6 @@ export const command = {
     );
     if (!isMp3) throw new Error('Hasil MP3 tidak valid.');
     await ctx.media.send(output, 'audio', { mimetype: 'audio/mpeg', ptt: false });
+    });
   },
 };
