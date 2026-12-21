@@ -9,6 +9,7 @@ export const command = {
   maxArgs: 0,
   cooldown: 3000,
   async execute(ctx) {
+    ctx.media.enqueue(async () => {
     const media = await ctx.media.download();
     if (media.type !== 'sticker' || !media.animated) {
       throw new Error('tovideo hanya menerima sticker bergerak.');
@@ -16,5 +17,6 @@ export const command = {
     const output = await ctx.media.toVideo(media.buffer, { sourceType: 'sticker', animated: true });
     if (!Buffer.isBuffer(output) || output.length < 1024) throw new Error('Hasil video kosong atau terlalu kecil.');
     await ctx.media.send(output, 'video', { mimetype: 'video/mp4' });
+    });
   },
 };
