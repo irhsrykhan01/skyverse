@@ -78,7 +78,9 @@ export async function toChannelSoundSticker(buffer) {
       };
     }
 
+    // Visual animation and attached audio have independent WhatsApp limits.
     const rawSeconds = Math.min(sourceDuration, 30);
+    const audioSeconds = Math.min(sourceDuration, 40);
     const seconds = Math.max(1, Math.round(rawSeconds));
 
     const audioArgs = [
@@ -86,7 +88,7 @@ export async function toChannelSoundSticker(buffer) {
       '-i', inputPath,
       '-map', '0:a:0',
       '-vn',
-      '-t', String(rawSeconds),
+      '-t', String(audioSeconds),
       '-af', 'aresample=48000:async=1,asetpts=PTS-STARTPTS',
       '-avoid_negative_ts', 'make_zero',
       '-map_metadata', '-1',
@@ -112,7 +114,7 @@ export async function toChannelSoundSticker(buffer) {
         if (audio.length < 100 || audio.subarray(0, 4).toString('ascii') !== 'OggS') {
           throw new Error('Audio Opus hasil konversi tidak valid.');
         }
-        const audioDuration = await validateOpusAudio(audioPath, rawSeconds);
+        const audioDuration = await validateOpusAudio(audioPath, audioSeconds);
         if (audioDuration < 0.05) throw new Error('Audio hasil konversi terlalu singkat atau tidak memiliki sampel yang dapat diputar.');
         return { audio };
       })
@@ -136,7 +138,10 @@ export async function toChannelSoundSticker(buffer) {
       sticker,
       audio,
       seconds,
-      trimmed: sourceDuration > rawSeconds + 0.25,
+      trimmed: sourceDuration > audioSeconds + 0.25,
+      stickerTrimmed: sourceDuration > rawSeconds + 0.25,
+      audioTrimmed: sourceDuration > audioSeconds + 0.25,
+      audioSeconds: Math.max(1, Math.round(audioSeconds)),
       fps: encoded.profile.fps,
       quality: encoded.profile.quality,
       resolution: encoded.profile.size,
