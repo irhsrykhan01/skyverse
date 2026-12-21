@@ -111,7 +111,7 @@ const rejectedEvents = [];
 const telemetryQueue = createFairMessageQueue({
   concurrency: 1,
   maxPending: 2,
-  maxPendingPerChat: 2,
+  maxPendingPerChat: 1,
   run: async (task) => {
     starts += 1;
     if (task.id === 'first') await firstGate;
