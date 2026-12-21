@@ -11,6 +11,7 @@ export const command = {
   maxArgs: 0,
   cooldown: 5000,
   async execute(ctx) {
+    ctx.media.enqueue(async () => {
     const media = await ctx.media.download();
     const isVideo = media.type === 'video' || (media.type === 'document' && /^video\//i.test(media.mimetype ?? ''));
     if (!isVideo) throw new Error('togif membutuhkan video. Reply atau kirim video terlebih dahulu.');
@@ -19,5 +20,6 @@ export const command = {
       throw new Error('Hasil GIF playback MP4 tidak valid.');
     }
     await ctx.media.send(output, 'gif');
+    });
   },
 };
