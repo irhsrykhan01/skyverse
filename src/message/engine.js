@@ -637,6 +637,21 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (!seen.claim(dedupKey)) return;
 
     const senderPhoneJid = resolveSenderPhoneJid(message, senderJid, (jid) => lidToPn.get(jid) ?? null);
+    if (isPrivateChat) {
+      const senderNumber = senderPhoneJid?.endsWith('@s.whatsapp.net')
+        ? senderPhoneJid.split('@')[0].replace(/\\D/g, '')
+        : null;
+      const isOwner = identity.isOwner(senderPhoneJid || senderJid);
+      const isAdmin = config.adminNumbers?.some((number) => number === senderNumber) ?? false;
+      const isPremium = Boolean(isOwner || premium?.isActive?.(senderJid)
+        || (senderNumber && premium?.getByNumber?.(senderNumber)?.active));
+      if (!isOwner && !isAdmin && !isPremium) {
+        await socket.sendMessage(chatId, {
+          text: '⛔ *SKYVERSE — AKSES PM DIBATASI*\\n\\nSkyVerse hanya dapat digunakan melalui grup WhatsApp.\\n\\nUntuk menggunakan bot, silakan tambahkan SkyVerse ke grup atau gunakan command di grup tempat SkyVerse tersedia.',
+        });
+        return;
+      }
+    }
     repositories.users.upsert({ jid: senderJid, phoneJid: senderPhoneJid, pushName: message.pushName ?? null, isBot: false });
     if (chatId.endsWith('@g.us')) { repositories.groups.upsert({ jid: chatId }); economy.touchGroupMember(chatId, senderJid); }
     if (isGroupChat) {
