@@ -903,8 +903,25 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       return;
     }
 
-    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, premium, groupModeration, jadibotManager, getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null });
-    const permission = await context.permissionLevel(command.permission);
+    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, premium, groupModeration, jadibotManager, resolveGroupMetadata: () => getCachedGroupMetadata(socket, chatId), getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null });
+    let permission;
+    try {
+      permission = await context.permissionLevel(command.permission);
+    } catch (error) {
+      logger.warn('Command permission could not be verified.', {
+        chatId, messageId, command: command.name,
+        code: error?.code ?? null, error: error?.message ?? String(error),
+      });
+      try {
+        await context.reply('⚠️ SkyVerse tidak dapat memverifikasi status admin grup saat ini. Command tidak dijalankan; coba lagi sebentar.');
+      } catch (replyError) {
+        logger.warn('Permission verification notice could not be delivered.', {
+          chatId, messageId, command: command.name,
+          error: replyError?.message ?? String(replyError),
+        });
+      }
+      return;
+    }
     if ((PERMISSION_ORDER[permission] ?? 0) < (PERMISSION_ORDER[command.permission] ?? 0)) { await context.reply('Kamu tidak memiliki izin untuk menggunakan command ini.'); return; }
     if (command.access === 'premium' && !context.isOwner && !context.isPremium) {
       await context.reply('🔒 *Command Premium*\nCommand ini hanya tersedia untuk member Premium. Ketik .premium untuk informasi pembelian.');
