@@ -107,10 +107,11 @@ export const command = {
         return;
       }
       await ctx.media.sendSoundSticker(output.sticker, output.audio, {
-        seconds: output.seconds,
+        seconds: output.audioSeconds ?? output.seconds,
         emoji: '🎵',
       });
-      if (output.trimmed) await ctx.reply('Video melebihi batas 30 detik. Sound Sticker menggunakan bagian awal video.');
+      if (output.stickerTrimmed) await ctx.reply('Durasi visual sticker melebihi 30 detik. Bagian setelah 30 detik dipotong.');
+      if (output.audioTrimmed) await ctx.reply('Audio sumber melebihi 40 detik. Audio Sound Sticker dipotong hingga 40 detik.');
       return;
     }
 
@@ -141,7 +142,8 @@ export const command = {
       emoji: '🎵',
     });
     pendingVisuals.delete(pendingKey(ctx));
-    if (output.trimmed) await ctx.reply('Durasi gabungan dibatasi maksimal 30 detik.');
+    if (output.stickerTrimmed) await ctx.reply('Durasi visual sticker melebihi 30 detik. Bagian setelah 30 detik dipotong.');
+    if (output.audioTrimmed) await ctx.reply('Audio sumber melebihi 40 detik. Audio Sound Sticker dipotong hingga 40 detik.');
     });
   },
 };
