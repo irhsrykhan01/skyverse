@@ -11,6 +11,7 @@ export const command = {
   maxArgs: 0,
   cooldown: 5000,
   async execute(ctx) {
+    ctx.media.enqueue(async () => {
     const media = await ctx.media.download();
     const sourceType = media.type === 'image' || (media.type === 'document' && /^image\//i.test(media.mimetype ?? ''))
       ? 'image'
@@ -27,5 +28,6 @@ export const command = {
     } else {
       await ctx.media.send(output, 'video', { mimetype: 'video/mp4', caption: `Kompresi SkyVerse: ${before} MB → ${after} MB` });
     }
+    });
   },
 };
