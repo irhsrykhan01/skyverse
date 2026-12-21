@@ -19,6 +19,7 @@ export const command = {
   maxArgs: 0,
   cooldown: 3000,
   async execute(ctx) {
+    ctx.media.enqueue(async () => {
     const media = await ctx.media.download();
     const type = sourceType(media);
     if (!type) throw new Error('tomp4 membutuhkan gambar atau video.');
@@ -33,6 +34,7 @@ export const command = {
     await ctx.media.send(output, 'video', {
       mimetype: 'video/mp4',
       caption: 'Converted by SkyVerse',
+    });
     });
   },
 };
