@@ -25,6 +25,7 @@ const mediaQueue = createFairMessageQueue({
       } catch (replyError) {
         console.error('[SkyVerse media queue] Failed to deliver error reply:', replyError);
       }
+      throw error;
     }
   },
 });
