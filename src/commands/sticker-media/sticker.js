@@ -41,10 +41,7 @@ async function processStickerRequest(ctx) {
   if (output.stickerTrimmed) {
     await ctx.reply('Durasi visual sticker melebihi 30 detik. Bagian setelah 30 detik dipotong sesuai batas sticker WhatsApp.');
   }
-  if (!output.audio) {
-    await ctx.react('✅');
-    return;
-  }
+  if (!output.audio) return;
 
   prunePending();
   const choiceToken = randomBytes(12).toString('hex');
