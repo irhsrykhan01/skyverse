@@ -11,6 +11,7 @@ export const command = {
   maxArgs: 0,
   cooldown: 5000,
   async execute(ctx) {
+    ctx.media.enqueue(async () => {
     let media;
     try {
       media = await ctx.media.download();
@@ -36,6 +37,7 @@ export const command = {
     await ctx.media.send(result, 'image', {
       mimetype: 'image/png',
       caption: 'Background berhasil dihapus oleh SkyVerse.',
+    });
     });
   },
 };
