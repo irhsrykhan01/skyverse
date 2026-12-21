@@ -119,6 +119,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const groupModeration = createGroupModerationService(repositories);
   const groupWarnings = createGroupWarningService(repositories);
   const moderationNoticeAt = new Map();
+  const queueOverloadNoticeAt = new Map();
   // Short-lived metadata cache avoids a WhatsApp network lookup on every group message.
   const GROUP_METADATA_TTL = 15_000;
   const MAX_GROUP_METADATA_CACHE = 500;
@@ -133,10 +134,24 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       return cached.promise;
     }
     const entry = { socket, expiresAt: now + GROUP_METADATA_TTL, promise: null };
-    entry.promise = Promise.resolve().then(() => socket.groupMetadata(groupJid)).catch((error) => {
-      if (groupMetadataCache.get(groupJid) === entry) groupMetadataCache.delete(groupJid);
-      throw error;
-    });
+    const lookupStartedAt = Date.now();
+    entry.promise = Promise.resolve()
+      .then(() => socket.groupMetadata(groupJid))
+      .then((metadata) => {
+        const durationMs = Date.now() - lookupStartedAt;
+        if (durationMs >= 1_000) {
+          logger.warn('Group metadata lookup was slow.', { chatId: groupJid, durationMs });
+        }
+        return metadata;
+      })
+      .catch((error) => {
+        const durationMs = Date.now() - lookupStartedAt;
+        if (groupMetadataCache.get(groupJid) === entry) groupMetadataCache.delete(groupJid);
+        logger.warn('Group metadata lookup failed.', {
+          chatId: groupJid, durationMs, error: error?.message ?? String(error),
+        });
+        throw error;
+      });
     groupMetadataCache.delete(groupJid);
     groupMetadataCache.set(groupJid, entry);
     while (groupMetadataCache.size > MAX_GROUP_METADATA_CACHE) groupMetadataCache.delete(groupMetadataCache.keys().next().value);
@@ -186,6 +201,16 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         chatId, messageId: task?.message?.key?.id, reason: metrics.reason,
         globalPending: metrics.pendingMessages, chatPending: metrics.chatPendingMessages,
         globalLimit: 250, chatLimit: 50,
+      });
+      const now = Date.now();
+      if ((queueOverloadNoticeAt.get(chatId) ?? 0) > now || task?.socket !== activeSocket) return;
+      setBoundedCacheEntry(queueOverloadNoticeAt, chatId, now + 10_000, 2_000);
+      void task.socket.sendMessage(chatId, {
+        text: '⚠️ SkyVerse sedang menangani terlalu banyak pesan. Command ini belum diproses; tunggu sebentar lalu kirim ulang.',
+      }).catch((error) => {
+        logger.warn('Queue overload notice could not be delivered.', {
+          chatId, error: error?.message ?? String(error),
+        });
       });
     },
   });
@@ -897,6 +922,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     let slowReactionTimer = null;
     let slowReactionShown = false;
     let payment = null;
+    let commandStartedAt = null;
     try {
       if (command.cost > 0 && !context.isOwner) {
         payment = economy.spendCoins(senderJid, command.cost, `command:${command.name}`);
@@ -904,7 +930,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }
       repositories.commands.increment(command.name, senderJid);
       slowReactionTimer = setTimeout(async () => { slowReactionShown = true; await safeReact(context, '⏳'); }, slowCommandDelay);
-      const commandStartedAt = Date.now();
+      commandStartedAt = Date.now();
       logger.debug('Command execution started.', { pid: process.pid, chatId, messageId, command: command.name });
       await command.execute(context);
       const commandDurationMs = Date.now() - commandStartedAt;
@@ -918,6 +944,12 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     } catch (error) {
       const code = errorCode(error);
       const friendly = userInputMessage(error);
+      if (commandStartedAt !== null) {
+        logger.warn('Command execution failed.', {
+          pid: process.pid, chatId, messageId, command: command.name,
+          durationMs: Date.now() - commandStartedAt, code,
+        });
+      }
       if (payment?.ok) {
         try { economy.addCoins(senderJid, payment.spent, `refund:command:${command.name}`); } catch (refundError) { logger.error(`Error refund = ${refundError?.message ?? String(refundError)}`); }
       }
