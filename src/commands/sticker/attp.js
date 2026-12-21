@@ -15,15 +15,10 @@ export const command = {
     if (!text || text.length > ATTP_MAX_TEXT_LENGTH) {
       throw new Error(`Teks ATTP wajib diisi dan maksimal ${ATTP_MAX_TEXT_LENGTH} karakter.`);
     }
-    await ctx.react('⏳');
-    try {
+    ctx.media.enqueue(async () => {
       const frames = renderAttpFrames(text);
       const sticker = await ctx.media.toAnimatedStickerFromFrames(frames);
       await ctx.media.send(sticker, 'sticker');
-      await ctx.react('☑️');
-    } catch (error) {
-      await ctx.react('❌');
-      throw error;
-    }
+    });
   },
 };
