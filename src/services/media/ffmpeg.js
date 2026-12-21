@@ -423,7 +423,7 @@ async function videoToVideoNote(buffer, { maxDuration = 60 } = {}) {
 
 function scaleFilter() { return 'scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=512:512:-1:-1:color=black@0'; }
 function stickerSquareFilter(size = 512) { const dimension = Math.max(128, Math.min(512, Math.floor(Number(size) || 512))); return `scale=${dimension}:${dimension}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=${dimension}:${dimension}:(ow-iw)/2:(oh-ih)/2:color=black@0,setsar=1,format=yuva420p`; }
-function throwOversize(buffer, limit, kind) { if (buffer.length > limit) throw new Error(`${kind} terlalu besar (${Math.ceil(buffer.length / 1024)} KB).`); return buffer; }
+function throwOversize(buffer, limit, kind) { if (buffer.length > limit) throw new Error(`${kind} melewati batas ukuran ${describeByteLimit(limit)} (${Math.ceil(buffer.length / 1024)} KB).`); return buffer; }
 function escapeDrawtext(text) { return String(text).replace(/\\/g, '\\\\').replace(/:/g, '\\:').replace(/'/g, "\\'").replace(/%/g, '\\%'); }
 
 function videoToMp4(buffer, { maxDuration = 60 } = {}) {
