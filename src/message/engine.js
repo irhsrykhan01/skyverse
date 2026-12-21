@@ -945,7 +945,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }
       void assistant.explainCommandError({
         commandName: command.name, safeMessage: safeError, chatId, senderJid,
-        send: (text) => context.reply('🧠 *Penjelasan tambahan*\\n' + text),
+        send: (text) => context.reply('🧠 *Penjelasan tambahan*\n' + text),
       }).catch((assistantError) => {
         logger.warn('Assistant error explanation failed.', { error: assistantError?.message ?? String(assistantError) });
       });
