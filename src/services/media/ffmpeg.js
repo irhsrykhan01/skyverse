@@ -421,7 +421,7 @@ async function videoToVideoNote(buffer, { maxDuration = 60 } = {}) {
 }
 
 function scaleFilter() { return 'scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=512:512:-1:-1:color=black@0'; }
-function stickerSquareFilter() { return 'scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0,setsar=1,format=yuva420p'; }
+function stickerSquareFilter(size = 512) { const dimension = Math.max(128, Math.min(512, Math.floor(Number(size) || 512))); return `scale=${dimension}:${dimension}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=${dimension}:${dimension}:(ow-iw)/2:(oh-ih)/2:color=black@0,setsar=1,format=yuva420p`; }
 function throwOversize(buffer, limit, kind) { if (buffer.length > limit) throw new Error(`${kind} terlalu besar (${Math.ceil(buffer.length / 1024)} KB).`); return buffer; }
 function escapeDrawtext(text) { return String(text).replace(/\\/g, '\\\\').replace(/:/g, '\\:').replace(/'/g, "\\'").replace(/%/g, '\\%'); }
 
@@ -562,30 +562,37 @@ export function toSmeme(buffer, { top = '', bottom = '' } = {}) { const filters 
 export async function toStickerWatermark(buffer, { pack = 'SkyVerse', author = 'SkyVerse Bot\nhttps://whatsapp.com/channel/0029VbDvKHfKGGGO3vvGMg0w' } = {}) { const output = await withTempMedia(buffer, '.webp', (input, path) => ['-i', input, '-vf', `${scaleFilter()},format=rgba`, '-frames:v', '1', '-c:v', 'libwebp', '-lossless', '0', '-q:v', '75', '-preset', 'picture', '-f', 'webp', path]); return injectStickerExif(output, pack, author); }
 export function staticStickerQualityProfiles() { return [90, 85, 80, 75, 70, 65, 60, 55]; }
 
+export function staticStickerResolutionProfiles() { return [512, 448, 384, 320, 256]; }
+
 export async function toSticker(buffer) {
   let lastOversizeError = null;
-  for (const quality of staticStickerQualityProfiles()) {
-    try {
-      const output = await withTempMedia(buffer, '.webp', (input, path) => [
-        '-i', input, '-frames:v', '1', '-vf', stickerSquareFilter(),
-        '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(quality),
-        '-compression_level', '6', '-preset', 'picture', '-an', '-f', 'webp', path,
-      ], MAX_STATIC_STICKER_BYTES);
-      return throwOversize(await injectStickerExif(output), MAX_STATIC_STICKER_BYTES, 'Sticker');
-    } catch (error) {
-      if (!/melewati batas ukuran 100 KB/i.test(error.message)) throw error;
-      lastOversizeError = error;
+  for (const size of staticStickerResolutionProfiles()) {
+    for (const quality of staticStickerQualityProfiles()) {
+      try {
+        const output = await withTempMedia(buffer, '.webp', (input, path) => [
+          '-i', input, '-frames:v', '1', '-vf', stickerSquareFilter(size),
+          '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(quality),
+          '-compression_level', '6', '-preset', 'picture', '-an', '-f', 'webp', path,
+        ], MAX_STATIC_STICKER_BYTES);
+        return throwOversize(await injectStickerExif(output), MAX_STATIC_STICKER_BYTES, 'Sticker');
+      } catch (error) {
+        if (!/melewati batas ukuran 100 KB/i.test(error.message)) throw error;
+        lastOversizeError = error;
+      }
     }
   }
-  throw new Error(`Sticker tidak dapat memenuhi batas 100 KB pada resolusi 512x512 setelah kompresi adaptif. ${lastOversizeError?.message ?? ''}`.trim());
+  throw new Error(`Sticker masih melebihi batas 100 KB setelah kompresi kualitas dan penyesuaian resolusi hingga 256x256. ${lastOversizeError?.message ?? ''}`.trim());
 }
 export function animatedStickerProfiles() {
   const profiles = [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35]
-    .map((quality) => ({ fps: 15, quality }));
+    .map((quality) => ({ size: 512, fps: 15, quality }));
   profiles.push(
-    { fps: 12, quality: 35 },
-    { fps: 10, quality: 35 },
-    { fps: 8, quality: 35 },
+    { size: 512, fps: 12, quality: 35 },
+    { size: 512, fps: 10, quality: 35 },
+    { size: 512, fps: 8, quality: 35 },
+    { size: 384, fps: 8, quality: 35 },
+    { size: 320, fps: 8, quality: 30 },
+    { size: 256, fps: 6, quality: 25 },
   );
   return profiles;
 }
@@ -599,7 +606,7 @@ export async function toAnimatedSticker(buffer) {
     try {
       const output = await withTempMedia(buffer, '.webp', (input, path) => [
         '-i', input, '-t', '6',
-        '-vf', `fps=${profile.fps},${stickerSquareFilter()}`,
+        '-vf', `fps=${profile.fps},${stickerSquareFilter(profile.size)}`,
         '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(profile.quality),
         '-compression_level', '6', '-loop', '0', '-an', '-f', 'webp', path,
       ], MAX_ANIMATED_STICKER_BYTES, {
