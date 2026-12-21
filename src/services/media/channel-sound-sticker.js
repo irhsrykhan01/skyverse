@@ -205,7 +205,9 @@ export async function toChannelSoundStickerFromBuffers(visualBuffer, audioBuffer
       || (signature.subarray(0, 4).toString('ascii') === 'RIFF' && signature.subarray(8, 12).toString('ascii') !== 'WEBP')
       || signature.subarray(0, 4).toString('ascii') === 'GIF8';
     const visualIsTimed = isVideoContainer || (Number.isFinite(visualDuration) && visualDuration > 0.5);
-    const duration = Math.min(30, audioDuration, visualIsTimed ? visualDuration : 30);
+    const visualSeconds = Math.min(30, visualIsTimed ? visualDuration : 30);
+    const audioSeconds = Math.min(40, audioDuration);
+    const outputDuration = Math.max(visualSeconds, audioSeconds);
     const inputArgs = visualIsTimed
       ? ['-i', visualPath, '-i', audioSourcePath]
       : ['-loop', '1', '-i', visualPath, '-i', audioSourcePath];
@@ -214,8 +216,7 @@ export async function toChannelSoundStickerFromBuffers(visualBuffer, audioBuffer
       ...inputArgs,
       '-map', '0:v:0',
       '-map', '1:a:0',
-      '-t', String(duration),
-      '-shortest',
+      '-t', String(outputDuration),
       '-vf', 'scale=512:512:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=512:512,setsar=1',
       '-r', '15',
       '-c:v', 'libx264',
