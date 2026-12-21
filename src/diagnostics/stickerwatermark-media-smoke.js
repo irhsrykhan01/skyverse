@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { streamToBuffer } from '../utils/stream-buffer.js';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -84,6 +86,30 @@ async function decodeAnimatedWebpFrames(filePath, outputDirectory, prefix) {
 }
 
 try {
+  const validStreamBuffer = await streamToBuffer(
+    Readable.from([Buffer.from('SkyVerse stream smoke')]),
+    128,
+    'Valid stream',
+    { timeoutMs: 1_000 },
+  );
+  assert.equal(validStreamBuffer.toString(), 'SkyVerse stream smoke', 'Stream reader must preserve valid content.');
+
+  const oversizedStream = Readable.from([Buffer.alloc(32)]);
+  await assert.rejects(
+    streamToBuffer(oversizedStream, 16, 'Oversized stream', { timeoutMs: 1_000 }),
+    /melebihi batas ukuran/i,
+    'Oversized media streams must be rejected.',
+  );
+  assert.equal(oversizedStream.destroyed, true, 'Oversized streams must be destroyed immediately.');
+
+  const stalledStream = new Readable({ read() {} });
+  await assert.rejects(
+    streamToBuffer(stalledStream, 128, 'Stalled stream', { timeoutMs: 30 }),
+    /melewati batas waktu/i,
+    'A stalled media stream must fail within its configured deadline.',
+  );
+  assert.equal(stalledStream.destroyed, true, 'Timed-out media streams must be destroyed.');
+
   const bigEndianMetadata = {
     'sticker-pack-name': 'Big-endian pack',
     'sticker-pack-publisher': 'Big-endian author',
