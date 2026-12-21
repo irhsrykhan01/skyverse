@@ -2,6 +2,17 @@ import assert from 'node:assert/strict';
 import { createFairMessageQueue } from '../utils/message-queue.js';
 import { createMessageDeduplicator } from '../utils/idempotency.js';
 import { createIngressDeduplicationKey } from '../message/ingress.js';
+import { withTimeout } from '../utils/with-timeout.js';
+
+// A metadata request that never settles must not hold a message worker forever.
+assert.equal(await withTimeout(Promise.resolve('metadata'), 100), 'metadata');
+await assert.rejects(
+  withTimeout(new Promise(() => {}), 10, {
+    message: 'metadata lookup timeout',
+    code: 'GROUP_METADATA_TIMEOUT',
+  }),
+  (error) => error.code === 'GROUP_METADATA_TIMEOUT' && error.message === 'metadata lookup timeout',
+);
 
 let clock = 1_000;
 const dedupe = createMessageDeduplicator({ ttlMs: 60_000, maxEntries: 20_000, now: () => clock });
