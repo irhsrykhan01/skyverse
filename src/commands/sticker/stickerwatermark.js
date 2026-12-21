@@ -175,7 +175,7 @@ export async function ensureStickerOpusAudio(sourceBuffer) {
       && probe.stream?.codec_name === 'opus';
 
     let audioBuffer = sourceBuffer;
-    if (!isOggOpus || sourceBuffer.length > MAX_AUDIO_BYTES) {
+    if (!isOggOpus || sourceBuffer.length > MAX_AUDIO_BYTES || probe.duration > 40) {
       const bitrates = isOggOpus ? ['48k', '40k', '32k', '24k', '16k'] : ['36k'];
       let lastEncodeError = null;
       let normalized = false;
@@ -187,7 +187,7 @@ export async function ensureStickerOpusAudio(sourceBuffer) {
             '-i', inputPath,
             '-map', '0:a:0',
             '-vn',
-            '-t', '30',
+            '-t', '40',
             '-af', 'aresample=48000:async=1,asetpts=PTS-STARTPTS',
             '-avoid_negative_ts', 'make_zero',
             '-map_metadata', '-1',
@@ -214,7 +214,7 @@ export async function ensureStickerOpusAudio(sourceBuffer) {
             && Number(candidateProbe.stream?.channels) === 1
             && Number.isFinite(candidateProbe.duration)
             && candidateProbe.duration > 0
-            && candidateProbe.duration <= 30) {
+            && candidateProbe.duration <= 40) {
             audioBuffer = candidate;
             probe = candidateProbe;
             normalized = true;
@@ -230,8 +230,8 @@ export async function ensureStickerOpusAudio(sourceBuffer) {
       }
     }
 
-    if (!Number.isFinite(probe.duration) || probe.duration <= 0 || probe.duration > 30) {
-      throw new Error('Durasi audio sound sticker tidak valid atau melebihi 30 detik.');
+    if (!Number.isFinite(probe.duration) || probe.duration <= 0 || probe.duration > 40) {
+      throw new Error('Durasi audio sound sticker tidak valid atau melebihi 40 detik.');
     }
     if (audioBuffer.length > MAX_AUDIO_BYTES) {
       throw new Error('Audio OGG Opus melebihi batas WhatsApp 1 MB.');
@@ -618,8 +618,8 @@ export async function sendWatermarkedSoundSticker(ctx, stickerMessage, stickerBu
   const seconds = Number.isFinite(audioInfo.durationSeconds)
     ? Math.max(1, Math.round(audioInfo.durationSeconds))
     : null;
-  if (seconds !== null && (seconds < 1 || seconds > 30)) {
-    throw new Error('Durasi audio sound sticker harus berada dalam rentang 1–30 detik.');
+  if (seconds !== null && (seconds < 1 || seconds > 40)) {
+    throw new Error('Durasi audio sound sticker harus berada dalam rentang 1–40 detik.');
   }
   // Match .saudio exactly: ctx.media.sendSoundSticker(stickerWebp, opusBuffer, { seconds, emoji }).
   // This delegates both fresh E2EE uploads and WAProto field 134/26 wrapping to Baileys 7.2.2.
