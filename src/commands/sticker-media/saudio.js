@@ -83,6 +83,7 @@ export const command = {
   maxArgs: 0,
   cooldown: 3000,
   async execute(ctx) {
+    ctx.media.enqueue(async () => {
     prunePending();
     const quotedMessage = getQuotedMessage(ctx.message);
     const directMedia = getDirectMediaContent(ctx.message);
@@ -141,5 +142,6 @@ export const command = {
     });
     pendingVisuals.delete(pendingKey(ctx));
     if (output.trimmed) await ctx.reply('Durasi gabungan dibatasi maksimal 30 detik.');
+    });
   },
 };
