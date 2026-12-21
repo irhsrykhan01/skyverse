@@ -19,6 +19,7 @@ export function loadConfig(env = process.env) {
     botName: clean(env.BOT_NAME) ?? defaults.botName,
     prefix: clean(env.SKYVERSE_PREFIX) ?? defaults.prefix,
     ownerNumber: clean(env.OWNER_NUMBER) ?? null,
+    adminNumbers: (clean(env.ADMIN_NUMBERS) ?? '').split(',').map((number) => number.replace(/\\D/g, '')).filter((number) => number.length >= 8 && number.length <= 15),
     logLevel: clean(env.LOG_LEVEL) ?? defaults.logLevel,
     authPath: clean(env.AUTH_PATH) ?? defaults.authPath,
     databasePath: clean(env.DATABASE_PATH) ?? defaults.databasePath,
