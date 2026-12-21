@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { runProcess } from '../../services/media/ffmpeg.js';
 import { addExif, readStickerMetadata } from '../../services/media/sticker-metadata.js';
 import { DEFAULT_STICKER_PACK_AUTHOR } from '../../services/media/sticker-exif.js';
+import { streamToBuffer } from '../../utils/stream-buffer.js';
 
 const MAX_SOUND_STICKER_BYTES = 500 * 1024;
 const MAX_AUDIO_BYTES = 1_000_000;
@@ -126,17 +127,6 @@ export function inspectQuotedSticker(message) {
 
 export function getAudioStickerParts(message) {
   return inspectQuotedSticker(message).parts;
-}
-
-async function streamToBuffer(stream, maxBytes, label) {
-  const chunks = [];
-  let total = 0;
-  for await (const chunk of stream) {
-    total += chunk.length;
-    if (total > maxBytes) throw new Error(label + ' melebihi batas ukuran.');
-    chunks.push(Buffer.from(chunk));
-  }
-  return Buffer.concat(chunks, total);
 }
 
 export function isValidOpusStickerAudio(buffer) {
@@ -563,10 +553,18 @@ async function downloadAudioStickerParts(stickerMessage, audioMessage) {
     downloadContentFromMessage(stickerMessage, 'sticker'),
     downloadContentFromMessage(audioMessage, 'audio'),
   ]);
-  const [webpBuffer, downloadedAudio] = await Promise.all([
-    streamToBuffer(stickerStream, MAX_STICKER_DOWNLOAD_BYTES, 'WebP sound sticker'),
-    streamToBuffer(audioStream, MAX_AUDIO_INPUT_BYTES, 'Audio sound sticker'),
-  ]);
+  let webpBuffer;
+  let downloadedAudio;
+  try {
+    [webpBuffer, downloadedAudio] = await Promise.all([
+      streamToBuffer(stickerStream, MAX_STICKER_DOWNLOAD_BYTES, 'WebP sound sticker'),
+      streamToBuffer(audioStream, MAX_AUDIO_INPUT_BYTES, 'Audio sound sticker'),
+    ]);
+  } catch (error) {
+    stickerStream.destroy?.();
+    audioStream.destroy?.();
+    throw error;
+  }
   if (webpBuffer.length < 20
     || webpBuffer.subarray(0, 4).toString('ascii') !== 'RIFF'
     || webpBuffer.subarray(8, 12).toString('ascii') !== 'WEBP') {
@@ -583,6 +581,18 @@ function logSoundStickerDiagnostic(ctx, details) {
     ...details,
   };
   console.info('[SkyVerse media diagnostic]', JSON.stringify(log));
+}
+
+function sendProgressReaction(ctx, emoji) {
+  void Promise.resolve()
+    .then(() => ctx.react(emoji))
+    .catch((error) => {
+      console.warn('[SkyVerse media diagnostic]', JSON.stringify({
+        event: 'stickerwatermark-reaction-failed',
+        emoji,
+        error: String(error?.message ?? error).slice(0, 300),
+      }));
+    });
 }
 
 export async function sendWatermarkedSoundSticker(ctx, stickerMessage, stickerBuffer, audioBuffer, audioData, audioInfo = {}) {
@@ -653,7 +663,7 @@ export const command = {
       sendPath: inspected.detectedSoundSticker ? 'sendAudioSticker' : 'regular-sticker',
     });
 
-    await ctx.react('⏳');
+    sendProgressReaction(ctx, '⏳');
     try {
       if (inspected.detectedSoundSticker) {
         if (!sound?.stickerMessage || !sound?.audioMessage) {
@@ -717,7 +727,7 @@ export const command = {
         });
         await ctx.media.send(output, 'sticker');
       }
-      await ctx.react('☑️');
+      sendProgressReaction(ctx, '☑️');
     } catch (error) {
       logSoundStickerDiagnostic(ctx, {
         detectedSoundSticker: inspected.detectedSoundSticker,
@@ -726,7 +736,7 @@ export const command = {
         errorName: error?.name ?? 'Error',
         errorMessage: String(error?.message ?? error).slice(0, 500),
       });
-      await ctx.react('❌');
+      sendProgressReaction(ctx, '❌');
       throw error;
     }
   },
