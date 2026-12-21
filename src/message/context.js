@@ -4,6 +4,7 @@ import { createGroupService, createCapabilityEngine, calculate, createNewsletter
 import { toMp3, toImage, toVideo, toGifPlayback, toCompress, toSticker, toAnimatedSticker, toAnimatedStickerFromFrames, toSoundSticker, toChannelSoundSticker, toChannelSoundStickerFromBuffers, toVoiceNote, toHd, toStickerWatermark, getMediaProcessStats } from '../services/media/index.js';
 import { downloadResolvedMedia } from '../services/media/resolver.js';
 import { withTimeout } from '../utils/with-timeout.js';
+import { enqueueMediaJob } from '../utils/media-job-queue.js';
 
 export function resolveSenderJid(message, socket) {
   const key = message?.key ?? {};
@@ -286,6 +287,6 @@ export function createMessageContext({ socket, message, command, registry, ident
     capabilities, getGroupMetadata, isAdmin, permissionLevel, reply, react, read, sendPresence,
     getNewsletterReplyTarget, resolveStatusTargetJid, group, newsletter, calculate,
     attendance, scheduleAttendance, cachePollMessage: (pollMessage) => socket.skyverseCacheMessage?.(pollMessage),
-    media: Object.freeze({ toMp3, toImage, toVideo, toGifPlayback, toCompress, toSticker, toAnimatedSticker, toAnimatedStickerFromFrames, toSoundSticker, toChannelSoundSticker, toChannelSoundStickerFromBuffers, toVoiceNote, toHd, toStickerWatermark, getProcessStats: getMediaProcessStats, download: downloadMedia, send: sendMedia, sendSoundSticker }),
+    media: Object.freeze({ toMp3, toImage, toVideo, toGifPlayback, toCompress, toSticker, toAnimatedSticker, toAnimatedStickerFromFrames, toSoundSticker, toChannelSoundSticker, toChannelSoundStickerFromBuffers, toVoiceNote, toHd, toStickerWatermark, getProcessStats: getMediaProcessStats, enqueue: (task) => enqueueMediaJob({ chatId, command, message, react, reply }, task), download: downloadMedia, send: sendMedia, sendSoundSticker }),
   });
 }
