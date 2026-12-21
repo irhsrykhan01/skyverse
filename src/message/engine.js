@@ -27,6 +27,7 @@ import { getReminderDeliveryTarget } from '../services/reminders.js';
 import { markBotInitiatedDelete, clearBotInitiatedDelete, isBotInitiatedDelete } from '../utils/bot-delete-tracker.js';
 import { createSkyVerseAssistant } from '../assistant/index.js';
 import { getMediaProcessStats } from '../services/media/ffmpeg.js';
+import { getMediaJobQueueStats } from '../utils/media-job-queue.js';
 import { getBombSessionStats } from '../games/bomb.js';
 import { getMathQuizSessionStats } from '../games/mathquiz.js';
 import { getTicTacToeSessionStats } from '../games/tictactoe.js';
@@ -690,6 +691,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }),
       timers: Object.freeze({ attendance: attendanceTimers.size, reminders: reminderTimers.size, ticTacToe: ticTacToeTimers.size }),
       media: getMediaProcessStats(),
+      mediaJobs: getMediaJobQueueStats(),
       games: Object.freeze({ bomb: getBombSessionStats(), mathQuiz: getMathQuizSessionStats(), ticTacToe: getTicTacToeSessionStats() }),
       memory: process.memoryUsage(),
     });
