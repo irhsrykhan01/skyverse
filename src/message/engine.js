@@ -164,7 +164,30 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       staleSocketMessages += 1;
       return false;
     },
-    onError: (error, chatId) => reportError(logger, error, { context: 'message-processing', details: { chatId } }),
+    onError: (error, chatId, task) => reportError(logger, error, { context: 'message-processing', details: { chatId, messageId: task?.message?.key?.id } }),
+    onTaskStart: (task, chatId, metrics) => {
+      if (metrics.queueWaitMs >= 3_000) {
+        logger.warn('Incoming message waited unusually long in the execution queue.', {
+          chatId, messageId: task?.message?.key?.id, queueWaitMs: metrics.queueWaitMs,
+          activeWorkers: metrics.activeWorkers, pendingMessages: metrics.pendingMessages,
+        });
+      }
+    },
+    onTaskComplete: (task, chatId, metrics) => {
+      if (metrics.executionMs >= 30_000) {
+        logger.warn('Incoming message processing took unusually long.', {
+          chatId, messageId: task?.message?.key?.id, executionMs: metrics.executionMs,
+          queueWaitMs: metrics.queueWaitMs, ok: metrics.ok, failed: metrics.failed,
+        });
+      }
+    },
+    onReject: (task, chatId, metrics) => {
+      logger.error('Incoming message rejected by execution queue; it will not be retried automatically.', {
+        chatId, messageId: task?.message?.key?.id, reason: metrics.reason,
+        globalPending: metrics.pendingMessages, chatPending: metrics.chatPendingMessages,
+        globalLimit: 250, chatLimit: 50,
+      });
+    },
   });
 
   function enqueueMessage(socket, message) {
@@ -890,14 +913,17 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }
       repositories.commands.increment(command.name, senderJid);
       slowReactionTimer = setTimeout(async () => { slowReactionShown = true; await safeReact(context, '⏳'); }, slowCommandDelay);
+      const commandStartedAt = Date.now();
       logger.debug('Command execution started.', { pid: process.pid, chatId, messageId, command: command.name });
       await command.execute(context);
+      const commandDurationMs = Date.now() - commandStartedAt;
+      logger.info(`Bot = ${command.name} selesai`, { pid: process.pid, chatId, messageId, durationMs: commandDurationMs });
       if (command.name === 'tictactoe') {
         const game = getTicTacToe(chatId);
         if (game) scheduleTicTacToeTimeout(chatId, game.lastActionAt);
       }
       if (slowReactionShown) await safeReact(context, '✅');
-      logger.info(`Bot = ${command.name} selesai`, { pid: process.pid, chatId, messageId });
+
     } catch (error) {
       const code = errorCode(error);
       const friendly = userInputMessage(error);
