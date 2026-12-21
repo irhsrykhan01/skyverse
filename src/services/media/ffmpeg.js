@@ -15,6 +15,7 @@ const MAX_BRATVID_TOTAL_FRAME_BYTES = 96 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 120_000;
 const PROCESS_KILL_GRACE_MS = 2_000;
 export const MEDIA_OPERATION_TIMEOUTS = Object.freeze({
+  staticStickerMs: 45_000,
   animatedStickerMs: 45_000,
   soundStickerMs: 60_000,
   mediaDownloadMs: 45_000,
@@ -562,26 +563,33 @@ export function toSmeme(buffer, { top = '', bottom = '' } = {}) { const filters 
 export async function toStickerWatermark(buffer, { pack = 'SkyVerse', author = 'SkyVerse Bot\nhttps://whatsapp.com/channel/0029VbDvKHfKGGGO3vvGMg0w' } = {}) { const output = await withTempMedia(buffer, '.webp', (input, path) => ['-i', input, '-vf', `${scaleFilter()},format=rgba`, '-frames:v', '1', '-c:v', 'libwebp', '-lossless', '0', '-q:v', '75', '-preset', 'picture', '-f', 'webp', path]); return injectStickerExif(output, pack, author); }
 export function staticStickerQualityProfiles() { return [90, 85, 80, 75, 70, 65, 60, 55]; }
 
-export function staticStickerResolutionProfiles() { return [512, 448, 384, 320, 256]; }
+export function staticStickerResolutionProfiles() { return [512, 384, 320, 256]; }
 
 export async function toSticker(buffer) {
   let lastOversizeError = null;
+  const deadline = Date.now() + MEDIA_OPERATION_TIMEOUTS.staticStickerMs;
   for (const size of staticStickerResolutionProfiles()) {
     for (const quality of staticStickerQualityProfiles()) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) break;
       try {
         const output = await withTempMedia(buffer, '.webp', (input, path) => [
           '-i', input, '-frames:v', '1', '-vf', stickerSquareFilter(size),
           '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(quality),
           '-compression_level', '6', '-preset', 'picture', '-an', '-f', 'webp', path,
-        ], MAX_STATIC_STICKER_BYTES);
+        ], MAX_STATIC_STICKER_BYTES, {
+          timeoutMs: Math.min(12_000, remainingMs),
+          queueWaitTimeoutMs: Math.min(MEDIA_OPERATION_TIMEOUTS.mediaQueueWaitMs, remainingMs),
+        });
         return throwOversize(await injectStickerExif(output), MAX_STATIC_STICKER_BYTES, 'Sticker');
       } catch (error) {
         if (!/melewati batas ukuran 100 KB/i.test(error.message)) throw error;
         lastOversizeError = error;
       }
     }
+    if (Date.now() >= deadline) break;
   }
-  throw new Error(`Sticker masih melebihi batas 100 KB setelah kompresi kualitas dan penyesuaian resolusi hingga 256x256. ${lastOversizeError?.message ?? ''}`.trim());
+  throw new Error(`Sticker masih melebihi batas 100 KB setelah kompresi kualitas dan penyesuaian resolusi hingga 256x256 atau batas waktu 45 detik. ${lastOversizeError?.message ?? ''}`.trim());
 }
 export function animatedStickerProfiles() {
   const profiles = [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35]
