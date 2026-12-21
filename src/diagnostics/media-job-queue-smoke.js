@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { enqueueMediaJob, getMediaJobQueueStats } from '../utils/media-job-queue.js';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const before = getMediaJobQueueStats();
+let active = 0;
+let peak = 0;
+let completed = 0;
+const reactions = [];
+const replies = [];
+
+function context(index) {
+  return {
+    chatId: 'media-load-' + index + '@g.us',
+    command: { name: 'media-load-test' },
+    message: { key: { id: 'media-' + index } },
+    react: async (emoji) => { reactions.push({ index, emoji }); },
+    reply: async (message) => { replies.push({ index, message }); },
+  };
+}
+
+for (let index = 0; index < 8; index += 1) {
+  const accepted = enqueueMediaJob(context(index), async () => {
+    active += 1;
+    peak = Math.max(peak, active);
+    await sleep(60);
+    active -= 1;
+    completed += 1;
+  });
+  assert.equal(accepted, true, 'Jobs below the global queue limit must be accepted immediately.');
+}
+
+for (let attempt = 0; attempt < 2_000; attempt += 1) {
+  const stats = getMediaJobQueueStats();
+  if (stats.activeWorkers === 0 && stats.pendingMessages === 0) break;
+  await sleep(2);
+}
+
+const after = getMediaJobQueueStats();
+assert.equal(completed, 8, 'Every accepted media job must complete.');
+assert.equal(peak, 2, 'Media jobs must run concurrently but never exceed the two-worker limit.');
+assert.equal(after.activeWorkers, 0, 'Media queue workers must drain.');
+assert.equal(after.pendingMessages, 0, 'Media queue must drain after load subsides.');
+assert.equal(after.processedMessages - before.processedMessages, 8);
+assert.ok(reactions.filter((item) => item.emoji === '⏳').length >= 8, 'Every accepted job must be acknowledged immediately.');
+assert.ok(reactions.filter((item) => item.emoji === '✅').length >= 8, 'Every completed job must receive a completion reaction.');
+
+const failedContext = context(99);
+assert.equal(enqueueMediaJob(failedContext, async () => { throw new Error('synthetic media failure'); }), true);
+for (let attempt = 0; attempt < 2_000 && !replies.some((item) => item.index === 99); attempt += 1) await sleep(2);
+assert.ok(replies.some((item) => item.index === 99 && /synthetic media failure/.test(item.message)),
+  'Failed background media jobs must send a deterministic error reply.');
+assert.ok(reactions.some((item) => item.index === 99 && item.emoji === '❌'),
+  'Failed background media jobs must receive a failure reaction.');
+
+console.log(JSON.stringify({
+  jobs: completed,
+  concurrencyLimit: after.maxActiveWorkers,
+  peakConcurrency: peak,
+  pendingAfterDrain: after.pendingMessages,
+  failedJobs: after.failedMessages - before.failedMessages,
+}, null, 2));
