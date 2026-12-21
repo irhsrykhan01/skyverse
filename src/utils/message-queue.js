@@ -4,6 +4,9 @@ export function createFairMessageQueue({
   maxPendingPerChat = 50,
   run,
   onError = () => {},
+  onTaskStart = () => {},
+  onTaskComplete = () => {},
+  onReject = () => {},
 } = {}) {
   if (typeof run !== 'function') throw new TypeError('Message queue requires a run(task, chatId) function.');
   const workerLimit = Math.max(1, Math.floor(Number(concurrency) || 1));
@@ -15,7 +18,18 @@ export function createFairMessageQueue({
   let pending = 0;
   let enqueued = 0;
   let completed = 0;
+  let failed = 0;
   let rejected = 0;
+  let totalQueueWaitMs = 0;
+  let maxQueueWaitMs = 0;
+  let totalExecutionMs = 0;
+  let maxExecutionMs = 0;
+  let lastQueueWaitMs = 0;
+  let lastExecutionMs = 0;
+
+  function safelyCall(callback, ...args) {
+    try { callback(...args); } catch {}
+  }
 
   function pump() {
     while (activeWorkers < workerLimit && readyChats.length) {
@@ -25,16 +39,38 @@ export function createFairMessageQueue({
       state.scheduled = false;
       state.running = true;
       activeWorkers += 1;
-      const task = state.tasks.shift();
+      const entry = state.tasks.shift();
       pending -= 1;
+      const startedAt = Date.now();
+      const queueWaitMs = Math.max(0, startedAt - entry.enqueuedAt);
+      totalQueueWaitMs += queueWaitMs;
+      maxQueueWaitMs = Math.max(maxQueueWaitMs, queueWaitMs);
+      lastQueueWaitMs = queueWaitMs;
+      safelyCall(onTaskStart, entry.task, chatId, Object.freeze({ queueWaitMs, activeWorkers, pendingMessages: pending }));
 
       void (async () => {
+        let taskError = null;
+        let result;
         try {
-          const result = await run(task, chatId);
+          result = await run(entry.task, chatId);
           if (result !== false) completed += 1;
         } catch (error) {
-          try { onError(error, chatId, task); } catch {}
+          failed += 1;
+          taskError = error;
+          safelyCall(onError, error, chatId, entry.task);
         } finally {
+          const executionMs = Math.max(0, Date.now() - startedAt);
+          totalExecutionMs += executionMs;
+          maxExecutionMs = Math.max(maxExecutionMs, executionMs);
+          lastExecutionMs = executionMs;
+          safelyCall(onTaskComplete, entry.task, chatId, Object.freeze({
+            queueWaitMs,
+            executionMs,
+            ok: !taskError && result !== false,
+            failed: Boolean(taskError),
+            activeWorkers,
+            pendingMessages: pending,
+          }));
           state.running = false;
           activeWorkers -= 1;
           if (state.tasks.length) {
@@ -57,14 +93,16 @@ export function createFairMessageQueue({
     const chatPending = state?.tasks.length ?? 0;
     if (pending >= globalLimit || chatPending >= chatLimit) {
       rejected += 1;
-      return { accepted: false, reason: pending >= globalLimit ? 'global_capacity' : 'chat_capacity' };
+      const reason = pending >= globalLimit ? 'global_capacity' : 'chat_capacity';
+      safelyCall(onReject, task, chatId, Object.freeze({ reason, pendingMessages: pending, chatPendingMessages: chatPending }));
+      return { accepted: false, reason };
     }
     let target = state;
     if (!target) {
       target = { tasks: [], running: false, scheduled: false };
       chats.set(chatId, target);
     }
-    target.tasks.push(task);
+    target.tasks.push({ task, enqueuedAt: Date.now() });
     pending += 1;
     enqueued += 1;
     if (!target.running && !target.scheduled) {
@@ -84,8 +122,17 @@ export function createFairMessageQueue({
       queuedChats: chats.size,
       enqueuedMessages: enqueued,
       processedMessages: completed,
+      failedMessages: failed,
       rejectedMessages: rejected,
       droppedMessages: rejected,
+      totalQueueWaitMs,
+      averageQueueWaitMs: enqueued ? Math.round(totalQueueWaitMs / enqueued) : 0,
+      maxQueueWaitMs,
+      lastQueueWaitMs,
+      totalExecutionMs,
+      averageExecutionMs: completed + failed ? Math.round(totalExecutionMs / (completed + failed)) : 0,
+      maxExecutionMs,
+      lastExecutionMs,
     });
   }
 
