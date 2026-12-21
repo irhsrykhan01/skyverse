@@ -24,7 +24,6 @@ async function processStickerRequest(ctx) {
   if (media.type === 'image') {
     const output = await ctx.media.toSticker(media.buffer);
     await ctx.media.send(output, 'sticker');
-    await ctx.react('✅');
     return;
   }
 
@@ -35,7 +34,6 @@ async function processStickerRequest(ctx) {
     const ordinarySticker = await ctx.media.toAnimatedSticker(media.buffer);
     await ctx.media.send(ordinarySticker, 'sticker');
     await ctx.reply('Stiker biasa berhasil dibuat. Audio video tidak dapat diproses menjadi Sound Sticker kali ini.');
-    await ctx.react('✅');
     return;
   }
 
@@ -64,7 +62,6 @@ async function processStickerRequest(ctx) {
   } catch {
     await ctx.reply('Video ini memiliki audio. Jika ingin Sound Sticker, balas pesan ini dengan ' + ctx.config.prefix + 'sticker confirm ' + choiceToken + '.');
   }
-  await ctx.react('✅');
 }
 
 export const command = {
@@ -101,18 +98,6 @@ export const command = {
       return;
     }
 
-    // Acknowledge immediately, then detach expensive media work from the
-    // per-chat message worker. This lets later commands in the same group be
-    // accepted while FFmpeg is still processing this request.
-    await ctx.react('⏳');
-    void processStickerRequest(ctx).catch(async (error) => {
-      console.error('[SkyVerse sticker] Background media job failed:', error);
-      try { await ctx.react('❌'); } catch {}
-      try {
-        await ctx.reply('⚠️ Sticker gagal diproses: ' + String(error?.message ?? error).slice(0, 350));
-      } catch (replyError) {
-        console.error('[SkyVerse sticker] Failed to deliver background error:', replyError);
-      }
-    });
+    ctx.media.enqueue(() => processStickerRequest(ctx));
   },
 };
