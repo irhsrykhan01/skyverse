@@ -638,9 +638,10 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
     const senderPhoneJid = resolveSenderPhoneJid(message, senderJid, (jid) => lidToPn.get(jid) ?? null);
     if (isPrivateChat) {
+      const storedNumber = repositories.users.get(senderJid)?.number ?? null;
       const senderNumber = senderPhoneJid?.endsWith('@s.whatsapp.net')
         ? senderPhoneJid.split('@')[0].replace(/\\D/g, '')
-        : null;
+        : String(storedNumber ?? '').replace(/\\D/g, '') || null;
       const isOwner = identity.isOwner(senderPhoneJid || senderJid);
       const isAdmin = config.adminNumbers?.some((number) => number === senderNumber) ?? false;
       const isPremium = Boolean(isOwner || premium?.isActive?.(senderJid)
