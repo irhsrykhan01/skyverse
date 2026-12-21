@@ -9,6 +9,7 @@ export const command = {
   maxArgs: 0,
   cooldown: 3000,
   async execute(ctx) {
+    ctx.media.enqueue(async () => {
     const media = await ctx.media.download();
     const allowed = media.type === 'audio' || media.type === 'video' || (media.type === 'document' && /^(audio|video)\//i.test(media.mimetype));
     if (!allowed) throw new Error('tovn membutuhkan audio atau video.');
@@ -17,5 +18,6 @@ export const command = {
       throw new Error('Hasil Voice Note tidak valid.');
     }
     await ctx.media.send(output, 'audio', { mimetype: 'audio/ogg; codecs=opus', ptt: true });
+    });
   },
 };
