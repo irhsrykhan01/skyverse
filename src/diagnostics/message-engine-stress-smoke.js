@@ -103,4 +103,44 @@ for (const sequences of observedByChat.values()) {
   }
 }
 
-console.log(`Message engine stress tests passed: ${accepted} accepted, ${rejected} rejected at capacity, max concurrency ${maxActive}/4; per-chat FIFO and duplicate claims verified.`);
+// Queue telemetry must expose wait and execution durations and retain rejection details.
+let releaseFirst;
+const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+let starts = 0;
+const rejectedEvents = [];
+const telemetryQueue = createFairMessageQueue({
+  concurrency: 1,
+  maxPending: 2,
+  maxPendingPerChat: 2,
+  run: async (task) => {
+    starts += 1;
+    if (task.id === 'first') await firstGate;
+  },
+  onReject: (task, chatId, metrics) => rejectedEvents.push({ task, chatId, ...metrics }),
+});
+assert.equal(telemetryQueue.enqueue('telemetry@g.us', { id: 'first' }).accepted, true);
+assert.equal(telemetryQueue.enqueue('telemetry@g.us', { id: 'second' }).accepted, true);
+const rejectedTelemetry = telemetryQueue.enqueue('telemetry@g.us', { id: 'third' });
+assert.equal(rejectedTelemetry.accepted, false);
+assert.equal(rejectedTelemetry.reason, 'chat_capacity');
+assert.equal(rejectedEvents.length, 1);
+assert.equal(rejectedEvents[0].task.id, 'third');
+assert.equal(rejectedEvents[0].reason, 'chat_capacity');
+await new Promise((resolve) => setTimeout(resolve, 10));
+releaseFirst();
+for (let attempt = 0; attempt < 1_000; attempt += 1) {
+  const stats = telemetryQueue.getStats();
+  if (stats.activeWorkers === 0 && stats.pendingMessages === 0) break;
+  await new Promise((resolve) => setTimeout(resolve, 2));
+}
+const telemetryStats = telemetryQueue.getStats();
+assert.equal(starts, 2, 'Only accepted tasks should execute.');
+assert.equal(telemetryStats.enqueuedMessages, 2);
+assert.equal(telemetryStats.processedMessages, 2);
+assert.equal(telemetryStats.rejectedMessages, 1);
+assert.ok(telemetryStats.totalQueueWaitMs >= 0);
+assert.ok(telemetryStats.maxQueueWaitMs >= 0);
+assert.ok(telemetryStats.totalExecutionMs >= 0);
+assert.ok(telemetryStats.averageExecutionMs >= 0);
+
+console.log(`Message engine stress tests passed: ${accepted} accepted, ${rejected} rejected at capacity, max concurrency ${maxActive}/4; per-chat FIFO, duplicate claims, queue telemetry and overload reporting verified.`);
