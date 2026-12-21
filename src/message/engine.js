@@ -189,7 +189,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }
     },
     onTaskComplete: (task, chatId, metrics) => {
-      if (metrics.executionMs >= 30_000) {
+      if (metrics.executionMs >= 5_000) {
         logger.warn('Incoming message processing took unusually long.', {
           chatId, messageId: task?.message?.key?.id, executionMs: metrics.executionMs,
           queueWaitMs: metrics.queueWaitMs, ok: metrics.ok, failed: metrics.failed,
@@ -650,6 +650,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         groupMetadata: groupMetadataCache.size,
         lidMappings: lidToPn.size,
         moderationNotices: moderationNoticeAt.size,
+        queueOverloadNotices: queueOverloadNoticeAt.size,
         assistant: assistant.getStats?.() ?? {},
       }),
       timers: Object.freeze({ attendance: attendanceTimers.size, reminders: reminderTimers.size, ticTacToe: ticTacToeTimers.size }),
