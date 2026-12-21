@@ -182,7 +182,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }
     },
     onReject: (task, chatId, metrics) => {
-      logger.error('Incoming message rejected by execution queue; it will not be retried automatically.', {
+      logger.warn('Incoming message rejected by execution queue; it will not be retried automatically.', {
         chatId, messageId: task?.message?.key?.id, reason: metrics.reason,
         globalPending: metrics.pendingMessages, chatPending: metrics.chatPendingMessages,
         globalLimit: 250, chatLimit: 50,
@@ -193,16 +193,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   function enqueueMessage(socket, message) {
     if (socket !== activeSocket || !shouldQueueIncomingMessage(message)) return;
     const result = messageQueue.enqueue(message.key.remoteJid, { socket, message });
-    if (!result.accepted && result.reason !== 'invalid') {
-      const stats = messageQueue.getStats();
-      logger.warn('Message queue capacity reached; incoming message skipped.', {
-        chatId: message.key.remoteJid,
-        reason: result.reason,
-        globalLimit: stats.maxPendingMessages,
-        chatLimit: 50,
-        globalPending: stats.pendingMessages,
-      });
-    }
+
   }
 
   function prune(force = false) {
@@ -922,7 +913,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         const game = getTicTacToe(chatId);
         if (game) scheduleTicTacToeTimeout(chatId, game.lastActionAt);
       }
-      if (slowReactionShown) await safeReact(context, '✅');
+      if (slowReactionShown) void safeReact(context, '✅');
 
     } catch (error) {
       const code = errorCode(error);
@@ -932,7 +923,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }
       if (cooldownKey) cooldowns.delete(cooldownKey);
       reportError(logger, error, { context: 'command-execution', details: { command: command.name, code } });
-      if (slowReactionShown) await safeReact(context, '❌');
+      if (slowReactionShown) void safeReact(context, '❌');
       const safeError = friendly || formatCommandError(error);
       // Deliver a deterministic fallback immediately. Gemini is supplemental and
       // must never hold a message worker or become a prerequisite for user feedback.
