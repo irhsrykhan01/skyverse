@@ -934,11 +934,21 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       reportError(logger, error, { context: 'command-execution', details: { command: command.name, code } });
       if (slowReactionShown) await safeReact(context, '❌');
       const safeError = friendly || formatCommandError(error);
-      const explained = await assistant.explainCommandError({
+      // Deliver a deterministic fallback immediately. Gemini is supplemental and
+      // must never hold a message worker or become a prerequisite for user feedback.
+      try { await context.reply(safeError); }
+      catch (replyError) {
+        logger.error('Command fallback error reply failed.', {
+          command: command.name, chatId, messageId,
+          error: replyError?.message ?? String(replyError),
+        });
+      }
+      void assistant.explainCommandError({
         commandName: command.name, safeMessage: safeError, chatId, senderJid,
-        send: (text) => context.reply(text),
-      }).catch((assistantError) => { logger.warn('Assistant error explanation failed.', { error: assistantError?.message ?? String(assistantError) }); return false; });
-      if (!explained) { try { await context.reply(safeError); } catch {} }
+        send: (text) => context.reply('🧠 *Penjelasan tambahan*\\n' + text),
+      }).catch((assistantError) => {
+        logger.warn('Assistant error explanation failed.', { error: assistantError?.message ?? String(assistantError) });
+      });
     } finally { if (slowReactionTimer) clearTimeout(slowReactionTimer); }
   }
 
