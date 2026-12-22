@@ -50,11 +50,15 @@ function validateCommand(command, file) {
   const maxArgs = Number.isInteger(command.maxArgs) && command.maxArgs >= minArgs ? command.maxArgs : null;
   const cooldown = Number.isFinite(command.cooldown) && command.cooldown > 0 ? command.cooldown : 0;
   const cost = Number.isFinite(command.cost) && command.cost > 0 ? Math.floor(command.cost) : 0;
+  const category = String(command.category ?? 'general').trim().toLowerCase() || 'general';
+  const limitCost = Number.isFinite(command.limitCost) && command.limitCost > 0
+    ? Math.floor(command.limitCost)
+    : (['downloader', 'sticker', 'sticker-media'].includes(category) || ['hd', 'removebg', 'iqc'].includes(name) ? 1 : 0);
   const blocked = BLOCKED_COMMANDS.has(name);
   return Object.freeze({
     ...command,
     name,
-    category: String(command.category ?? 'general').trim().toLowerCase() || 'general',
+    category,
     description: String(command.description ?? 'No description available.'),
     aliases: normalizeAliases(command.aliases),
     usage: command.usage ? String(command.usage) : null,
@@ -66,6 +70,7 @@ function validateCommand(command, file) {
     maxArgs,
     cooldown,
     cost,
+    limitCost,
     hidden: blocked || command.hidden === true,
     enabled: !blocked && command.enabled !== false,
   });
