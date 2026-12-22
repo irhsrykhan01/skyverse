@@ -950,7 +950,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       return;
     }
 
-    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, premium, groupModeration, jadibotManager, resolveGroupMetadata: () => getCachedGroupMetadata(socket, chatId), getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null });
+    let limitReceipt = null;
+    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, premium, groupModeration, jadibotManager, resolveGroupMetadata: () => getCachedGroupMetadata(socket, chatId), getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null, getLimitReceipt: () => limitReceipt });
     let permission;
     try {
       permission = await context.permissionLevel(command.permission);
@@ -995,6 +996,14 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     let payment = null;
     let commandStartedAt = null;
     try {
+      if (command.limitCost > 0) {
+        limitReceipt = economy.consumeLimit(senderJid, { pushName: message?.pushName ?? null });
+        if (!limitReceipt.ok) {
+          if (cooldownKey) cooldowns.delete(cooldownKey);
+          await context.reply('⛔ Limit harian kamu sudah habis. Tunggu reset pukul 00.00 WIB atau beli tambahan Limit melalui .shop.');
+          return;
+        }
+      }
       if (command.cost > 0 && !context.isOwner) {
         payment = economy.spendCoins(senderJid, command.cost, `command:${command.name}`);
         if (!payment.ok) { if (cooldownKey) cooldowns.delete(cooldownKey); await context.reply(`Coin tidak cukup. Butuh ${payment.required} 🪙, saldo kamu ${payment.balance} 🪙.`); return; }
@@ -1023,6 +1032,13 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }
       if (payment?.ok) {
         try { economy.addCoins(senderJid, payment.spent, `refund:command:${command.name}`); } catch (refundError) { logger.error(`Error refund = ${refundError?.message ?? String(refundError)}`); }
+      }
+      if (limitReceipt?.ok) {
+        try {
+          if (economy.refundLimit(senderJid, limitReceipt)) await economy.persist();
+        } catch (refundError) {
+          logger.error(`Limit refund failed for ${command.name}: ${refundError?.message ?? String(refundError)}`);
+        }
       }
       if (cooldownKey) cooldowns.delete(cooldownKey);
       reportError(logger, error, { context: 'command-execution', details: { command: command.name, code } });
