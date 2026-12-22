@@ -996,7 +996,9 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     let payment = null;
     let commandStartedAt = null;
     try {
-      if (command.limitCost > 0) {
+      const isStickerFollowUp = command.name === 'sticker'
+        && ['confirm', 'cancel'].includes(String(parsed.args[0] ?? '').trim().toLowerCase());
+      if (command.limitCost > 0 && !isStickerFollowUp) {
         limitReceipt = economy.consumeLimit(senderJid, { pushName: message?.pushName ?? null });
         if (!limitReceipt.ok) {
           if (cooldownKey) cooldowns.delete(cooldownKey);
