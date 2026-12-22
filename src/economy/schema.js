@@ -23,5 +23,22 @@ export function migrateEconomySchema(database) {
   ];
   for (const [name, sql] of migrations) if (!columns.includes(name)) db.exec(sql);
     },
+  }, {
+    id: 'economy.schema.v2',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS economy_limit_reservations (
+          id TEXT PRIMARY KEY,
+          user_jid TEXT NOT NULL,
+          source TEXT NOT NULL CHECK (source IN ('daily','bonus')),
+          reset_day TEXT,
+          status TEXT NOT NULL CHECK (status IN ('pending','committed','refunded')),
+          created_at INTEGER NOT NULL,
+          finished_at INTEGER
+        )
+      `);
+      db.exec("CREATE INDEX IF NOT EXISTS idx_economy_limit_reservations_pending ON economy_limit_reservations(status,created_at)");
+      db.exec("CREATE INDEX IF NOT EXISTS idx_economy_limit_reservations_user ON economy_limit_reservations(user_jid,created_at)");
+    },
   }]);
 }
