@@ -61,8 +61,15 @@ try {
   assert.equal(restartedEconomy.recoverPendingLimitReservations().restored, 1);
   assert.equal(restartedEconomy.getWallet(reservationUser).bonusLimit, 2, 'An interrupted bonus Limit reservation must be restored after restart.');
 
-  const staleDailyReservation = restartedEconomy.consumeLimit(reservationUser);
-  assert.equal(staleDailyReservation.ok, false, 'No daily or bonus Limit should remain after the bonus reservation test.');
+  const staleDailyUser = 'stale-daily-reservation@s.whatsapp.net';
+  restartedEconomy.ensureUser(staleDailyUser);
+  const staleDailyReservation = restartedEconomy.consumeLimit(staleDailyUser);
+  assert.equal(staleDailyReservation.ok, true);
+  database.exec("UPDATE economy_wallets SET last_daily_reset='2000-01-01' WHERE user_jid=?", [staleDailyUser]);
+  const staleRecovery = restartedEconomy.recoverPendingLimitReservations();
+  assert.equal(staleRecovery.recovered, 1);
+  assert.equal(staleRecovery.restored, 0, 'A previous-day daily reservation must not restore quota into a new day.');
+  assert.equal(database.get('SELECT status FROM economy_limit_reservations WHERE id=?', [staleDailyReservation.reservationId]).status, 'refunded');
 
   const attendanceMembers = ['attendee-a@s.whatsapp.net', 'attendee-b@s.whatsapp.net'];
   const session = attendance.create({
