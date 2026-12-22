@@ -1041,6 +1041,73 @@ try {
   assert(economyDatabase.get('SELECT daily_limit FROM economy_wallets WHERE user_jid=?', [p1]).daily_limit === 9, 'A stale daily limit refund increased the new allowance.');
   assert(economy.buyLimit(p1, 5).ok, 'Limit shop purchase failed.');
   assert(economy.transfer(p1, p2, 100).ok, 'Coin transfer failed.');
+
+  const raceSender = 'smoke-transfer-race@s.whatsapp.net';
+  const raceReceiver = 'smoke-transfer-target@s.whatsapp.net';
+  economy.getWallet(raceSender);
+  economy.getWallet(raceReceiver);
+  assert(economy.addCoins(raceSender, 1000, 'smoke:transfer-race').ok, 'Transfer race sender funding failed.');
+  const raceTransfers = Array.from({ length: 25 }, () => economy.transfer(raceSender, raceReceiver, 100));
+  assert.equal(raceTransfers.filter((entry) => entry.ok).length, 10, 'Concurrent-style transfers overspent the sender wallet.');
+  assert.equal(economy.getWallet(raceSender).coins, 100, 'Transfer race sender balance is inconsistent.');
+  assert.equal(economy.getWallet(raceReceiver).coins, 1100, 'Transfer race recipient balance is inconsistent.');
+  assert.equal(
+    economyDatabase.get("SELECT COUNT(*) AS count FROM economy_transactions WHERE user_jid=? AND type='transfer_out'", [raceSender]).count,
+    10,
+    'Transfer race ledger entries do not match successful transfers.',
+  );
+
+  const rollbackSender = 'smoke-transfer-rollback@s.whatsapp.net';
+  const rollbackReceiver = 'smoke-transfer-rollback-target@s.whatsapp.net';
+  economy.getWallet(rollbackSender);
+  economy.getWallet(rollbackReceiver);
+  assert(economy.addCoins(rollbackSender, 500, 'smoke:transfer-rollback').ok, 'Transfer rollback fixture funding failed.');
+  economyDatabase.exec("CREATE TRIGGER smoke_abort_transfer_in BEFORE INSERT ON economy_transactions WHEN NEW.type='transfer_in' BEGIN SELECT RAISE(ABORT, 'forced transfer ledger failure'); END");
+  let transferRollbackObserved = false;
+  try { economy.transfer(rollbackSender, rollbackReceiver, 100); }
+  catch (error) { transferRollbackObserved = /forced transfer ledger failure/i.test(error?.message ?? ''); }
+  economyDatabase.exec('DROP TRIGGER smoke_abort_transfer_in');
+  assert(transferRollbackObserved, 'Transfer ledger failure was not surfaced.');
+  assert.equal(economy.getWallet(rollbackSender).coins, 500, 'Failed transfer did not roll back sender debit.');
+  assert.equal(economy.getWallet(rollbackReceiver).coins, 100, 'Failed transfer did not roll back recipient credit.');
+  assert.equal(economyDatabase.get("SELECT COUNT(*) AS count FROM economy_transactions WHERE user_jid=? AND type='transfer_out'", [rollbackSender]).count, 0, 'Failed transfer left a partial ledger entry.');
+
+  const shopRollbackUser = 'smoke-shop-rollback@s.whatsapp.net';
+  economy.getWallet(shopRollbackUser);
+  assert(economy.addCoins(shopRollbackUser, 500, 'smoke:shop-rollback').ok, 'Shop rollback fixture funding failed.');
+  const shopRollbackBefore = economy.getWallet(shopRollbackUser);
+  economyDatabase.exec("CREATE TRIGGER smoke_abort_shop_ledger BEFORE INSERT ON economy_transactions WHEN NEW.reason='shop:limit' BEGIN SELECT RAISE(ABORT, 'forced shop ledger failure'); END");
+  let shopRollbackObserved = false;
+  try { economy.buyLimit(shopRollbackUser, 5); }
+  catch (error) { shopRollbackObserved = /forced shop ledger failure/i.test(error?.message ?? ''); }
+  economyDatabase.exec('DROP TRIGGER smoke_abort_shop_ledger');
+  const shopRollbackAfter = economy.getWallet(shopRollbackUser);
+  assert(shopRollbackObserved, 'Shop ledger failure was not surfaced.');
+  assert.equal(shopRollbackAfter.coins, shopRollbackBefore.coins, 'Failed shop purchase did not roll back Coin debit.');
+  assert.equal(shopRollbackAfter.bonusLimit, shopRollbackBefore.bonusLimit, 'Failed shop purchase did not roll back bonus Limit credit.');
+
+  const redeemRaceCode = 'SMOKERACE';
+  const redeemRaceUsers = ['smoke-redeem-race-a@s.whatsapp.net', 'smoke-redeem-race-b@s.whatsapp.net'];
+  assert(economy.createCode({ code: redeemRaceCode, amount: 75, maxUses: 1, createdBy: 'owner' }).ok, 'Redeem race fixture could not be created.');
+  const redeemRaceResults = redeemRaceUsers.map((userId) => economy.redeem(userId, redeemRaceCode));
+  assert.equal(redeemRaceResults.filter((entry) => entry.ok).length, 1, 'A single-use redeem code was redeemed more than once.');
+  assert.equal(economyDatabase.get('SELECT uses FROM economy_redeem_codes WHERE code=?', [redeemRaceCode]).uses, 1, 'Redeem code usage count diverged from successful claims.');
+  assert.equal(economyDatabase.get('SELECT COUNT(*) AS count FROM economy_redeem_uses WHERE code=?', [redeemRaceCode]).count, 1, 'Redeem usage ledger contains duplicate claims.');
+
+  const redeemRollbackCode = 'SMOKEROLLBACK';
+  const redeemRollbackUser = 'smoke-redeem-rollback@s.whatsapp.net';
+  economy.getWallet(redeemRollbackUser);
+  assert(economy.createCode({ code: redeemRollbackCode, amount: 90, maxUses: 1, createdBy: 'owner' }).ok, 'Redeem rollback fixture could not be created.');
+  const redeemRollbackBefore = economy.getWallet(redeemRollbackUser).coins;
+  economyDatabase.exec("CREATE TRIGGER smoke_abort_redeem_ledger BEFORE INSERT ON economy_transactions WHEN NEW.reason='redeem:SMOKEROLLBACK' BEGIN SELECT RAISE(ABORT, 'forced redeem ledger failure'); END");
+  let redeemRollbackObserved = false;
+  try { economy.redeem(redeemRollbackUser, redeemRollbackCode); }
+  catch (error) { redeemRollbackObserved = /forced redeem ledger failure/i.test(error?.message ?? ''); }
+  economyDatabase.exec('DROP TRIGGER smoke_abort_redeem_ledger');
+  assert(redeemRollbackObserved, 'Redeem ledger failure was not surfaced.');
+  assert.equal(economy.getWallet(redeemRollbackUser).coins, redeemRollbackBefore, 'Failed redeem did not roll back the Coin credit.');
+  assert.equal(economyDatabase.get('SELECT uses FROM economy_redeem_codes WHERE code=?', [redeemRollbackCode]).uses, 0, 'Failed redeem consumed a code use.');
+  assert.equal(economyDatabase.get('SELECT COUNT(*) AS count FROM economy_redeem_uses WHERE code=?', [redeemRollbackCode]).count, 0, 'Failed redeem left a usage ledger entry.');
   const cappedUser = 'smoke-cap@s.whatsapp.net';
   economy.getWallet(cappedUser);
   economyDatabase.exec('UPDATE users SET coins=? WHERE jid=?', [Number.MAX_SAFE_INTEGER - 5, cappedUser]);
