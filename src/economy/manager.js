@@ -96,6 +96,7 @@ export class EconomyManager {
         'SELECT status FROM economy_limit_reservations WHERE id=? AND user_jid=?',
         [receipt.reservationId,id],
       );
+      if (reservation?.status === 'committed') { committed = true; return; }
       if (reservation?.status !== 'pending') return;
       this.database.exec(
         "UPDATE economy_limit_reservations SET status='committed',finished_at=? WHERE id=? AND user_jid=? AND status='pending'",
@@ -106,7 +107,7 @@ export class EconomyManager {
         [receipt.reservationId,id],
       )?.status === 'committed';
     });
-    this.limitReceipts.delete(receipt);
+    if (committed) this.limitReceipts.delete(receipt);
     return committed;
   }
   refundLimit(id, receipt) {
@@ -126,7 +127,7 @@ export class EconomyManager {
       if (!column) return;
       // A daily reservation from a previous WIB day is closed without restoring
       // quota into the new day's allowance. Bonus quota is never reset.
-      const shouldRestore = source !== 'daily' || wallet.last_daily_reset === reservation.reset_day;
+      const shouldRestore = source !== 'daily' || (wallet.last_daily_reset === reservation.reset_day && reservation.reset_day === todayWIB());
       if (shouldRestore) {
         const currentLimit = Number(wallet[column]);
         const totalLimit = Number(wallet.daily_limit) + Number(wallet.bonus_limit);
@@ -141,7 +142,7 @@ export class EconomyManager {
       );
       refunded = true;
     });
-    this.limitReceipts.delete(receipt);
+    if (refunded) this.limitReceipts.delete(receipt);
     return refunded;
   }
   recoverPendingLimitReservations() {
@@ -161,7 +162,7 @@ export class EconomyManager {
           : reservation.source === 'daily' ? 'daily_limit' : null;
         if (!column) continue;
         const shouldRestore = reservation.source !== 'daily'
-          || wallet.last_daily_reset === reservation.reset_day;
+          || (wallet.last_daily_reset === reservation.reset_day && reservation.reset_day === todayWIB());
         if (shouldRestore) {
           const currentLimit = Number(wallet[column]);
           const totalLimit = Number(wallet.daily_limit) + Number(wallet.bonus_limit);
