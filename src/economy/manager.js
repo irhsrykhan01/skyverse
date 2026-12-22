@@ -52,6 +52,17 @@ export class EconomyManager {
     if (value <= 0) return { ok: false, balance: this.getCoins(id), added: 0, reason: 'amount' };
     return this.repositories.economy.credit({ userJid: id, amount: value, reason });
   }
+  addCoinsOnce(id, amount, reason, idempotencyKey, options = {}) {
+    this.ensureUser(id, options);
+    const value = validInt(amount);
+    if (value <= 0) return { ok: false, balance: this.getCoins(id), added: 0, reason: 'amount' };
+    return this.repositories.economy.creditOnce({
+      userJid: id,
+      amount: value,
+      reason,
+      idempotencyKey,
+    });
+  }
   spendCoins(id, amount, reason = 'feature', options = {}) {
     this.ensureUser(id, options);
     const value = validInt(amount);
