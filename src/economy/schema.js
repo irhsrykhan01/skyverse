@@ -39,6 +39,7 @@ export function migrateEconomySchema(database) {
       `);
       db.exec("CREATE INDEX IF NOT EXISTS idx_economy_limit_reservations_pending ON economy_limit_reservations(status,created_at)");
       db.exec("CREATE INDEX IF NOT EXISTS idx_economy_limit_reservations_user ON economy_limit_reservations(user_jid,created_at)");
+      db.exec("CREATE INDEX IF NOT EXISTS idx_economy_limit_reservations_finished ON economy_limit_reservations(status,finished_at)");
     },
   }]);
 }
