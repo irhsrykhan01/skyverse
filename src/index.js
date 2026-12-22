@@ -84,6 +84,11 @@ async function main() {
   const repositories = createRepositories(database);
   const premium = createPremiumService({ database, repositories, logger });
   const economy = new EconomyManager({ repositories, database, config });
+  const limitRecovery = economy.recoverPendingLimitReservations();
+  if (limitRecovery.recovered > 0) {
+    await economy.persist();
+    logger.warn('Recovered unfinished Limit reservations from the previous process.', limitRecovery);
+  }
   const attendance = createAttendanceService({ database, economy, repositories });
   const registry = await createCommandRegistry();
   logger.info(`Memuat ${registry.all().length} command.`);
