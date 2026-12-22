@@ -39,6 +39,7 @@ import { createAfkService } from '../services/afk.js';
 import { createGroupWarningService } from '../services/group-warnings.js';
 import { readBoundedResponseBody } from '../games/providers.js';
 import { migrateEconomySchema } from '../economy/schema.js';
+import { migrateGameSchema } from '../games/schema.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -935,6 +936,7 @@ const economyDirectory = await mkdtemp(join(tmpdir(), 'skyverse-economy-smoke-')
 const economyDatabase = await createDatabase(join(economyDirectory, 'economy.sqlite'), { info() {}, debug() {}, warn() {}, error() {} });
 try {
   migrateEconomySchema(economyDatabase);
+  migrateGameSchema(economyDatabase);
   migrateReminderSchema(economyDatabase);
   const reminderService = createReminderService(economyDatabase);
   const reminderNow = Date.now();
@@ -1151,6 +1153,88 @@ try {
   economy.touchGroupMember('smoke-group@g.us', p1);
   economy.touchGroupMember('smoke-group@g.us', p2);
   assert(economy.leaderboard('smoke-group@g.us').length === 2, 'Group leaderboard membership failed.');
+  const atomicGameUser = 'smoke-atomic-game@s.whatsapp.net';
+  economy.getWallet(atomicGameUser);
+  const atomicGameNow = Date.now();
+  assert(economyRepositories.games.startSession({
+    chatId: 'smoke-atomic-game@g.us',
+    game: 'quiz',
+    starterJid: atomicGameUser,
+    answer: 'atomic',
+    payload: { prompt: 'Atomicity test' },
+    expiresAt: atomicGameNow + 60_000,
+    now: atomicGameNow,
+  }).ok, 'Atomic game fixture session could not be created.');
+  assert(economyRepositories.games.setSessionMessageId('smoke-atomic-game@g.us', 'ATOMIC-GAME-MSG'), 'Atomic game fixture message ID could not be stored.');
+  const atomicGameBefore = economy.getWallet(atomicGameUser).coins;
+  const atomicWin = economyRepositories.games.completeWin({
+    chatId: 'smoke-atomic-game@g.us',
+    messageId: 'ATOMIC-GAME-MSG',
+    userJid: atomicGameUser,
+    points: 10,
+    reward: 17,
+    now: atomicGameNow + 1,
+  });
+  assert(atomicWin.ok && atomicWin.credit.ok, 'Atomic game win did not complete with a Coin reward.');
+  assert.equal(atomicWin.score.points, 10, 'Atomic game score was not committed.');
+  assert.equal(economy.getWallet(atomicGameUser).coins, atomicGameBefore + 17, 'Atomic game Coin reward was not committed.');
+  assert.equal(economyRepositories.games.getSession('smoke-atomic-game@g.us', { includeExpired: true }), null, 'Atomic game session was not consumed.');
+  const duplicateAtomicWin = economyRepositories.games.completeWin({
+    chatId: 'smoke-atomic-game@g.us',
+    messageId: 'ATOMIC-GAME-MSG',
+    userJid: atomicGameUser,
+    points: 10,
+    reward: 17,
+    now: atomicGameNow + 2,
+  });
+  assert(!duplicateAtomicWin.ok, 'A completed game session awarded a duplicate reward.');
+  assert.equal(economy.getWallet(atomicGameUser).coins, atomicGameBefore + 17, 'Duplicate game completion changed the Coin balance.');
+  assert.equal(economyDatabase.get("SELECT wins FROM game_scores WHERE user_jid=? AND game='quiz'", [atomicGameUser]).wins, 1, 'Duplicate game completion incremented the score twice.');
+
+  const rollbackGameUser = 'smoke-atomic-game-rollback@s.whatsapp.net';
+  economy.getWallet(rollbackGameUser);
+  const rollbackGameNow = Date.now();
+  assert(economyRepositories.games.startSession({
+    chatId: 'smoke-atomic-game-rollback@g.us',
+    game: 'quiz',
+    starterJid: rollbackGameUser,
+    answer: 'rollback',
+    payload: { prompt: 'Atomic rollback test' },
+    expiresAt: rollbackGameNow + 60_000,
+    now: rollbackGameNow,
+  }).ok, 'Atomic game rollback fixture session could not be created.');
+  assert(economyRepositories.games.setSessionMessageId('smoke-atomic-game-rollback@g.us', 'ATOMIC-GAME-ROLLBACK-MSG'), 'Atomic game rollback fixture message ID could not be stored.');
+  const rollbackGameBalance = economy.getWallet(rollbackGameUser).coins;
+  economyDatabase.exec("CREATE TRIGGER smoke_abort_game_reward BEFORE INSERT ON economy_transactions WHEN NEW.reason='game:quiz:win' BEGIN SELECT RAISE(ABORT, 'forced game reward ledger failure'); END");
+  let gameRewardRollbackObserved = false;
+  try {
+    economyRepositories.games.completeWin({
+      chatId: 'smoke-atomic-game-rollback@g.us',
+      messageId: 'ATOMIC-GAME-ROLLBACK-MSG',
+      userJid: rollbackGameUser,
+      points: 10,
+      reward: 17,
+      now: rollbackGameNow + 1,
+    });
+  } catch (error) {
+    gameRewardRollbackObserved = /forced game reward ledger failure/i.test(error?.message ?? '');
+  }
+  economyDatabase.exec('DROP TRIGGER smoke_abort_game_reward');
+  assert(gameRewardRollbackObserved, 'Game reward ledger failure was not surfaced.');
+  assert(economyRepositories.games.getSession('smoke-atomic-game-rollback@g.us', { includeExpired: true }), 'Failed game reward transaction deleted the active session.');
+  assert.equal(economy.getWallet(rollbackGameUser).coins, rollbackGameBalance, 'Failed game reward transaction changed the Coin balance.');
+  assert.equal(economyDatabase.get("SELECT COUNT(*) AS count FROM game_scores WHERE user_jid=? AND game='quiz'", [rollbackGameUser]).count, 0, 'Failed game reward transaction partially committed the score.');
+  const retriedAtomicWin = economyRepositories.games.completeWin({
+    chatId: 'smoke-atomic-game-rollback@g.us',
+    messageId: 'ATOMIC-GAME-ROLLBACK-MSG',
+    userJid: rollbackGameUser,
+    points: 10,
+    reward: 17,
+    now: rollbackGameNow + 2,
+  });
+  assert(retriedAtomicWin.ok && retriedAtomicWin.credit.ok, 'Game win could not be retried after an atomic rollback.');
+  assert.equal(economy.getWallet(rollbackGameUser).coins, rollbackGameBalance + 17, 'Retried game reward did not credit exactly once.');
+
   await economy.persist();
 } finally {
   await economyDatabase.close();
