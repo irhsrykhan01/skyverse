@@ -24,6 +24,11 @@ const mediaQueue = createFairMessageQueue({
     const { ctx, task } = job;
     try {
       await task();
+      if (ctx.limitReceipt?.ok && typeof ctx.economy?.commitLimit === 'function') {
+        const committed = ctx.economy.commitLimit(ctx.senderJid, ctx.limitReceipt);
+        if (!committed) throw new Error('Limit reservation could not be committed after media delivery.');
+        await ctx.economy.persist();
+      }
       await ctx.react('✅').catch(() => {});
     } catch (error) {
       await refundLimit(ctx);
