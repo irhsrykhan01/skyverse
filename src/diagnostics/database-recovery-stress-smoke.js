@@ -20,9 +20,9 @@ try {
   database = await createDatabase(databasePath, silentLogger);
   migrateEconomySchema(database);
   migrateAttendanceSchema(database);
-  const repositories = createRepositories(database);
-  const economy = new EconomyManager({ repositories, database });
-  const attendance = createAttendanceService({ database, economy, repositories });
+  let repositories = createRepositories(database);
+  let economy = new EconomyManager({ repositories, database });
+  let attendance = createAttendanceService({ database, economy, repositories });
 
   const userCount = 40;
   const rounds = 50;
@@ -42,7 +42,15 @@ try {
   const dailyReservation = economy.consumeLimit(reservationUser);
   assert.equal(dailyReservation.ok, true);
   assert.equal(database.get('SELECT status FROM economy_limit_reservations WHERE id=?', [dailyReservation.reservationId]).status, 'pending');
+  await economy.persist();
+  await database.close();
+  database = await createDatabase(databasePath, silentLogger);
+  migrateEconomySchema(database);
+  migrateAttendanceSchema(database);
+  repositories = createRepositories(database);
   const restartedEconomy = new EconomyManager({ repositories, database });
+  economy = restartedEconomy;
+  attendance = createAttendanceService({ database, economy, repositories });
   assert.deepEqual(restartedEconomy.recoverPendingLimitReservations(), { recovered: 1, restored: 1 });
   assert.equal(restartedEconomy.getWallet(reservationUser).dailyLimit, 10, 'A pending daily Limit reservation must be refunded after restart.');
   assert.deepEqual(restartedEconomy.recoverPendingLimitReservations(), { recovered: 0, restored: 0 }, 'Recovery must be idempotent.');
