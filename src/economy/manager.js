@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const DAILY_LIMIT = 10;
@@ -62,40 +64,121 @@ export class EconomyManager {
     let result = { ok: false };
     this.database.transaction(() => {
       const wallet = this.database.get('SELECT daily_limit,bonus_limit,last_daily_reset FROM economy_wallets WHERE user_jid=?', [id]);
+      if (!wallet) return;
       const daily = Number(wallet.daily_limit), bonus = Number(wallet.bonus_limit);
       if (!Number.isSafeInteger(daily) || !Number.isSafeInteger(bonus) || daily < 0 || bonus < 0) return;
+      let source = null;
       if (daily > 0) {
         this.database.exec('UPDATE economy_wallets SET daily_limit=daily_limit-1,updated_at=? WHERE user_jid=?', [Date.now(),id]);
-        result = { ok: true, source: 'daily', resetDay: wallet.last_daily_reset };
+        source = 'daily';
       } else if (bonus > 0) {
         this.database.exec('UPDATE economy_wallets SET bonus_limit=bonus_limit-1,updated_at=? WHERE user_jid=?', [Date.now(),id]);
-        result = { ok: true, source: 'bonus' };
+        source = 'bonus';
       }
+      if (!source) return;
+      const reservationId = randomUUID();
+      const resetDay = source === 'daily' ? wallet.last_daily_reset : null;
+      this.database.exec(
+        'INSERT INTO economy_limit_reservations (id,user_jid,source,reset_day,status,created_at) VALUES (?,?,?,?,?,?)',
+        [reservationId,id,source,resetDay,'pending',Date.now()],
+      );
+      result = { ok: true, source, resetDay, reservationId };
     });
     if (result.ok) this.limitReceipts.add(result);
     return result;
   }
+  commitLimit(id, receipt) {
+    if (!receipt || typeof receipt !== 'object' || !receipt.ok || !this.limitReceipts.has(receipt)
+      || typeof receipt.reservationId !== 'string') return false;
+    let committed = false;
+    this.database.transaction(() => {
+      const reservation = this.database.get(
+        'SELECT status FROM economy_limit_reservations WHERE id=? AND user_jid=?',
+        [receipt.reservationId,id],
+      );
+      if (reservation?.status !== 'pending') return;
+      this.database.exec(
+        "UPDATE economy_limit_reservations SET status='committed',finished_at=? WHERE id=? AND user_jid=? AND status='pending'",
+        [Date.now(),receipt.reservationId,id],
+      );
+      committed = this.database.get(
+        'SELECT status FROM economy_limit_reservations WHERE id=? AND user_jid=?',
+        [receipt.reservationId,id],
+      )?.status === 'committed';
+    });
+    this.limitReceipts.delete(receipt);
+    return committed;
+  }
   refundLimit(id, receipt) {
-    if (!receipt || typeof receipt !== 'object' || !receipt.ok || !this.limitReceipts.has(receipt)) return false;
-    const column = receipt.source === 'bonus' ? 'bonus_limit' : receipt.source === 'daily' ? 'daily_limit' : null;
-    if (!column) return false;
-
+    if (!receipt || typeof receipt !== 'object' || !receipt.ok || !this.limitReceipts.has(receipt)
+      || typeof receipt.reservationId !== 'string') return false;
     let refunded = false;
     this.database.transaction(() => {
+      const reservation = this.database.get(
+        'SELECT source,reset_day,status FROM economy_limit_reservations WHERE id=? AND user_jid=?',
+        [receipt.reservationId,id],
+      );
+      if (reservation?.status !== 'pending') return;
       const wallet = this.database.get('SELECT daily_limit,bonus_limit,last_daily_reset FROM economy_wallets WHERE user_jid=?', [id]);
       if (!wallet) return;
-      // Do not add yesterday's daily allowance to a freshly reset wallet.
-      if (receipt.source === 'daily' && wallet.last_daily_reset !== receipt.resetDay) return;
-      const currentLimit = Number(wallet[column]);
-      const totalLimit = Number(wallet.daily_limit) + Number(wallet.bonus_limit);
-      if (!Number.isSafeInteger(currentLimit) || currentLimit < 0
-        || !Number.isSafeInteger(totalLimit) || !Number.isSafeInteger(totalLimit + 1)
-        || !Number.isSafeInteger(currentLimit + 1)) return;
-      this.database.exec(`UPDATE economy_wallets SET ${column}=${column}+1,updated_at=? WHERE user_jid=?`, [Date.now(),id]);
+      const source = reservation.source;
+      const column = source === 'bonus' ? 'bonus_limit' : source === 'daily' ? 'daily_limit' : null;
+      if (!column) return;
+      // A daily reservation from a previous WIB day is closed without restoring
+      // quota into the new day's allowance. Bonus quota is never reset.
+      const shouldRestore = source !== 'daily' || wallet.last_daily_reset === reservation.reset_day;
+      if (shouldRestore) {
+        const currentLimit = Number(wallet[column]);
+        const totalLimit = Number(wallet.daily_limit) + Number(wallet.bonus_limit);
+        if (!Number.isSafeInteger(currentLimit) || currentLimit < 0
+          || !Number.isSafeInteger(totalLimit) || !Number.isSafeInteger(totalLimit + 1)
+          || !Number.isSafeInteger(currentLimit + 1)) return;
+        this.database.exec(`UPDATE economy_wallets SET ${column}=${column}+1,updated_at=? WHERE user_jid=?`, [Date.now(),id]);
+      }
+      this.database.exec(
+        "UPDATE economy_limit_reservations SET status='refunded',finished_at=? WHERE id=? AND user_jid=? AND status='pending'",
+        [Date.now(),receipt.reservationId,id],
+      );
       refunded = true;
     });
     this.limitReceipts.delete(receipt);
     return refunded;
+  }
+  recoverPendingLimitReservations() {
+    let recovered = 0;
+    let restored = 0;
+    this.database.transaction(() => {
+      const pending = this.database.all(
+        "SELECT id,user_jid,source,reset_day FROM economy_limit_reservations WHERE status='pending' ORDER BY created_at,id",
+      );
+      for (const reservation of pending) {
+        const wallet = this.database.get(
+          'SELECT daily_limit,bonus_limit,last_daily_reset FROM economy_wallets WHERE user_jid=?',
+          [reservation.user_jid],
+        );
+        if (!wallet) continue;
+        const column = reservation.source === 'bonus' ? 'bonus_limit'
+          : reservation.source === 'daily' ? 'daily_limit' : null;
+        if (!column) continue;
+        const shouldRestore = reservation.source !== 'daily'
+          || wallet.last_daily_reset === reservation.reset_day;
+        if (shouldRestore) {
+          const currentLimit = Number(wallet[column]);
+          const totalLimit = Number(wallet.daily_limit) + Number(wallet.bonus_limit);
+          if (!Number.isSafeInteger(currentLimit) || currentLimit < 0
+            || !Number.isSafeInteger(totalLimit) || !Number.isSafeInteger(totalLimit + 1)
+            || !Number.isSafeInteger(currentLimit + 1)) continue;
+          this.database.exec(`UPDATE economy_wallets SET ${column}=${column}+1,updated_at=? WHERE user_jid=?`, [Date.now(),reservation.user_jid]);
+          restored += 1;
+        }
+        this.database.exec(
+          "UPDATE economy_limit_reservations SET status='refunded',finished_at=? WHERE id=? AND status='pending'",
+          [Date.now(),reservation.id],
+        );
+        recovered += 1;
+      }
+    });
+    return { recovered, restored };
   }
   gameReward() {
     const total = GAME_REWARDS.reduce((sum, item) => sum + item.weight, 0);
