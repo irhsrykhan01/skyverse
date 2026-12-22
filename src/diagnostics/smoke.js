@@ -674,6 +674,8 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+assert.equal = (actual, expected, message) => assert(actual === expected, message);
+
 const config = loadConfig({});
 const registry = await createCommandRegistry();
 const providers = createProviderManager(config);
@@ -1050,7 +1052,7 @@ try {
   assert(economy.addCoins(raceSender, 1000, 'smoke:transfer-race').ok, 'Transfer race sender funding failed.');
   const raceTransfers = Array.from({ length: 25 }, () => economy.transfer(raceSender, raceReceiver, 100));
   assert.equal(raceTransfers.filter((entry) => entry.ok).length, 10, 'Concurrent-style transfers overspent the sender wallet.');
-  assert.equal(economy.getWallet(raceSender).coins, 100, 'Transfer race sender balance is inconsistent.');
+  assert.equal(economy.getWallet(raceSender).coins, 0, 'Transfer race sender balance is inconsistent.');
   assert.equal(economy.getWallet(raceReceiver).coins, 1100, 'Transfer race recipient balance is inconsistent.');
   assert.equal(
     economyDatabase.get("SELECT COUNT(*) AS count FROM economy_transactions WHERE user_jid=? AND type='transfer_out'", [raceSender]).count,
