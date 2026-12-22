@@ -79,6 +79,26 @@ try {
   assert.equal(staleRecovery.restored, 0, 'A previous-day daily reservation must not restore quota into a new day.');
   assert.equal(database.get('SELECT status FROM economy_limit_reservations WHERE id=?', [staleDailyReservation.reservationId]).status, 'refunded');
 
+  const burstUser = 'limit-burst@s.whatsapp.net';
+  economy.ensureUser(burstUser);
+  const dailyBurst = Array.from({ length: 30 }, () => economy.consumeLimit(burstUser));
+  const dailyBurstReceipts = dailyBurst.filter((receipt) => receipt.ok);
+  assert.equal(dailyBurstReceipts.length, 10, 'Rapid daily Limit consumption exceeded the configured quota.');
+  assert.equal(economy.getWallet(burstUser).dailyLimit, 0, 'Rapid daily Limit consumption produced an invalid balance.');
+  for (const receipt of dailyBurstReceipts) {
+    assert.equal(economy.commitLimit(burstUser, receipt), true, 'A successful daily reservation could not be committed.');
+  }
+  assert.equal(database.get("SELECT COUNT(*) AS count FROM economy_limit_reservations WHERE user_jid=? AND status='committed'", [burstUser]).count, 10);
+
+  assert.equal(economy.addLimit(burstUser, 5).ok, true);
+  const bonusBurst = Array.from({ length: 12 }, () => economy.consumeLimit(burstUser));
+  const bonusBurstReceipts = bonusBurst.filter((receipt) => receipt.ok);
+  assert.equal(bonusBurstReceipts.length, 5, 'Rapid bonus Limit consumption exceeded the purchased quota.');
+  assert.equal(economy.getWallet(burstUser).bonusLimit, 0, 'Rapid bonus Limit consumption produced an invalid balance.');
+  for (const receipt of bonusBurstReceipts) {
+    assert.equal(economy.commitLimit(burstUser, receipt), true, 'A successful bonus reservation could not be committed.');
+  }
+
   const attendanceMembers = ['attendee-a@s.whatsapp.net', 'attendee-b@s.whatsapp.net'];
   const session = attendance.create({
     chatId: 'db-recovery@g.us',
@@ -111,7 +131,7 @@ try {
   database = await createDatabase(databasePath, silentLogger);
   assert.equal(database.getStatus().recoveredFromBackup, true, 'Corrupt primary database was not recovered from backup.');
   assert.equal(database.integrityCheck().ok, true, 'Recovered database failed integrity validation.');
-  assert.equal(database.get('SELECT COUNT(*) AS count FROM users').count, userCount + 4);
+  assert.equal(database.get('SELECT COUNT(*) AS count FROM users').count, userCount + 5);
   assert.equal(database.get('SELECT coins FROM users WHERE jid = ?', ['stress-user-0@s.whatsapp.net']).coins, expectedCoins);
   assert.deepEqual(
     database.all('SELECT status FROM attendance_members WHERE session_id = ? ORDER BY user_jid', [session.session.id]).map((row) => row.status),
