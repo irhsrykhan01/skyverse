@@ -1005,6 +1005,11 @@ try {
   const p2 = 'smoke2@s.whatsapp.net';
   assert(economy.getWallet(p1).coins === 100, 'Economy default wallet is not 100 coins.');
   assert(economy.getWallet(p1).limit === 10, 'New wallet must start with 10 daily limits.');
+  assert(economyEnsureExecCount === 1, 'A new wallet must be initialized with one SQLite write.');
+  const walletWritesAfterInitialization = economyEnsureExecCount;
+  assert(economy.getWallet(p1).coins === 100, 'Reading an initialized wallet changed the coin balance.');
+  assert(economy.getWallet(p1).limit === 10, 'Reading an initialized wallet changed the daily limit.');
+  assert(economyEnsureExecCount === walletWritesAfterInitialization, 'Repeated wallet reads must not execute no-op SQLite writes.');
   const exhaustedLimitUser = 'smoke-limit-exhausted@s.whatsapp.net';
   assert(economy.getWallet(exhaustedLimitUser).limit === 10, 'New economy wallet daily allowance is incorrect.');
   for (let index = 0; index < 10; index += 1) {
@@ -1016,11 +1021,6 @@ try {
   const purchasedLimitReceipt = economy.consumeLimit(exhaustedLimitUser);
   assert(purchasedLimitReceipt.ok && purchasedLimitReceipt.source === 'bonus', 'Purchased bonus limit was not used after daily allowance ran out.');
   assert(economy.refundLimit(exhaustedLimitUser, purchasedLimitReceipt), 'Purchased bonus limit refund failed.');
-  assert(economyEnsureExecCount === 1, 'A new wallet must be initialized with one SQLite write.');
-  const walletWritesAfterInitialization = economyEnsureExecCount;
-  assert(economy.getWallet(p1).coins === 100, 'Reading an initialized wallet changed the coin balance.');
-  assert(economy.getWallet(p1).limit === 10, 'Reading an initialized wallet changed the daily limit.');
-  assert(economyEnsureExecCount === walletWritesAfterInitialization, 'Repeated wallet reads must not execute no-op SQLite writes.');
   const spent = economy.spendCoins(p1, 10, 'smoke');
   assert(spent.ok && spent.balance === 90, 'Economy debit contract failed.');
   const credit = economy.addCoins(p1, 10, 'smoke');
