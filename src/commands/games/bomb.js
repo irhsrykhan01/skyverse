@@ -23,6 +23,13 @@ export const command = {
 
     const receipt = ctx.economy.consumeLimit(ctx.senderJid, { pushName: ctx.message?.pushName ?? null });
     if (!receipt.ok) { await ctx.reply('Limit kamu habis. Tunggu reset harian atau beli tambahan di .shop.'); return; }
+    try {
+      await ctx.economy.persist();
+    } catch (error) {
+      ctx.economy.refundLimit(ctx.senderJid, receipt);
+      await ctx.economy.persist().catch(() => {});
+      throw error;
+    }
 
     const session = startBombGame(ctx.senderJid, { chatId: ctx.chatId });
     if (!session) {
@@ -46,6 +53,12 @@ export const command = {
     }
 
     updateBombMessage(ctx.senderJid, sent.key.id);
+    if (!ctx.economy.commitLimit(ctx.senderJid, receipt)) {
+      stopBombGame(ctx.senderJid);
+      if (ctx.economy.refundLimit(ctx.senderJid, receipt)) await ctx.economy.persist();
+      await ctx.reply('Game gagal dimulai karena transaksi Limit tidak dapat diselesaikan. Coba lagi sebentar.');
+      return;
+    }
     await ctx.economy.persist();
   },
 };
