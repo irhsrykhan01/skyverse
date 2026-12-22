@@ -1006,6 +1006,9 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
           await context.reply('⛔ Limit harian kamu sudah habis. Tunggu reset pukul 00.00 WIB atau beli tambahan Limit melalui .shop.');
           return;
         }
+        // Persist the pending reservation before expensive work starts. If the
+        // process is killed mid-job, startup recovery can now refund it.
+        await economy.persist();
       }
       if (command.cost > 0 && !context.isOwner) {
         payment = economy.spendCoins(senderJid, command.cost, `command:${command.name}`);
