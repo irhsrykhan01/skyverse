@@ -157,7 +157,14 @@ export class EconomyManager {
           'SELECT daily_limit,bonus_limit,last_daily_reset FROM economy_wallets WHERE user_jid=?',
           [reservation.user_jid],
         );
-        if (!wallet) continue;
+        if (!wallet) {
+          this.database.exec(
+            "UPDATE economy_limit_reservations SET status='refunded',finished_at=? WHERE id=? AND status='pending'",
+            [Date.now(),reservation.id],
+          );
+          recovered += 1;
+          continue;
+        }
         const column = reservation.source === 'bonus' ? 'bonus_limit'
           : reservation.source === 'daily' ? 'daily_limit' : null;
         if (!column) continue;
@@ -178,6 +185,11 @@ export class EconomyManager {
         );
         recovered += 1;
       }
+      const retentionCutoff = Date.now() - 90 * DAY;
+      this.database.exec(
+        "DELETE FROM economy_limit_reservations WHERE status IN ('committed','refunded') AND finished_at < ?",
+        [retentionCutoff],
+      );
     });
     return { recovered, restored };
   }
