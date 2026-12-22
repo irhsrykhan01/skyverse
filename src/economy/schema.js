@@ -41,5 +41,14 @@ export function migrateEconomySchema(database) {
       db.exec("CREATE INDEX IF NOT EXISTS idx_economy_limit_reservations_user ON economy_limit_reservations(user_jid,created_at)");
       db.exec("CREATE INDEX IF NOT EXISTS idx_economy_limit_reservations_finished ON economy_limit_reservations(status,finished_at)");
     },
+  }, {
+    id: 'economy.schema.v3',
+    up(db) {
+      const columns = db.all('PRAGMA table_info(economy_transactions)').map((row) => row.name);
+      if (!columns.includes('idempotency_key')) {
+        db.exec('ALTER TABLE economy_transactions ADD COLUMN idempotency_key TEXT');
+      }
+      db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_economy_transactions_idempotency ON economy_transactions(idempotency_key) WHERE idempotency_key IS NOT NULL');
+    },
   }]);
 }
