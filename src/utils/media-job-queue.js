@@ -3,6 +3,19 @@ import { createFairMessageQueue } from './message-queue.js';
 const MAX_MEDIA_JOBS = 32;
 const MAX_MEDIA_JOBS_PER_CHAT = 8;
 
+async function refundLimit(ctx) {
+  const receipt = ctx?.limitReceipt;
+  if (!receipt?.ok || typeof ctx?.economy?.refundLimit !== 'function') return false;
+  try {
+    const refunded = ctx.economy.refundLimit(ctx.senderJid, receipt);
+    if (refunded) await ctx.economy.persist();
+    return refunded;
+  } catch (error) {
+    console.error('[SkyVerse media queue] Limit refund failed:', error?.message ?? String(error));
+    return false;
+  }
+}
+
 const mediaQueue = createFairMessageQueue({
   concurrency: 2,
   maxPending: MAX_MEDIA_JOBS,
@@ -13,6 +26,7 @@ const mediaQueue = createFairMessageQueue({
       await task();
       await ctx.react('✅').catch(() => {});
     } catch (error) {
+      await refundLimit(ctx);
       console.error('[SkyVerse media queue] Job failed:', {
         command: ctx.command?.name ?? 'media',
         chatId: ctx.chatId,
@@ -37,6 +51,7 @@ export function enqueueMediaJob(ctx, task) {
 
   const result = mediaQueue.enqueue(ctx.chatId, { ctx, task });
   if (!result.accepted) {
+    void refundLimit(ctx);
     void ctx.react('❌').catch(() => {});
     void ctx.reply('⚠️ Antrean media sedang penuh. Permintaan belum diterima; coba lagi sebentar.').catch(() => {});
     return false;
