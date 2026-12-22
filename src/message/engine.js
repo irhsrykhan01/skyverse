@@ -818,7 +818,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       const result = answerMathQuiz(senderJid, plainText, { chatId });
       if (result.ok && result.result === 'win') {
         const reward = economy.gameReward();
-        const credit = economy.addCoins(senderJid, reward, 'game:mathquiz:win', { pushName: message?.pushName ?? null });
+        const credit = economy.addCoinsOnce(senderJid, reward, 'game:mathquiz:win', 'game:mathquiz:' + chatId + ':' + quotedStanzaId + ':' + messageId, { pushName: message?.pushName ?? null });
         if (credit.ok) await economy.persist();
         await socket.sendMessage(chatId, { text: credit.ok
           ? `✅ Jawaban benar! +${reward} 🪙 Coin`
@@ -872,7 +872,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       let coinCredit = null;
       if (humanWinner) {
         coinReward = economy.gameReward();
-        coinCredit = economy.addCoins(winnerJid, coinReward, 'game:tictactoe:win');
+        coinCredit = economy.addCoinsOnce(winnerJid, coinReward, 'game:tictactoe:win', 'game:tictactoe:' + chatId + ':' + finalResult.game.startedAt + ':' + winnerJid);
         if (coinCredit.ok) await economy.persist();
       }
       const text = [
@@ -913,7 +913,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         updateBombMessage(senderJid, sent?.key?.id ?? null);
       } else if (result.result === 'win') {
         const reward = economy.gameReward();
-        const credit = economy.addCoins(senderJid, reward, 'game:bomb:win', { pushName: message?.pushName ?? null });
+        const credit = economy.addCoinsOnce(senderJid, reward, 'game:bomb:win', 'game:bomb:' + chatId + ':' + quotedStanzaId + ':' + messageId, { pushName: message?.pushName ?? null });
         if (credit.ok) await economy.persist();
         await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → ✅', '🏆 *BOMB GAME MENANG!*', credit.ok ? '+' + reward + ' 🪙 Coin' : 'Saldo Coin mencapai batas aman; reward tidak ditambahkan.'].join('\n') }, { quoted: message });
       } else {
