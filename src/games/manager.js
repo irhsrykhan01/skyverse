@@ -122,7 +122,7 @@ export async function handleGameSessionReply({ repositories, economy, socket, ch
   });
   if (!completion.ok) return true;
   const { score, credit } = completion;
-  if (credit.ok) await economy.persist();
+  await economy.persist();
   const name = message?.pushName ? String(message.pushName) : String(senderJid ?? 'Pemain').split('@')[0];
   await socket.sendMessage(chatId, {
     text: [
