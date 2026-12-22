@@ -951,7 +951,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     }
 
     let limitReceipt = null;
-    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, premium, groupModeration, jadibotManager, resolveGroupMetadata: () => getCachedGroupMetadata(socket, chatId), getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null, getLimitReceipt: () => limitReceipt });
+    let limitReceiptDelegated = false;
+    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, premium, groupModeration, jadibotManager, resolveGroupMetadata: () => getCachedGroupMetadata(socket, chatId), getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null, getLimitReceipt: () => limitReceipt, onLimitEnqueue: () => { limitReceiptDelegated = true; } });
     let permission;
     try {
       permission = await context.permissionLevel(command.permission);
@@ -1020,6 +1021,10 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       commandStartedAt = Date.now();
       logger.debug('Command execution started.', { pid: process.pid, chatId, messageId, command: command.name });
       await command.execute(context);
+      if (limitReceipt?.ok && !limitReceiptDelegated) {
+        if (!economy.commitLimit(senderJid, limitReceipt)) throw new Error('Limit reservation could not be committed after command execution.');
+        await economy.persist();
+      }
       const commandDurationMs = Date.now() - commandStartedAt;
       logger.info(`Bot = ${command.name} selesai`, { pid: process.pid, chatId, messageId, durationMs: commandDurationMs });
       if (command.name === 'tictactoe') {
@@ -1040,7 +1045,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       if (payment?.ok) {
         try { economy.addCoins(senderJid, payment.spent, `refund:command:${command.name}`); } catch (refundError) { logger.error(`Error refund = ${refundError?.message ?? String(refundError)}`); }
       }
-      if (limitReceipt?.ok) {
+      if (limitReceipt?.ok && !limitReceiptDelegated) {
         try {
           if (economy.refundLimit(senderJid, limitReceipt)) await economy.persist();
         } catch (refundError) {
