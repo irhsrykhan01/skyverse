@@ -199,6 +199,51 @@ export function createRepositories(database) {
     return { ok, balance, added: ok ? value : 0, ...(ok ? {} : { reason: 'balance_limit' }) };
   }
 
+  function creditEconomyOnce({ userJid, amount, reason = 'credit', idempotencyKey, at = Date.now() }) {
+    const value = Math.floor(Number(amount));
+    const key = String(idempotencyKey ?? '').trim();
+    if (!userJid || !key || key.length > 200 || !Number.isSafeInteger(value) || value < 1) {
+      throw new TypeError('Idempotent economy credit data is invalid.');
+    }
+
+    let result = null;
+    database.transaction(() => {
+      const existing = database.get(
+        'SELECT balance_after FROM economy_transactions WHERE idempotency_key = ?',
+        [key],
+      );
+      if (existing) {
+        result = {
+          ok: false,
+          duplicate: true,
+          balance: Number(existing.balance_after) || 0,
+          added: 0,
+          reason: 'already_credited',
+        };
+        return;
+      }
+
+      const user = getUser(userJid);
+      if (!user) throw new Error(`Economy user not found: ${userJid}`);
+      const currentBalance = Number(user.coins);
+      const nextBalance = currentBalance + value;
+      if (!Number.isSafeInteger(currentBalance) || currentBalance < 0
+        || !Number.isSafeInteger(nextBalance) || nextBalance > Number.MAX_SAFE_INTEGER) {
+        result = { ok: false, balance: Number.isSafeInteger(currentBalance) ? currentBalance : 0, added: 0, reason: 'balance_limit' };
+        return;
+      }
+
+      database.exec('UPDATE users SET coins = ?, updated_at = ? WHERE jid = ?', [nextBalance, at, userJid]);
+      database.exec(
+        `INSERT INTO economy_transactions (user_jid, type, amount, balance_after, reason, created_at, idempotency_key)
+         VALUES (?, 'credit', ?, ?, ?, ?, ?)`,
+        [userJid, value, nextBalance, reason, at, key],
+      );
+      result = { ok: true, balance: nextBalance, added: value };
+    });
+    return result;
+  }
+
   function debitEconomy({ userJid, amount, reason = 'debit', at = Date.now() }) {
     const value = Math.floor(Number(amount));
     let balance = 0;
@@ -466,6 +511,7 @@ export function createRepositories(database) {
       transactions: logEconomyTransaction,
       transfer: transferEconomy,
       credit: creditEconomy,
+      creditOnce: creditEconomyOnce,
       debit: debitEconomy,
       claim: claimEconomy,
       history: economyTransactions,
