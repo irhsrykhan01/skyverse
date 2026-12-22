@@ -37,6 +37,33 @@ try {
     assert.equal(database.get('SELECT COUNT(*) AS count FROM economy_transactions WHERE user_jid = ?', [jid]).count, rounds * 2);
   }
 
+  const reservationUser = 'limit-reservation@s.whatsapp.net';
+  economy.ensureUser(reservationUser);
+  const dailyReservation = economy.consumeLimit(reservationUser);
+  assert.equal(dailyReservation.ok, true);
+  assert.equal(database.get('SELECT status FROM economy_limit_reservations WHERE id=?', [dailyReservation.reservationId]).status, 'pending');
+  const restartedEconomy = new EconomyManager({ repositories, database });
+  assert.deepEqual(restartedEconomy.recoverPendingLimitReservations(), { recovered: 1, restored: 1 });
+  assert.equal(restartedEconomy.getWallet(reservationUser).dailyLimit, 10, 'A pending daily Limit reservation must be refunded after restart.');
+  assert.deepEqual(restartedEconomy.recoverPendingLimitReservations(), { recovered: 0, restored: 0 }, 'Recovery must be idempotent.');
+
+  const committedReservation = restartedEconomy.consumeLimit(reservationUser);
+  assert.equal(committedReservation.ok, true);
+  assert.equal(restartedEconomy.commitLimit(reservationUser, committedReservation), true);
+  assert.deepEqual(restartedEconomy.recoverPendingLimitReservations(), { recovered: 0, restored: 0 }, 'Committed Limit usage must not be refunded after restart.');
+  assert.equal(restartedEconomy.getWallet(reservationUser).dailyLimit, 9);
+
+  database.exec('UPDATE economy_wallets SET daily_limit=0 WHERE user_jid=?', [reservationUser]);
+  assert.equal(restartedEconomy.addLimit(reservationUser, 2).ok, true);
+  const bonusReservation = restartedEconomy.consumeLimit(reservationUser);
+  assert.equal(bonusReservation.ok, true);
+  assert.equal(bonusReservation.source, 'bonus');
+  assert.equal(restartedEconomy.recoverPendingLimitReservations().restored, 1);
+  assert.equal(restartedEconomy.getWallet(reservationUser).bonusLimit, 2, 'An interrupted bonus Limit reservation must be restored after restart.');
+
+  const staleDailyReservation = restartedEconomy.consumeLimit(reservationUser);
+  assert.equal(staleDailyReservation.ok, false, 'No daily or bonus Limit should remain after the bonus reservation test.');
+
   const attendanceMembers = ['attendee-a@s.whatsapp.net', 'attendee-b@s.whatsapp.net'];
   const session = attendance.create({
     chatId: 'db-recovery@g.us',
