@@ -770,7 +770,12 @@ for (const command of visibleCommands) {
   assert(typeof command.execute === 'function', `Command ${command.name} has no execute().`);
   assert(['owner', 'admin', 'premium', 'npc'].includes(command.access), `Invalid access group: ${command.name}`);
   assert(Number.isInteger(command.cost) && command.cost >= 0, `Invalid coin cost: ${command.name}`);
+  assert(Number.isInteger(command.limitCost) && command.limitCost >= 0, `Invalid daily limit cost: ${command.name}`);
 }
+for (const name of ['tiktok', 'youtube', 'instagram', 'facebook', 'pinterest', 'sticker', 'saudio', 'togif', 'toimg', 'tomp3', 'tomp4', 'tonote', 'tovideo', 'tovn', 'compress', 'attp', 'brat', 'bratvid', 'smeme', 'stickerwatermark', 'hd', 'removebg', 'iqc']) {
+  assert(registry.resolve(name)?.limitCost === 1, `Heavy command ${name} must consume one daily limit.`);
+}
+assert(registry.resolve('bomb')?.limitCost === 0, 'Bomb must keep its existing in-command limit consumption without double charging.');
 assert(registry.resolve('qc') === undefined, 'Disabled command qc is still resolvable.');
 assert(registry.resolve('bratvid')?.name === 'bratvid', 'Rebuilt bratvid command is not enabled.');
 const mediaMenuCommands = registry.byCategory().get('sticker-media') ?? [];
@@ -1000,6 +1005,17 @@ try {
   const p2 = 'smoke2@s.whatsapp.net';
   assert(economy.getWallet(p1).coins === 100, 'Economy default wallet is not 100 coins.');
   assert(economy.getWallet(p1).limit === 10, 'New wallet must start with 10 daily limits.');
+  const exhaustedLimitUser = 'smoke-limit-exhausted@s.whatsapp.net';
+  assert(economy.getWallet(exhaustedLimitUser).limit === 10, 'New economy wallet daily allowance is incorrect.');
+  for (let index = 0; index < 10; index += 1) {
+    assert(economy.consumeLimit(exhaustedLimitUser).ok, `Daily limit charge ${index + 1} failed.`);
+  }
+  assert(economy.getWallet(exhaustedLimitUser).limit === 0, 'Daily limit did not reach zero after ten heavy commands.');
+  assert(!economy.consumeLimit(exhaustedLimitUser).ok, 'Heavy command was allowed after daily and bonus limits were exhausted.');
+  assert(economy.buyLimit(exhaustedLimitUser, 5).ok, 'Bonus limit purchase after daily exhaustion failed.');
+  const purchasedLimitReceipt = economy.consumeLimit(exhaustedLimitUser);
+  assert(purchasedLimitReceipt.ok && purchasedLimitReceipt.source === 'bonus', 'Purchased bonus limit was not used after daily allowance ran out.');
+  assert(economy.refundLimit(exhaustedLimitUser, purchasedLimitReceipt), 'Purchased bonus limit refund failed.');
   assert(economyEnsureExecCount === 1, 'A new wallet must be initialized with one SQLite write.');
   const walletWritesAfterInitialization = economyEnsureExecCount;
   assert(economy.getWallet(p1).coins === 100, 'Reading an initialized wallet changed the coin balance.');
