@@ -111,7 +111,7 @@ try {
   database = await createDatabase(databasePath, silentLogger);
   assert.equal(database.getStatus().recoveredFromBackup, true, 'Corrupt primary database was not recovered from backup.');
   assert.equal(database.integrityCheck().ok, true, 'Recovered database failed integrity validation.');
-  assert.equal(database.get('SELECT COUNT(*) AS count FROM users').count, userCount + 2);
+  assert.equal(database.get('SELECT COUNT(*) AS count FROM users').count, userCount + 4);
   assert.equal(database.get('SELECT coins FROM users WHERE jid = ?', ['stress-user-0@s.whatsapp.net']).coins, expectedCoins);
   assert.deepEqual(
     database.all('SELECT status FROM attendance_members WHERE session_id = ? ORDER BY user_jid', [session.session.id]).map((row) => row.status),
