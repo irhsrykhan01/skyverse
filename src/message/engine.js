@@ -1006,7 +1006,12 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }
       if (command.cost > 0 && !context.isOwner) {
         payment = economy.spendCoins(senderJid, command.cost, `command:${command.name}`);
-        if (!payment.ok) { if (cooldownKey) cooldowns.delete(cooldownKey); await context.reply(`Coin tidak cukup. Butuh ${payment.required} 🪙, saldo kamu ${payment.balance} 🪙.`); return; }
+        if (!payment.ok) {
+          if (limitReceipt?.ok && economy.refundLimit(senderJid, limitReceipt)) await economy.persist();
+          if (cooldownKey) cooldowns.delete(cooldownKey);
+          await context.reply(`Coin tidak cukup. Butuh ${payment.required} 🪙, saldo kamu ${payment.balance} 🪙.`);
+          return;
+        }
       }
       repositories.commands.increment(command.name, senderJid);
       slowReactionTimer = setTimeout(async () => { slowReactionShown = true; await safeReact(context, '⏳'); }, slowCommandDelay);
