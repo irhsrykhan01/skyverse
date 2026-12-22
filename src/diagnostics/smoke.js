@@ -1046,6 +1046,7 @@ try {
   const raceReceiver = 'smoke-transfer-target@s.whatsapp.net';
   economy.getWallet(raceSender);
   economy.getWallet(raceReceiver);
+  economyDatabase.exec('UPDATE users SET coins=0 WHERE jid=?', [raceSender]);
   assert(economy.addCoins(raceSender, 1000, 'smoke:transfer-race').ok, 'Transfer race sender funding failed.');
   const raceTransfers = Array.from({ length: 25 }, () => economy.transfer(raceSender, raceReceiver, 100));
   assert.equal(raceTransfers.filter((entry) => entry.ok).length, 10, 'Concurrent-style transfers overspent the sender wallet.');
@@ -1061,6 +1062,7 @@ try {
   const rollbackReceiver = 'smoke-transfer-rollback-target@s.whatsapp.net';
   economy.getWallet(rollbackSender);
   economy.getWallet(rollbackReceiver);
+  economyDatabase.exec('UPDATE users SET coins=0 WHERE jid=?', [rollbackSender]);
   assert(economy.addCoins(rollbackSender, 500, 'smoke:transfer-rollback').ok, 'Transfer rollback fixture funding failed.');
   economyDatabase.exec("CREATE TRIGGER smoke_abort_transfer_in BEFORE INSERT ON economy_transactions WHEN NEW.type='transfer_in' BEGIN SELECT RAISE(ABORT, 'forced transfer ledger failure'); END");
   let transferRollbackObserved = false;
