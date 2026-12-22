@@ -1029,6 +1029,27 @@ try {
   assert(spent.ok && spent.balance === 90, 'Economy debit contract failed.');
   const credit = economy.addCoins(p1, 10, 'smoke');
   assert(credit.ok && credit.added === 10 && credit.balance === 100, 'Economy credit contract failed.');
+  const gameRewardKey = 'smoke:game-reward:once';
+  const gameRewardBefore = economy.getWallet(p1).coins;
+  const gameRewardFirst = economy.addCoinsOnce(p1, 7, 'game:smoke:win', gameRewardKey);
+  const gameRewardDuplicate = economy.addCoinsOnce(p1, 7, 'game:smoke:win', gameRewardKey);
+  assert(gameRewardFirst.ok && gameRewardFirst.added === 7, 'First idempotent game reward credit failed.');
+  assert(!gameRewardDuplicate.ok && gameRewardDuplicate.duplicate, 'Duplicate game reward claim was not rejected.');
+  assert.equal(economy.getWallet(p1).coins, gameRewardBefore + 7, 'Duplicate game reward claim credited Coin more than once.');
+  assert.equal(economyDatabase.get('SELECT COUNT(*) AS count FROM economy_transactions WHERE idempotency_key=?', [gameRewardKey]).count, 1, 'Idempotent game reward ledger contains more than one claim.');
+
+  const rollbackGameRewardKey = 'smoke:game-reward:rollback';
+  const rollbackGameRewardBefore = economy.getWallet(p1).coins;
+  economyDatabase.exec("CREATE TRIGGER smoke_abort_game_reward BEFORE INSERT ON economy_transactions WHEN NEW.idempotency_key='smoke:game-reward:rollback' BEGIN SELECT RAISE(ABORT, 'forced game reward ledger failure'); END");
+  let gameRewardRollbackObserved = false;
+  try { economy.addCoinsOnce(p1, 11, 'game:smoke:win', rollbackGameRewardKey); }
+  catch (error) { gameRewardRollbackObserved = /forced game reward ledger failure/i.test(error?.message ?? ''); }
+  economyDatabase.exec('DROP TRIGGER smoke_abort_game_reward');
+  assert(gameRewardRollbackObserved, 'Game reward ledger failure was not surfaced.');
+  assert.equal(economy.getWallet(p1).coins, rollbackGameRewardBefore, 'Failed game reward credit did not roll back the Coin balance.');
+  assert.equal(economy.addCoinsOnce(p1, 11, 'game:smoke:win', rollbackGameRewardKey).ok, true, 'Game reward could not be retried after transaction rollback.');
+  assert.equal(economy.getWallet(p1).coins, rollbackGameRewardBefore + 11, 'Retried game reward did not credit exactly once.');
+
   const hourly = economy.claimHourly(p1, Date.now());
   assert(hourly.ok && hourly.amount === 25, 'Hourly claim contract failed.');
   const daily = economy.claimDaily(p1, Date.now());
