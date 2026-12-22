@@ -112,11 +112,16 @@ export async function handleGameSessionReply({ repositories, economy, socket, ch
     return true;
   }
 
-  const finished = repositories.games.finishSession(chatId, stanzaId);
-  if (!finished) return true;
-  const score = senderJid ? repositories.games.addScore(senderJid, session.game, GAME_POINTS) : null;
   const reward = senderJid ? economy.gameReward() : 0;
-  const credit = senderJid ? economy.addCoins(senderJid, reward, `game:${session.game}:win`, { pushName: message?.pushName ?? null }) : { ok: false };
+  const completion = repositories.games.completeWin({
+    chatId,
+    messageId: stanzaId,
+    userJid: senderJid,
+    points: GAME_POINTS,
+    reward,
+  });
+  if (!completion.ok) return true;
+  const { score, credit } = completion;
   if (credit.ok) await economy.persist();
   const name = message?.pushName ? String(message.pushName) : String(senderJid ?? 'Pemain').split('@')[0];
   await socket.sendMessage(chatId, {
