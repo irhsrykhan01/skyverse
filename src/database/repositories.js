@@ -356,6 +356,67 @@ export function createRepositories(database) {
     return database.get('SELECT user_jid, game, points, wins, updated_at FROM game_scores WHERE user_jid = ? AND game = ?', [userJid, game]);
   }
 
+  function completeGameWin({ chatId, messageId, userJid, points = 10, reward = 0, now = Date.now() }) {
+    const scoreValue = Math.floor(Number(points));
+    const rewardValue = Math.floor(Number(reward));
+    if (!chatId || !messageId || (userJid && (!Number.isSafeInteger(scoreValue) || scoreValue < 1))
+      || !Number.isSafeInteger(rewardValue) || rewardValue < 0) {
+      throw new TypeError('Data penyelesaian game tidak valid.');
+    }
+
+    return database.transaction(() => {
+      const row = database.get('SELECT * FROM game_sessions WHERE chat_id = ?', [chatId]);
+      if (!row || row.message_id !== String(messageId)) return { ok: false, reason: 'session_missing' };
+      if (Number(row.expires_at) <= now) return { ok: false, reason: 'expired' };
+
+      const session = parseGameSession(row);
+      let score = null;
+      let credit = { ok: false, balance: null, added: 0, reason: 'no_player' };
+
+      if (userJid) {
+        const user = getUser(userJid);
+        if (!user) throw new Error('Game winner account not found: ' + userJid);
+
+        database.exec(
+          `INSERT INTO game_scores (user_jid, game, points, wins, updated_at)
+           VALUES (?, ?, ?, 1, ?)
+           ON CONFLICT(user_jid, game) DO UPDATE SET
+             points = points + excluded.points,
+             wins = wins + 1,
+             updated_at = excluded.updated_at`,
+          [userJid, session.game, scoreValue, now],
+        );
+        score = database.get(
+          'SELECT user_jid, game, points, wins, updated_at FROM game_scores WHERE user_jid = ? AND game = ?',
+          [userJid, session.game],
+        );
+
+        const currentBalance = Number(user.coins);
+        const nextBalance = currentBalance + rewardValue;
+        if (rewardValue > 0 && Number.isSafeInteger(currentBalance) && currentBalance >= 0
+          && Number.isSafeInteger(nextBalance) && nextBalance <= Number.MAX_SAFE_INTEGER) {
+          database.exec('UPDATE users SET coins = ?, updated_at = ? WHERE jid = ?', [nextBalance, now, userJid]);
+          database.exec(
+            `INSERT INTO economy_transactions (user_jid, type, amount, balance_after, reason, created_at)
+             VALUES (?, 'credit', ?, ?, ?, ?)`,
+            [userJid, rewardValue, nextBalance, 'game:' + session.game + ':win', now],
+          );
+          credit = { ok: true, balance: nextBalance, added: rewardValue };
+        } else {
+          credit = {
+            ok: false,
+            balance: Number.isSafeInteger(currentBalance) && currentBalance >= 0 ? currentBalance : 0,
+            added: 0,
+            reason: rewardValue > 0 ? 'balance_limit' : 'amount',
+          };
+        }
+      }
+
+      database.exec('DELETE FROM game_sessions WHERE chat_id = ? AND message_id = ?', [chatId, String(messageId)]);
+      return { ok: true, session, score, credit };
+    });
+  }
+
   function gameLeaderboard(game = null, limit = 10) {
     const safeLimit = Math.max(1, Math.min(50, Math.floor(Number(limit) || 10)));
     const sql = `SELECT s.user_jid,
@@ -416,6 +477,7 @@ export function createRepositories(database) {
       setSessionMessageId: setGameSessionMessageId,
       finishSession: finishGameSession,
       addScore: addGameScore,
+      completeWin: completeGameWin,
       leaderboard: gameLeaderboard,
       getCache: getGameCache,
       setCache: setGameCache,
