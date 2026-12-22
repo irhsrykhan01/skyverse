@@ -1037,7 +1037,7 @@ try {
   const staleDailyReceipt = economy.consumeLimit(p1);
   assert(staleDailyReceipt.ok && staleDailyReceipt.source === 'daily', 'Daily allowance receipt was not created.');
   economyDatabase.exec("UPDATE economy_wallets SET last_daily_reset='2000-01-01' WHERE user_jid=?", [p1]);
-  assert(!economy.refundLimit(p1, staleDailyReceipt), 'A previous-day daily limit refund was credited after reset.');
+  assert(economy.refundLimit(p1, staleDailyReceipt), 'A stale daily reservation was not closed after reset.');
   assert(economyDatabase.get('SELECT daily_limit FROM economy_wallets WHERE user_jid=?', [p1]).daily_limit === 9, 'A stale daily limit refund increased the new allowance.');
   assert(economy.buyLimit(p1, 5).ok, 'Limit shop purchase failed.');
   assert(economy.transfer(p1, p2, 100).ok, 'Coin transfer failed.');
