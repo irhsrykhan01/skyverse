@@ -55,16 +55,24 @@ async function authorize(config) {
   const result = await readJson('https://api.backblazeb2.com/b2api/' + API_VERSION + '/b2_authorize_account', {
     Authorization: 'Basic ' + basic,
   });
-  const allowed = result.allowed || {};
-  const bucketId = config.b2BucketId || allowed.bucketId || null;
-  const bucketName = allowed.bucketName || config.b2Bucket;
+  const storage = result.apiInfo?.storageApi || {};
+  const allowed = storage.allowed || {};
+  const buckets = Array.isArray(allowed.buckets) ? allowed.buckets : [];
+  const matchedBucket = buckets.find((bucket) =>
+    (config.b2BucketId && bucket.id === config.b2BucketId)
+    || bucket.name === config.b2Bucket,
+  );
+  const bucketId = config.b2BucketId || matchedBucket?.id || null;
+  const bucketName = matchedBucket?.name || config.b2Bucket;
   if (!bucketId) {
     throw new Error('ID bucket tidak tersedia dari Application Key. Isi B2_BUCKET_ID dengan ID bucket skyverse-backups.');
   }
   if (bucketName !== config.b2Bucket) {
     throw new Error('Nama bucket pada konfigurasi tidak cocok dengan Application Key Backblaze.');
   }
-  const storage = result.apiInfo?.storageApi || {};
+  if (buckets.length && !buckets.some((bucket) => bucket.id === bucketId)) {
+    throw new Error('Application Key tidak memiliki akses ke bucket yang dikonfigurasi.');
+  }
   if (!storage.apiUrl || !storage.downloadUrl || !result.authorizationToken) {
     throw new Error('Respons otorisasi Backblaze tidak lengkap.');
   }
@@ -183,7 +191,6 @@ export async function restoreSBEOnBootstrap({ config, logger }) {
   if (!config.sbeEnabled || !config.sbeAutoRestore) {
     return Object.freeze({ restored: false, reason: 'disabled' });
   }
-  assertConfig(config);
   const databasePath = config.databasePath;
   const localBackupPath = databasePath + '.backup';
   const [primaryExists, backupExists] = await Promise.all([
@@ -200,6 +207,7 @@ export async function restoreSBEOnBootstrap({ config, logger }) {
     return Object.freeze({ restored: false, reason: 'local-data-exists' });
   }
 
+  assertConfig(config);
   const auth = await authorize(config);
   const manifest = await getLatestManifest(auth);
   if (!manifest) {
@@ -326,7 +334,13 @@ export function createSBE({ config, database, logger }) {
 
   async function start() {
     if (!config.sbeEnabled || timer) return;
-    assertConfig(config);
+    try {
+      assertConfig(config);
+    } catch (error) {
+      lastError = error?.message || String(error);
+      logger.warn('SBE is enabled but its Backblaze configuration is incomplete; cloud backups are paused.', { error: lastError });
+      return;
+    }
     timer = setInterval(() => {
       backupNow().catch((error) => logger.error('SBE scheduled backup failed.', {
         error: error?.message || String(error),
