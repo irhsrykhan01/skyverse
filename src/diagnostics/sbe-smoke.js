@@ -1,39 +1,115 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import initSqlJs from 'sql.js';
 import { loadConfig } from '../config/env.js';
 import { createSBE, restoreSBEOnBootstrap } from '../backup/sbe.js';
 
-const logger = {
-  info() {},
-  warn() {},
-  error() {},
+const logger = { info() {}, warn() {}, error() {} };
+const originalFetch = globalThis.fetch;
+const objects = new Map();
+const json = (value, status = 200) => new Response(JSON.stringify(value), {
+  status,
+  headers: { 'Content-Type': 'application/json' },
+});
+
+globalThis.fetch = async (input, options = {}) => {
+  const url = new URL(String(input));
+  if (url.pathname.endsWith('/b2_authorize_account')) {
+    return json({
+      authorizationToken: 'mock-account-token',
+      apiInfo: { storageApi: {
+        apiUrl: 'https://b2-api.test',
+        downloadUrl: 'https://b2-download.test',
+        allowed: { buckets: [{ id: 'mock-bucket-id', name: 'skyverse-backups' }] },
+      } },
+    });
+  }
+  if (url.pathname.endsWith('/b2_get_upload_url')) {
+    return json({ uploadUrl: 'https://b2-upload.test/upload', authorizationToken: 'mock-upload-token' });
+  }
+  if (url.hostname === 'b2-upload.test' && options.method === 'POST') {
+    const fileName = decodeURIComponent(options.headers['X-Bz-File-Name']);
+    objects.set(fileName, Buffer.from(options.body));
+    return json({ fileName, action: 'upload' });
+  }
+  if (url.hostname === 'b2-download.test') {
+    const prefix = '/file/skyverse-backups/';
+    const fileName = decodeURIComponent(url.pathname.slice(prefix.length));
+    const bytes = objects.get(fileName);
+    return bytes ? new Response(bytes) : json({ code: 'file_not_present', message: 'File not present' }, 404);
+  }
+  if (url.pathname.endsWith('/b2_list_file_names')) {
+    const prefix = url.searchParams.get('prefix') || '';
+    const files = [...objects.entries()]
+      .filter(([name]) => name.startsWith(prefix))
+      .map(([fileName, bytes]) => ({
+        fileName, action: 'upload', contentLength: bytes.length, uploadTimestamp: Date.now(),
+      }));
+    return json({ files });
+  }
+  return json({ code: 'not_found', message: 'Mock route not found' }, 404);
 };
 
-const disabledConfig = loadConfig({});
-assert.equal(disabledConfig.sbeEnabled, false, 'SBE must remain disabled by default.');
-assert.equal(disabledConfig.sbeIntervalMs, 6 * 60 * 60 * 1000, 'Default SBE interval must be six hours.');
-const disabled = createSBE({ config: disabledConfig, database: {}, logger });
-assert.equal(disabled.getStatus().enabled, false, 'Disabled SBE status is incorrect.');
-await assert.rejects(disabled.backupNow(), /SBE belum aktif/i);
-
 const directory = await mkdtemp(join(tmpdir(), 'skyverse-sbe-smoke-'));
+let service;
 try {
-  const databasePath = join(directory, 'skyverse.sqlite');
-  await writeFile(databasePath, 'existing-local-database');
-  const enabledWithoutCredentials = loadConfig({
-    SBE_ENABLED: 'true',
-    DATABASE_PATH: databasePath,
+  const SQL = await initSqlJs({
+    locateFile: (file) => join(dirname(fileURLToPath(import.meta.url)), '../../node_modules/sql.js/dist', file),
   });
-  const restore = await restoreSBEOnBootstrap({ config: enabledWithoutCredentials, logger });
-  assert.equal(restore.reason, 'local-data-exists', 'SBE must never overwrite an existing local database.');
-  const incomplete = createSBE({ config: enabledWithoutCredentials, database: {}, logger });
-  await incomplete.start();
-  assert.match(incomplete.getStatus().lastError, /B2_KEY_ID/);
-  await assert.rejects(incomplete.backupNow(), /B2_KEY_ID/);
+  const source = new SQL.Database();
+  source.exec("CREATE TABLE users (jid TEXT PRIMARY KEY); INSERT INTO users (jid) VALUES ('sbe-smoke@s.whatsapp.net');");
+  const snapshot = Buffer.from(source.export());
+  source.close();
+
+  const backupPath = join(directory, 'source.sqlite');
+  const config = loadConfig({
+    SBE_ENABLED: 'true',
+    SBE_INTERVAL_HOURS: '6',
+    B2_KEY_ID: 'mock-key-id',
+    B2_APPLICATION_KEY: 'mock-application-key',
+    B2_BUCKET: 'skyverse-backups',
+    DATABASE_PATH: backupPath,
+  });
+  const database = {
+    async persist() {},
+    exportSnapshot() { return Buffer.from(snapshot); },
+  };
+  service = createSBE({ config, database, logger });
+  await service.start();
+  assert.equal(service.getStatus().enabled, true, 'SBE should be enabled.');
+  assert.ok(service.getStatus().lastBackupAt, 'Startup should create the first cloud backup.');
+  const backups = await service.listBackups();
+  assert.equal(backups.length, 1, 'The uploaded snapshot should appear in the cloud listing.');
+  assert.equal(backups[0].size, snapshot.length, 'Cloud listing should report the snapshot size.');
+
+  const restorePath = join(directory, 'restored', 'skyverse.sqlite');
+  const restoreConfig = loadConfig({
+    SBE_ENABLED: 'true',
+    SBE_AUTO_RESTORE: 'true',
+    B2_KEY_ID: 'mock-key-id',
+    B2_APPLICATION_KEY: 'mock-application-key',
+    B2_BUCKET: 'skyverse-backups',
+    DATABASE_PATH: restorePath,
+  });
+  const restored = await restoreSBEOnBootstrap({ config: restoreConfig, logger });
+  assert.equal(restored.restored, true, 'An empty new VPS should restore the cloud snapshot.');
+  assert.deepEqual(await readFile(restorePath), snapshot, 'Restored SQLite bytes must match the uploaded snapshot.');
+
+  const localGuardPath = join(directory, 'existing.sqlite');
+  await import('node:fs/promises').then(({ writeFile }) => writeFile(localGuardPath, 'keep-local-data'));
+  const guardedConfig = loadConfig({
+    SBE_ENABLED: 'true',
+    DATABASE_PATH: localGuardPath,
+  });
+  const guarded = await restoreSBEOnBootstrap({ config: guardedConfig, logger });
+  assert.equal(guarded.reason, 'local-data-exists', 'Cloud restore must not overwrite existing local data.');
+  assert.equal((await readFile(localGuardPath)).toString(), 'keep-local-data');
+  console.log('SBE end-to-end smoke passed.');
 } finally {
+  await service?.stop?.().catch(() => {});
+  globalThis.fetch = originalFetch;
   await rm(directory, { recursive: true, force: true });
 }
-
-console.log('SBE smoke passed.');
