@@ -1227,7 +1227,7 @@ try {
   assert(economyRepositories.games.setSessionMessageId('smoke-atomic-game-rollback@g.us', 'ATOMIC-GAME-ROLLBACK-MSG'), 'Atomic game rollback fixture message ID could not be stored.');
   const rollbackGameBalance = economy.getWallet(rollbackGameUser).coins;
   economyDatabase.exec("CREATE TRIGGER smoke_abort_game_reward BEFORE INSERT ON economy_transactions WHEN NEW.reason='game:quiz:win' BEGIN SELECT RAISE(ABORT, 'forced game reward ledger failure'); END");
-  let gameRewardRollbackObserved = false;
+  let atomicGameRewardRollbackObserved = false;
   try {
     economyRepositories.games.completeWin({
       chatId: 'smoke-atomic-game-rollback@g.us',
@@ -1238,10 +1238,10 @@ try {
       now: rollbackGameNow + 1,
     });
   } catch (error) {
-    gameRewardRollbackObserved = /forced game reward ledger failure/i.test(error?.message ?? '');
+    atomicGameRewardRollbackObserved = /forced game reward ledger failure/i.test(error?.message ?? '');
   }
   economyDatabase.exec('DROP TRIGGER smoke_abort_game_reward');
-  assert(gameRewardRollbackObserved, 'Game reward ledger failure was not surfaced.');
+  assert(atomicGameRewardRollbackObserved, 'Game reward ledger failure was not surfaced.');
   assert(economyRepositories.games.getSession('smoke-atomic-game-rollback@g.us', { includeExpired: true }), 'Failed game reward transaction deleted the active session.');
   assert.equal(economy.getWallet(rollbackGameUser).coins, rollbackGameBalance, 'Failed game reward transaction changed the Coin balance.');
   assert.equal(economyDatabase.get("SELECT COUNT(*) AS count FROM game_scores WHERE user_jid=? AND game='quiz'", [rollbackGameUser]).count, 0, 'Failed game reward transaction partially committed the score.');
