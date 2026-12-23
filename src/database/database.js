@@ -368,6 +368,7 @@ export async function createDatabase(databasePath, logger) {
     all,
     persist,
     backup,
+    exportSnapshot: () => Buffer.from(database.export()),
     getStatus,
     integrityCheck: () => inspectIntegrity(database),
     close,

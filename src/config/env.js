@@ -14,6 +14,8 @@ export function loadConfig(env = process.env) {
     ? configuredDownloaderBase
     : defaults.downloaderBaseUrl;
 
+  const sbeIntervalHours = Math.max(1, Math.min(168, Number.parseInt(clean(env.SBE_INTERVAL_HOURS) ?? '6', 10) || 6));
+
   return Object.freeze({
     nodeEnv: clean(env.NODE_ENV) ?? defaults.nodeEnv,
     botName: clean(env.BOT_NAME) ?? defaults.botName,
@@ -43,5 +45,12 @@ export function loadConfig(env = process.env) {
     assistantGroupEnabled: toBoolean(env.ASSISTANT_GROUP_ENABLED, true),
     assistantPrivateEnabled: toBoolean(env.ASSISTANT_PRIVATE_ENABLED, true),
     assistantExplainErrors: toBoolean(env.ASSISTANT_EXPLAIN_ERRORS, true),
+    sbeEnabled: toBoolean(env.SBE_ENABLED, defaults.sbeEnabled),
+    sbeAutoRestore: toBoolean(env.SBE_AUTO_RESTORE, defaults.sbeAutoRestore),
+    sbeIntervalMs: sbeIntervalHours * 60 * 60 * 1000,
+    b2KeyId: clean(env.B2_KEY_ID) ?? null,
+    b2ApplicationKey: clean(env.B2_APPLICATION_KEY) ?? null,
+    b2Bucket: clean(env.B2_BUCKET) ?? null,
+    b2BucketId: clean(env.B2_BUCKET_ID) ?? null,
   });
 }

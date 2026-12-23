@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { config } from './config/index.js';
 import { createCommandRegistry } from './commands/registry.js';
 import { createDatabase, createRepositories } from './database/index.js';
+import { createSBE, restoreSBEOnBootstrap } from './backup/sbe.js';
 import { createLifecycle } from './core/lifecycle.js';
 import { createMessageEngine } from './message/engine.js';
 import { createMessageDeduplicator } from './utils/idempotency.js';
@@ -75,7 +76,9 @@ async function main() {
   processLockRelease = await acquireProcessLock(resolve(dirname(resolve(config.databasePath)), '.skyverse-instance.lock'));
   logger.info('Single-instance runtime lock acquired.', { pid: process.pid });
 
+  await restoreSBEOnBootstrap({ config, logger });
   const database = await createDatabase(config.databasePath, logger);
+  const sbe = createSBE({ config, database, logger });
   migrateEconomySchema(database);
   migrateGameSchema(database);
   migrateAttendanceSchema(database);
@@ -105,6 +108,7 @@ async function main() {
     premium,
     providers,
     database,
+    sbe,
     attendance,
     reminders,
     jadibotManager,
@@ -127,7 +131,7 @@ async function main() {
       jadibotManager.setPrimarySocket(socket);
     },
   });
-  lifecycle = createLifecycle({ logger, whatsapp, database, jadibotManager });
+  lifecycle = createLifecycle({ logger, whatsapp, database, jadibotManager, sbe });
 
   logger.info('Menghubungkan ke WhatsApp...');
   await lifecycle.start();

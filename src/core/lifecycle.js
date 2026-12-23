@@ -1,4 +1,4 @@
-export function createLifecycle({ logger, whatsapp, database, jadibotManager }) {
+export function createLifecycle({ logger, whatsapp, database, jadibotManager, sbe }) {
   let started = false;
   let stopping = false;
 
@@ -8,6 +8,7 @@ export function createLifecycle({ logger, whatsapp, database, jadibotManager }) 
 
     logger.info('SkyVerse foundation started');
     logger.info('Database ready', { path: database.path });
+    await sbe?.start?.();
     await whatsapp.start();
   }
 
@@ -22,9 +23,13 @@ export function createLifecycle({ logger, whatsapp, database, jadibotManager }) 
         await whatsapp.stop();
       } finally {
         try {
-          await database.close();
+          await sbe?.stop?.();
         } finally {
-          logger.info(`SkyVerse shutting down (${signal})`);
+          try {
+            await database.close();
+          } finally {
+            logger.info(`SkyVerse shutting down (${signal})`);
+          }
         }
       }
     }

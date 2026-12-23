@@ -107,3 +107,8 @@ npm run smoke
 ```
 
 The smoke test covers command loading, provider wiring, media helpers, economy, games, rich messages, and media-target regressions.
+
+
+## Backup Engine
+
+See [docs/backup-engine.md](docs/backup-engine.md) for Backblaze B2 setup, automatic cloud snapshots, and safe migration to a new VPS.

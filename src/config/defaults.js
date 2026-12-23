@@ -23,4 +23,7 @@ export const defaults = Object.freeze({
   assistantGroupEnabled: true,
   assistantPrivateEnabled: true,
   assistantExplainErrors: true,
+  sbeEnabled: false,
+  sbeAutoRestore: true,
+  sbeIntervalMs: 6 * 60 * 60 * 1000,
 });

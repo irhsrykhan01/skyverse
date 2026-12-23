@@ -84,7 +84,7 @@ export function buildMediaPayload(buffer, type, options = {}) {
   return { document: buffer, mimetype: options.mimetype ?? 'application/octet-stream', fileName: options.fileName ?? 'SkyVerse.bin' };
 }
 
-export function createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, premium, groupModeration, jadibotManager, resolveGroupMetadata, getRuntimeStats, getDatabaseStats, attendance, reminders, scheduleAttendance, scheduleReminder, cancelScheduledReminder, resolveNewsletterMessage, resolveLidPhoneJid, getLimitReceipt, onLimitEnqueue }) {
+export function createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, premium, groupModeration, jadibotManager, resolveGroupMetadata, getRuntimeStats, getDatabaseStats, sbe, attendance, reminders, scheduleAttendance, scheduleReminder, cancelScheduledReminder, resolveNewsletterMessage, resolveLidPhoneJid, getLimitReceipt, onLimitEnqueue }) {
   const chatId = message.key?.remoteJid ?? '';
   const senderJid = resolveSenderJid(message, socket);
   const directPhoneJid = resolveSenderPhoneJid(message, senderJid, resolveLidPhoneJid);
@@ -282,6 +282,7 @@ export function createMessageContext({ socket, message, command, registry, ident
     socket, message, config, registry, command, parsed, providers, repositories, economy, premium, groupModeration, jadibot: jadibotManager, reminders, scheduleReminder, cancelScheduledReminder,
     runtime: Object.freeze({ getStats: typeof getRuntimeStats === 'function' ? getRuntimeStats : () => null }),
     database: Object.freeze({ getStats: typeof getDatabaseStats === 'function' ? getDatabaseStats : () => null }),
+    sbe,
     chatId, chatType, senderJid, senderPhoneJid, senderNumber: userNumber,
     user: refreshedUser, isGroup, isChannel, isBroadcast, isPrivate, isOwner, isPremium,
     capabilities, getGroupMetadata, isAdmin, permissionLevel, reply, react, read, sendPresence,
