@@ -44,16 +44,6 @@ async function processStickerRequest(ctx) {
     return;
   }
 
-  if (ctx.isChannel && output.audio) {
-    await ctx.media.sendSoundSticker(output.sticker, output.audio, {
-      seconds: output.audioSeconds ?? output.seconds,
-      emoji: '🎵',
-    });
-    if (output.stickerTrimmed) await ctx.reply('Visual Sound Sticker otomatis dipotong hingga maksimal 30 detik.');
-    if (output.audioTrimmed) await ctx.reply(`Audio channel dipotong hingga maksimal ${output.audioLimitSeconds ?? 10} detik.`);
-    return;
-  }
-
   await ctx.media.send(output.sticker, 'sticker');
   if (output.stickerTrimmed) {
     await ctx.reply('Video otomatis dipotong menjadi maksimal 30 detik. FPS dan resolusi disesuaikan agar ukuran WebP tetap aman.');

@@ -12,7 +12,7 @@ const MAX_ANIMATED_STICKER_BYTES = 500 * 1024;
 export const MAX_ANIMATED_STICKER_SECONDS = 30;
 export const MAX_SOUND_STICKER_AUDIO_SECONDS = 30;
 export const SOUND_STICKER_AUDIO_TARGET_SECONDS = 29.5;
-export const MAX_SOUND_STICKER_AUDIO_BYTES = 1024 * 1024;
+export const MAX_SOUND_STICKER_AUDIO_BYTES = 1_000_000;
 
 export function soundStickerAudioSettings({ sourceDuration = 0, chatType = 'private', mode = 'inline' } = {}) {
   const destination = String(chatType ?? 'private').toLowerCase();
@@ -776,8 +776,8 @@ export async function toAnimatedSticker(buffer, { maxDuration = MAX_ANIMATED_STI
 }
 const SOUND_STICKER_MAX_BYTES = 500 * 1024;
 
-// Profile the animated visual loop separately from its audio. Lower WebP quality
-// first at 512px/source FPS; use FPS, denoising/decimation, then resolution later.
+// Sound-sticker visuals use a speed-first, size-bounded profile ladder:
+// 320px first, then lower resolution/FPS only if the 500 KB WebP ceiling is exceeded.
 export function soundStickerProfiles(duration, { sourceFps = 30 } = {}) {
   const safeDuration = Math.max(0.1, Math.min(
     MAX_ANIMATED_STICKER_SECONDS,

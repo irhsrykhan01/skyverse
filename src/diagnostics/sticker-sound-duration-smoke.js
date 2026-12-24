@@ -10,6 +10,7 @@ import {
   MAX_ANIMATED_STICKER_SECONDS,
   MAX_SOUND_STICKER_AUDIO_SECONDS,
   SOUND_STICKER_AUDIO_TARGET_SECONDS,
+  MAX_SOUND_STICKER_AUDIO_BYTES,
 } from '../services/media/ffmpeg.js';
 
 const directory = await mkdtemp(join(tmpdir(), 'skyverse-sound-duration-'));
@@ -92,10 +93,10 @@ try {
   });
   assert.ok(directVideoOutput.sticker.length > 16 && directVideoOutput.sticker.length <= 500 * 1024,
     'An 83-second source video must produce a WhatsApp-sized animated WebP.');
-  assert.ok(directVideoOutput.audio.length > 100 && directVideoOutput.audio.length <= 1024 * 1024,
-    'A ten-second video must retain its Opus audio.');
+  assert.ok(directVideoOutput.audio.length > 100 && directVideoOutput.audio.length <= MAX_SOUND_STICKER_AUDIO_BYTES,
+    'A long source video must retain its Opus audio.');
   assert.ok(directVideoOutput.stickerSeconds > 29.5 && directVideoOutput.stickerSeconds <= MAX_ANIMATED_STICKER_SECONDS + 0.12,
-    'An 83-second source must keep its animated visual within ten seconds.');
+    'An 83-second source must keep its animated visual within 30 seconds.');
   assert.ok(directVideoOutput.audioSeconds > 29
     && directVideoOutput.audioSeconds <= SOUND_STICKER_AUDIO_TARGET_SECONDS + 0.1,
     'An 83-second source must trim audio below Baileys native 30-second rejection threshold.');
@@ -118,7 +119,7 @@ try {
 
   const groupOutput = await toChannelSoundStickerFromBuffers(image, audio, { chatType: 'group' });
   assert.ok(groupOutput.sticker.length > 16 && groupOutput.sticker.length <= 500 * 1024);
-  assert.ok(groupOutput.audio.length > 100 && groupOutput.audio.length <= 1024 * 1024);
+  assert.ok(groupOutput.audio.length > 100 && groupOutput.audio.length <= MAX_SOUND_STICKER_AUDIO_BYTES);
   assert.ok(groupOutput.audioSeconds > 29 && groupOutput.audioSeconds <= SOUND_STICKER_AUDIO_TARGET_SECONDS + 0.1);
   assert.ok(groupOutput.stickerSeconds > 5 && groupOutput.stickerSeconds <= 6.2);
   assert.equal(groupOutput.audioLimitSeconds, SOUND_STICKER_AUDIO_TARGET_SECONDS);
@@ -139,7 +140,7 @@ try {
 
   const channelOutput = await toChannelSoundStickerFromBuffers(image, audio, { chatType: 'channel' });
   assert.ok(channelOutput.sticker.length > 16 && channelOutput.sticker.length <= 500 * 1024);
-  assert.ok(channelOutput.audio.length > 100 && channelOutput.audio.length <= 1024 * 1024);
+  assert.ok(channelOutput.audio.length > 100 && channelOutput.audio.length <= MAX_SOUND_STICKER_AUDIO_BYTES);
   assert.ok(channelOutput.audioSeconds > 9 && channelOutput.audioSeconds <= 10.5);
   assert.ok(channelOutput.stickerSeconds > 5 && channelOutput.stickerSeconds <= 6.2);
   assert.equal(channelOutput.audioLimitSeconds, 10);

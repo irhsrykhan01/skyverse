@@ -28,7 +28,10 @@ import {
 
 assert.deepEqual(staticStickerQualityProfiles(), [90, 85, 80, 75, 70, 65, 60, 55]);
 assert.deepEqual(staticStickerResolutionProfiles(), [512, 384, 320, 256]);
-const animatedProfiles = animatedStickerProfiles();
+const animatedProfiles = animatedStickerProfiles(10);
+const thirtySecondAnimatedProfiles = animatedStickerProfiles(30);
+assert.equal(thirtySecondAnimatedProfiles[0].fps, 6, 'A 30-second sticker must fit the 180-frame budget.');
+assert.equal(thirtySecondAnimatedProfiles[0].size, 384, 'Long animated stickers must start with the bounded 384px profile.');
 assert.equal(animatedProfiles[0].fps, 18, 'A 10-second sticker must fit the 180-frame budget.');
 assert.equal(animatedProfiles[0].quality, 90, 'Animated sticker must try highest quality first.');
 assert.ok(animatedProfiles.slice(0, 15).every((profile) => profile.fps === 18), 'Quality must be reduced before FPS.');
@@ -52,12 +55,12 @@ assert.equal(SOUND_STICKER_AUDIO_TARGET_SECONDS, 29.5, 'Sound Sticker encoder mu
 assert.equal(soundStickerAudioSettings({ sourceDuration: 35, chatType: 'group' }).duration, SOUND_STICKER_AUDIO_TARGET_SECONDS);
 assert.equal(soundStickerAudioSettings({ sourceDuration: 45, chatType: 'group', mode: 'separate' }).duration, SOUND_STICKER_AUDIO_TARGET_SECONDS);
 assert.equal(soundStickerAudioSettings({ sourceDuration: 45, chatType: 'channel', mode: 'separate' }).duration, 10);
-assert.equal(MAX_ANIMATED_STICKER_SECONDS, 10, 'WhatsApp animated stickers must be capped at 10 seconds.');
+assert.equal(MAX_ANIMATED_STICKER_SECONDS, 30, 'Animated sticker output must follow the 30-second Baileys-compatible policy.');
 assert.equal(typeof trimVideoFileForSticker, 'function', 'Raw-video pre-trim helper must be available.');
 assert.deepEqual(animatedProfiles.slice(-3).map((profile) => profile.size), [384, 320, 256]);
 assert.equal(MEDIA_OPERATION_TIMEOUTS.staticStickerMs, 45_000, 'Static sticker adaptive encoding must have a bounded total runtime.');
-assert.equal(MEDIA_OPERATION_TIMEOUTS.animatedStickerMs, 45_000, 'Animated sticker fallback must have a bounded total runtime.');
-assert.equal(MEDIA_OPERATION_TIMEOUTS.soundStickerMs, 60_000, 'Sound sticker adaptive encoding must have a bounded total runtime.');
+assert.equal(MEDIA_OPERATION_TIMEOUTS.animatedStickerMs, 90_000, 'Animated sticker encoding must have a bounded 90-second runtime.');
+assert.equal(MEDIA_OPERATION_TIMEOUTS.soundStickerMs, 90_000, 'Sound sticker adaptive encoding must have a bounded 90-second runtime.');
 assert.equal(MEDIA_OPERATION_TIMEOUTS.mediaDownloadMs, 45_000, 'WhatsApp media download must not hang indefinitely.');
 assert.equal(MEDIA_OPERATION_TIMEOUTS.mediaQueueWaitMs, 15_000, 'Media jobs must have a bounded queue wait.');
 assert.equal(bratVidFrameRate(2), 12);

@@ -202,8 +202,8 @@ export const command = {
           }),
         );
         pendingVisuals.delete(pendingKey(ctx));
-        if (output.stickerTrimmed) await ctx.reply('Visual Sound Sticker otomatis dipotong hingga maksimal 10 detik.');
-        if (output.audioTrimmed) await ctx.reply(`Audio Sound Sticker dipotong hingga maksimal ${output.audioLimitSeconds ?? (ctx.isChannel ? 10 : 45)} detik.`);
+        if (output.stickerTrimmed) await ctx.reply('Visual Sound Sticker otomatis dipotong hingga maksimal 30 detik.');
+        if (output.audioTrimmed) await ctx.reply(`Audio Sound Sticker dipotong hingga maksimal ${output.audioLimitSeconds ?? 30} detik.`);
       } catch (error) {
         status = 'failed';
         throw error;

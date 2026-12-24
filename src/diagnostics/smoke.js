@@ -17,7 +17,7 @@ import { createMakerProvider } from '../services/providers/makers.js';
 import { normalizeYouTubeUrl, normalizeDouyinResponse } from '../services/providers/public-downloader.js';
 import { getMenuCategoryLabel, resolveMenuCategory } from '../core/menu-categories.js';
 import * as media from '../services/media/index.js';
-import { soundStickerProfiles, soundStickerAudioSettings, encodeSoundStickerWebp } from '../services/media/ffmpeg.js';
+import { soundStickerProfiles, soundStickerAudioSettings, encodeSoundStickerWebp, MAX_SOUND_STICKER_AUDIO_BYTES } from '../services/media/ffmpeg.js';
 import { injectStickerExif, DEFAULT_STICKER_PACK_NAME, DEFAULT_STICKER_PACK_AUTHOR } from '../services/media/sticker-exif.js';
 import { downloadResolvedMedia, resolveMediaTarget } from '../services/media/resolver.js';
 import { startBombGame, getBombGame, guessBomb, stopBombGame, getBombSessionStats } from '../games/bomb.js';
@@ -972,7 +972,7 @@ assert(separateAudioPolicy.bitrate === '32k', 'Audio capped below 30 seconds mus
 const channelAudioPolicy = soundStickerAudioSettings({ sourceDuration: 50, chatType: 'channel', mode: 'separate' });
 assert(channelAudioPolicy.maxDuration === 10 && channelAudioPolicy.duration === 10,
   'Newsletter Sound Sticker audio must cap at 10 seconds.');
-assert(channelAudioPolicy.maxBytes === 256 * 1024, 'Opus audio output must respect the 256 KB size cap.');
+assert(channelAudioPolicy.maxBytes === MAX_SOUND_STICKER_AUDIO_BYTES && channelAudioPolicy.maxBytes === 1_000_000, 'Opus audio output must respect Baileys 1 MB limit.');
 const soundStickerFixture = proto.Message.fromObject({
   audioStickerMessage: {
     message: {
