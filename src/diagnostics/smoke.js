@@ -156,7 +156,7 @@ assert(isValidOpusStickerAudio(opusFixture), 'Sound sticker audio must accept va
 assert(!isValidOpusStickerAudio(Buffer.from('OggS-but-not-opus'.padEnd(120, '.'))), 'Sound sticker audio must reject Ogg containers without an OpusHead.');
 assert(!isValidOpusStickerAudio(Buffer.from('not-an-audio-file')), 'Sound sticker audio must reject invalid containers.');
 const audioStickerParts = getAudioStickerParts(audioStickerFixture);
-assert.deepEqual(getQuotedMessageKey(audioStickerFixture), { remoteJid: '120363000000000000@g.us', id: 'quoted-sound-sticker' }, 'Sticker watermark must resolve the original quoted message key for cache recovery.');
+assert(isDeepStrictEqual(getQuotedMessageKey(audioStickerFixture), { remoteJid: '120363000000000000@g.us', id: 'quoted-sound-sticker' }), 'Sticker watermark must resolve the original quoted message key for cache recovery.');
 const strippedSoundStickerQuote = {
   message: { extendedTextMessage: { contextInfo: {
     stanzaId: 'quoted-sound-sticker',
@@ -696,7 +696,6 @@ function assert(condition, message) {
 }
 
 assert.equal = (actual, expected, message) => assert(actual === expected, message);
-assert.deepEqual = (actual, expected, message) => assert(isDeepStrictEqual(actual, expected), message);
 
 const config = loadConfig({});
 const registry = await createCommandRegistry();
