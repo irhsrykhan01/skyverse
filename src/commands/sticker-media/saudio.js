@@ -194,6 +194,5 @@ export const command = {
         }));
       }
     });
-  }
   },
 };
