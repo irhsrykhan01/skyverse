@@ -124,6 +124,13 @@ export function inspectQuotedSticker(message) {
   };
 }
 
+export function getQuotedMessageKey(message) {
+  const contextInfo = findQuotedContext(message);
+  const stanzaId = contextInfo?.stanzaId;
+  const remoteJid = message?.key?.remoteJid;
+  return stanzaId && remoteJid ? { remoteJid, id: stanzaId } : null;
+}
+
 export function getAudioStickerParts(message) {
   return inspectQuotedSticker(message).parts;
 }
@@ -655,11 +662,28 @@ export const command = {
     const [pack = '', author = DEFAULT_STICKER_PACK_AUTHOR] = raw.split('|', 2).map((value) => value.trim());
     if (!pack) throw new Error('Nama pack tidak boleh kosong.');
 
-    const inspected = inspectQuotedSticker(ctx.message);
+    let inspected = inspectQuotedSticker(ctx.message);
+    let recoveredFromCache = false;
+    if (!inspected.detectedSoundSticker) {
+      const quotedKey = getQuotedMessageKey(ctx.message);
+      if (quotedKey && typeof ctx.socket?.skyverseGetMessage === 'function') {
+        const cachedOriginal = await ctx.socket.skyverseGetMessage(quotedKey).catch(() => null);
+        if (cachedOriginal) {
+          const cachedInspection = inspectQuotedSticker({
+            message: { extendedTextMessage: { contextInfo: { quotedMessage: cachedOriginal } } },
+          });
+          if (cachedInspection.detectedSoundSticker) {
+            inspected = { ...cachedInspection, sourceShape: 'cached-original/' + cachedInspection.sourceShape };
+            recoveredFromCache = true;
+          }
+        }
+      }
+    }
     const sound = inspected.parts;
     logSoundStickerDiagnostic(ctx, {
       quotedKeys: inspected.quotedKeys,
       detectedSoundSticker: inspected.detectedSoundSticker,
+      recoveredFromCache,
       sourceShape: inspected.sourceShape,
       hasStickerMediaKey: Boolean(sound?.stickerMessage?.mediaKey),
       hasAudioMediaKey: Boolean(sound?.audioMessage?.mediaKey),
@@ -682,6 +706,7 @@ export const command = {
         logSoundStickerDiagnostic(ctx, {
           quotedKeys: inspected.quotedKeys,
           detectedSoundSticker: true,
+          recoveredFromCache,
           sourceShape: inspected.sourceShape,
           hasStickerMediaKey: Boolean(sound.stickerMessage.mediaKey),
           hasAudioMediaKey: Boolean(sound.audioMessage.mediaKey),
