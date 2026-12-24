@@ -832,6 +832,7 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
   let selectedProfileIndex = 1;
   let lastOutputBytes = 0;
   let fullRenderAttempts = 0;
+  const renderResults = [];
 
   const render = async (profile, duration, targetPath, byteLimit, metricLabel) => {
     const remainingMs = deadline - Date.now();
@@ -850,7 +851,10 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
       '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(profile.quality),
       '-compression_level', String(profile.compressionLevel),
       '-threads', '1',
-      '-loop', '0', '-fs', String(byteLimit + 1), '-f', 'webp', targetPath,
+      // FFmpeg -fs stops muxing at a packet/frame boundary and can leave a
+      // truncated WebP just above byteLimit. Give each attempt bounded headroom
+      // so we can measure the real encoded size before deciding to retry.
+      '-loop', '0', '-fs', String(byteLimit * 2), '-f', 'webp', targetPath,
     ];
 
     try {
@@ -864,6 +868,7 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
       const size = await stat(targetPath).then((item) => item.size).catch(() => 0);
       if (size > byteLimit) {
         lastOutputBytes = size;
+        renderResults.push({ mode: profile.mode, bytes: size, capped: size >= byteLimit * 2 });
         return null;
       }
       throw error;
@@ -871,6 +876,7 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
 
     const size = await stat(targetPath).then((item) => item.size).catch(() => 0);
     lastOutputBytes = size;
+    renderResults.push({ mode: profile.mode, bytes: size, capped: size >= byteLimit * 2 });
     if (!size || size > byteLimit) return null;
     const output = await readFileBounded(targetPath, byteLimit, 'Sound sticker');
     if (!isAnimatedWebp(output)) {
@@ -941,7 +947,9 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
 
   throw new Error(
     'Sound Sticker tidak muat dalam batas 500 KB setelah maksimal tiga render adaptif '
-    + '(hasil terakhir ' + Math.ceil(lastOutputBytes / 1024) + ' KB). '
+    + '(' + (renderResults.length
+      ? renderResults.map((item) => item.mode + '=' + Math.ceil(item.bytes / 1024) + ' KB' + (item.capped ? '+' : '')).join(', ')
+      : 'tidak ada hasil render') + '). '
     + 'Coba video dengan gerakan lebih sederhana atau durasi visual lebih pendek.',
   );
 }
