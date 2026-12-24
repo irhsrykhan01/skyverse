@@ -919,14 +919,14 @@ assert(typeof encodeSoundStickerWebp === 'function', 'Probe-encode WebP helper i
 assert(typeof injectStickerExif === 'function', 'In-memory sticker EXIF helper is missing.');
 assert(DEFAULT_STICKER_PACK_NAME === 'SkyVerse', 'Generated sticker pack name must be SkyVerse.');
 assert(DEFAULT_STICKER_PACK_AUTHOR === 'SkyVerse Bot\nhttps://whatsapp.com/channel/0029VbDvKHfKGGGO3vvGMg0w', 'Generated sticker author must include the SkyVerse WhatsApp Channel URL on a new line.');
-const longSoundStickerProfiles = soundStickerProfiles(30);
+const longSoundStickerProfiles = soundStickerProfiles(10);
 assert(longSoundStickerProfiles.length === 12, 'Sound sticker compression should provide twelve quality-first adaptive encoding profiles.');
-assert(longSoundStickerProfiles.slice(0, 5).every((profile) => profile.size === 512 && profile.fps === 15), 'Sound sticker must preserve 512px resolution and 15 FPS while reducing quality first for a 30-second clip.');
+assert(longSoundStickerProfiles.slice(0, 5).every((profile) => profile.size === 512 && profile.fps === 15), 'Sound sticker must preserve 512px resolution and 15 FPS while reducing quality first for a 10-second clip.');
 assert(longSoundStickerProfiles.slice(0, 5).every((profile, index, profiles) => index === 0 || profile.quality < profiles[index - 1].quality), 'Initial sound sticker profiles must progressively reduce WebP quality.');
 assert(longSoundStickerProfiles.slice(5, 7).every((profile) => profile.size === 512 && profile.fps < 15), 'Frame rate may be reduced only after full-resolution quality profiles fail.');
 assert(longSoundStickerProfiles[7].size === 384 && longSoundStickerProfiles[8].size === 320, 'Resolution fallback must begin at 384px and reduce gradually.');
 assert(longSoundStickerProfiles.at(-1).size === 128 && longSoundStickerProfiles.at(-1).fps === 2, 'Emergency fallback must remain available for difficult videos.');
-assert(longSoundStickerProfiles.every((profile) => profile.fps >= 1 && profile.fps * 30 <= 450), 'Sound sticker frame count must stay within the configured frame budget.');
+assert(longSoundStickerProfiles.every((profile) => profile.fps >= 1 && profile.fps * 10 <= 150), 'Sound sticker frame count must stay within the 10-second visual frame budget.');
 const soundStickerFixture = proto.Message.fromObject({
   audioStickerMessage: {
     message: {

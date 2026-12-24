@@ -6,6 +6,7 @@ import { injectStickerExif } from './sticker-exif.js';
 
 const MAX_STATIC_STICKER_BYTES = 100 * 1024;
 const MAX_ANIMATED_STICKER_BYTES = 500 * 1024;
+export const MAX_ANIMATED_STICKER_SECONDS = 10;
 const MAX_ANIMATED_FRAMES = 180;
 const MAX_MEDIA_OUTPUT_BYTES = 50 * 1024 * 1024;
 const MAX_TEMP_MEDIA_INPUT_BYTES = 200 * 1024 * 1024;
@@ -190,6 +191,29 @@ async function validateMediaOutput(path, label) {
     throw new Error(`${label} tidak memiliki stream media yang valid.`);
   }
   return metadata;
+}
+
+// Remux the original video into a short, metadata-free Matroska clip before
+// sticker encoding. Stream copy avoids an extra lossy video encode.
+export async function trimVideoFileForSticker(inputPath, outputPath, maxDuration = MAX_ANIMATED_STICKER_SECONDS) {
+  const duration = Math.max(0.1, Math.min(MAX_ANIMATED_STICKER_SECONDS, Number(maxDuration) || MAX_ANIMATED_STICKER_SECONDS));
+  await rm(outputPath, { force: true }).catch(() => {});
+  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', inputPath,
+    '-map', '0:v:0', '-an', '-sn', '-dn', '-t', String(duration),
+    '-map_metadata', '-1', '-map_chapters', '-1', '-c:v', 'copy',
+    '-avoid_negative_ts', 'make_zero', '-f', 'matroska', outputPath];
+  addOutputFileLimit(args, outputPath, MAX_TEMP_MEDIA_INPUT_BYTES);
+  await runProcess('ffmpeg', args, { timeoutMs: 25_000, queueWaitTimeoutMs: MEDIA_OPERATION_TIMEOUTS.mediaQueueWaitMs });
+  const metadata = await validateMediaOutput(outputPath, 'Video hasil pemotongan sticker');
+  if (!metadata.streams.some((stream) => stream.codec_type === 'video')) throw new Error('Video hasil pemotongan tidak memiliki stream video.');
+  const probe = await runProcess('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', outputPath], { timeoutMs: 10_000 });
+  const actualDuration = Number(JSON.parse(probe.stdout).format?.duration);
+  if (!Number.isFinite(actualDuration) || actualDuration <= 0 || actualDuration > duration + 0.12) {
+    throw new Error('Video hasil pemotongan masih melewati batas durasi sticker WhatsApp.');
+  }
+  const outputSize = (await stat(outputPath)).size;
+  if (outputSize > MAX_TEMP_MEDIA_INPUT_BYTES) throw new Error('Video hasil pemotongan melewati batas temporary storage 200 MB.');
+  return { duration: actualDuration, size: outputSize };
 }
 
 function countAnimatedFrames(buffer) {
@@ -592,57 +616,74 @@ export async function toSticker(buffer) {
   throw new Error(`Sticker masih melebihi batas 100 KB setelah kompresi kualitas dan penyesuaian resolusi hingga 256x256 atau batas waktu 45 detik. ${lastOversizeError?.message ?? ''}`.trim());
 }
 export function animatedStickerProfiles() {
-  const profiles = [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35]
+  // Preserve 512px and 15 FPS while lowering WebP quality first.
+  const profiles = [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25, 20]
     .map((quality) => ({ size: 512, fps: 15, quality }));
   profiles.push(
-    { size: 512, fps: 12, quality: 35 },
-    { size: 512, fps: 10, quality: 35 },
-    { size: 512, fps: 8, quality: 35 },
-    { size: 384, fps: 8, quality: 35 },
-    { size: 320, fps: 8, quality: 30 },
-    { size: 256, fps: 6, quality: 25 },
+    { size: 512, fps: 12, quality: 20 },
+    { size: 512, fps: 10, quality: 20 },
+    { size: 512, fps: 8, quality: 20 },
+    { size: 384, fps: 8, quality: 20 },
+    { size: 320, fps: 8, quality: 20 },
+    { size: 256, fps: 6, quality: 15 },
   );
   return profiles;
 }
 
-export async function toAnimatedSticker(buffer) {
+export async function toAnimatedSticker(buffer, { maxDuration = MAX_ANIMATED_STICKER_SECONDS } = {}) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 16) throw new Error('Video kosong atau tidak valid.');
+  const duration = Math.max(0.1, Math.min(MAX_ANIMATED_STICKER_SECONDS, Number(maxDuration) || MAX_ANIMATED_STICKER_SECONDS));
+  const dir = await mkdtemp(join(tmpdir(), 'skyverse-animated-sticker-'));
+  const inputPath = join(dir, 'source.bin');
+  const trimmedPath = join(dir, 'trimmed.mkv');
+  const outputPath = join(dir, 'sticker.webp');
   let lastOversizeError = null;
   const deadline = Date.now() + MEDIA_OPERATION_TIMEOUTS.animatedStickerMs;
-  for (const profile of animatedStickerProfiles()) {
-    const remainingMs = deadline - Date.now();
-    if (remainingMs <= 0) break;
-    try {
-      const output = await withTempMedia(buffer, '.webp', (input, path) => [
-        '-i', input, '-t', '6',
-        '-vf', `fps=${profile.fps},${stickerSquareFilter(profile.size)}`,
+  try {
+    await writeFile(inputPath, buffer);
+    await trimVideoFileForSticker(inputPath, trimmedPath, duration);
+    for (const profile of animatedStickerProfiles()) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) break;
+      await rm(outputPath, { force: true }).catch(() => {});
+      const args = [
+        '-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', trimmedPath,
+        '-t', String(duration), '-map', '0:v:0', '-an', '-sn', '-dn',
+        '-map_metadata', '-1', '-map_chapters', '-1',
+        '-vf', `fps=${profile.fps},${stickerSquareFilter(profile.size)},unsharp=5:5:0.45:5:5:0.0`,
         '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(profile.quality),
-        '-compression_level', '6', '-loop', '0', '-an', '-f', 'webp', path,
-      ], MAX_ANIMATED_STICKER_BYTES, {
-        timeoutMs: Math.min(15_000, remainingMs),
-        queueWaitTimeoutMs: Math.min(MEDIA_OPERATION_TIMEOUTS.mediaQueueWaitMs, remainingMs),
-      });
-      return throwOversize(await injectStickerExif(output), MAX_ANIMATED_STICKER_BYTES, 'Sticker animasi');
-    } catch (error) {
-      if (/melewati batas ukuran 500 KB/i.test(error.message)) {
-        lastOversizeError = error;
-        continue;
+        '-compression_level', '6', '-preset', 'picture', '-loop', '0', '-f', 'webp', outputPath,
+      ];
+      addOutputFileLimit(args, outputPath, MAX_ANIMATED_STICKER_BYTES);
+      try {
+        await runProcess('ffmpeg', args, {
+          timeoutMs: Math.min(15_000, remainingMs),
+          queueWaitTimeoutMs: Math.min(MEDIA_OPERATION_TIMEOUTS.mediaQueueWaitMs, remainingMs),
+        });
+        const output = await readFileBounded(outputPath, MAX_ANIMATED_STICKER_BYTES, 'Sticker animasi');
+        if (!isWebp(output)) throw new Error('FFmpeg tidak menghasilkan WebP yang valid.');
+        await validateMediaOutput(outputPath, 'Sticker animasi');
+        const sticker = await injectStickerExif(output);
+        if (sticker.length > MAX_ANIMATED_STICKER_BYTES) throw new Error('Sticker animasi melewati batas ukuran 500 KB setelah metadata EXIF ditambahkan.');
+        return sticker;
+      } catch (error) {
+        if (/melewati batas ukuran 500 KB/i.test(error.message)) { lastOversizeError = error; continue; }
+        if (/melewati batas waktu|antrean pemrosesan media terlalu lama/i.test(error.message)) { lastOversizeError = error; break; }
+        throw error;
       }
-      if (/melewati batas waktu|antrean pemrosesan media terlalu lama/i.test(error.message)) {
-        lastOversizeError = error;
-        break;
-      }
-      throw error;
     }
+    throw new Error(`Pembuatan stiker animasi mencapai batas waktu/ukuran setelah pemotongan otomatis maksimal 10 detik. ${lastOversizeError?.message ?? ''}`.trim());
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
-  throw new Error(`Pembuatan stiker animasi mencapai batas waktu/ukuran. SkyVerse menghentikan percobaan adaptif agar command lain tidak tertahan. ${lastOversizeError?.message ?? ''}`.trim());
 }
-const SOUND_STICKER_MAX_FRAMES = 450;
+const SOUND_STICKER_MAX_FRAMES = 150;
 const SOUND_STICKER_MAX_BYTES = 500 * 1024;
 
 // Keep full resolution and frame rate while reducing WebP quality first.
 // Lower frame rates and smaller dimensions are reserved for later fallbacks.
 export function soundStickerProfiles(duration) {
-  const safeDuration = Math.max(1, Math.min(30, Number(duration) || 1));
+  const safeDuration = Math.max(1, Math.min(MAX_ANIMATED_STICKER_SECONDS, Number(duration) || 1));
   const frameRate = Math.max(5, Math.min(15, Math.floor(SOUND_STICKER_MAX_FRAMES / safeDuration)));
   return [
     { size: 512, fps: frameRate, quality: 75 },
@@ -661,9 +702,9 @@ export function soundStickerProfiles(duration) {
 }
 
 function soundStickerFilter(fps, size = 512) {
-  // Scale/crop before encoding; avoid expensive full-resolution filter passes.
-  return "scale=" + size + ":" + size + ":force_original_aspect_ratio=increase:flags=fast_bilinear" +
-    ",crop=" + size + ":" + size + ",fps=" + fps + ",setsar=1,format=yuva420p";
+  // Lanczos scaling and restrained sharpening improve perceived detail.
+  return "scale=" + size + ":" + size + ":force_original_aspect_ratio=increase:flags=lanczos" +
+    ",crop=" + size + ":" + size + ",fps=" + fps + ",setsar=1,unsharp=5:5:0.35:5:5:0.0,format=yuva420p";
 }
 
 export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
@@ -754,12 +795,26 @@ export async function toSoundSticker(buffer) {
     if (!Number.isFinite(sourceDuration) || sourceDuration <= 0) throw new Error("Durasi video tidak dapat dibaca.");
     if (!metadata.streams?.some((stream) => stream.codec_type === "video")) throw new Error("Media tidak memiliki video.");
     const hasAudio = metadata.streams.some((stream) => stream.codec_type === "audio");
-    if (!hasAudio) return { sticker: await toAnimatedSticker(buffer), audio: null, seconds: Math.min(sourceDuration, 6), trimmed: false };
+    if (!hasAudio) {
+      const stickerSeconds = Math.min(sourceDuration, MAX_ANIMATED_STICKER_SECONDS);
+      return {
+        sticker: await toAnimatedSticker(buffer, { maxDuration: stickerSeconds }),
+        audio: null,
+        seconds: stickerSeconds,
+        trimmed: sourceDuration > stickerSeconds + 0.25,
+        stickerTrimmed: sourceDuration > stickerSeconds + 0.25,
+        audioTrimmed: false,
+      };
+    }
 
-    const seconds = Math.min(sourceDuration, 30);
+    const stickerSeconds = Math.min(sourceDuration, MAX_ANIMATED_STICKER_SECONDS);
+    const audioSeconds = Math.min(sourceDuration, 40);
+    const stickerInputPath = join(dir, "sticker-source.mkv");
+    await trimVideoFileForSticker(inputPath, stickerInputPath, stickerSeconds);
+    const seconds = stickerSeconds;
     const audioArgs = [
       "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-      "-i", inputPath, "-t", String(seconds),
+      "-i", inputPath, "-t", String(audioSeconds),
       "-map", "0:a:0", "-vn", "-map_metadata", "-1", "-map_chapters", "-1",
       "-c:a", "libopus", "-b:a", "32k", "-vbr", "on",
       "-application", "audio", "-frame_duration", "20",
@@ -773,7 +828,7 @@ export async function toSoundSticker(buffer) {
     let encoded = null;
     let encodeError = null;
     try {
-      encoded = await encodeSoundStickerWebp(inputPath, outputPath, seconds);
+      encoded = await encodeSoundStickerWebp(stickerInputPath, outputPath, stickerSeconds);
     } catch (error) {
       encodeError = error;
     }
@@ -794,7 +849,9 @@ export async function toSoundSticker(buffer) {
       sticker,
       audio,
       seconds,
-      trimmed: sourceDuration > seconds + 0.25,
+      trimmed: sourceDuration > audioSeconds + 0.25,
+      stickerTrimmed: sourceDuration > stickerSeconds + 0.25,
+      audioTrimmed: sourceDuration > audioSeconds + 0.25,
       fps: encoded.profile.fps,
       quality: encoded.profile.quality,
       resolution: encoded.profile.size,

@@ -4,6 +4,8 @@ import { buildMediaPayload } from '../message/context.js';
 import { renderAttpFrames, ATTP_MAX_TEXT_LENGTH, ATTP_FRAME_COUNT } from '../platform/whatsapp/attp-canvas.js';
 import {
   animatedStickerProfiles,
+  MAX_ANIMATED_STICKER_SECONDS,
+  trimVideoFileForSticker,
   MEDIA_OPERATION_TIMEOUTS,
   bratVidFrameRate,
   staticStickerQualityProfiles,
@@ -25,7 +27,11 @@ assert.equal(animatedProfiles[0].fps, 15, 'Animated sticker must start at 15 FPS
 assert.equal(animatedProfiles[0].quality, 90, 'Animated sticker must try highest quality first.');
 assert.ok(animatedProfiles.slice(0, 12).every((profile) => profile.fps === 15), 'Quality must be reduced before FPS.');
 assert.deepEqual(animatedProfiles.slice(0, 12).map((profile) => profile.size), Array(12).fill(512));
-assert.deepEqual(animatedProfiles.slice(12, 15).map((profile) => profile.fps), [12, 10, 8]);
+assert.deepEqual(animatedProfiles.slice(0, 15).map((profile) => profile.size), Array(15).fill(512));
+assert.ok(animatedProfiles.slice(0, 15).every((profile) => profile.fps === 15), 'Quality/bitrate must be reduced before FPS.');
+assert.deepEqual(animatedProfiles.slice(15, 18).map((profile) => profile.fps), [12, 10, 8]);
+assert.equal(MAX_ANIMATED_STICKER_SECONDS, 10, 'WhatsApp animated stickers must be capped at 10 seconds.');
+assert.equal(typeof trimVideoFileForSticker, 'function', 'Raw-video pre-trim helper must be available.');
 assert.deepEqual(animatedProfiles.slice(-3).map((profile) => profile.size), [384, 320, 256]);
 assert.equal(MEDIA_OPERATION_TIMEOUTS.staticStickerMs, 45_000, 'Static sticker adaptive encoding must have a bounded total runtime.');
 assert.equal(MEDIA_OPERATION_TIMEOUTS.animatedStickerMs, 45_000, 'Animated sticker fallback must have a bounded total runtime.');

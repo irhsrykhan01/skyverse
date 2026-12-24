@@ -39,7 +39,7 @@ async function processStickerRequest(ctx) {
 
   await ctx.media.send(output.sticker, 'sticker');
   if (output.stickerTrimmed) {
-    await ctx.reply('Durasi visual sticker melebihi 30 detik. Bagian setelah 30 detik dipotong sesuai batas sticker WhatsApp.');
+    await ctx.reply('Video otomatis dipotong menjadi maksimal 10 detik sesuai batas animated sticker WhatsApp.');
   }
   if (!output.audio) return;
 

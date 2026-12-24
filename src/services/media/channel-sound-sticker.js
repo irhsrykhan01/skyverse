@@ -1,5 +1,5 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { runProcess, encodeSoundStickerWebp, toAnimatedSticker } from './ffmpeg.js';
+import { runProcess, encodeSoundStickerWebp, toAnimatedSticker, trimVideoFileForSticker, MAX_ANIMATED_STICKER_SECONDS } from './ffmpeg.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { injectStickerExif } from './sticker-exif.js';
@@ -66,13 +66,14 @@ export async function toChannelSoundSticker(buffer) {
     if (!hasVideo && !hasAudio) throw new Error('Media tidak memiliki video atau audio.');
     if (!hasAudio) {
       if (!hasVideo) throw new Error('Media tidak memiliki video untuk dijadikan stiker.');
-      const sticker = await toAnimatedSticker(buffer);
+      const stickerSeconds = Math.min(sourceDuration, MAX_ANIMATED_STICKER_SECONDS);
+      const sticker = await toAnimatedSticker(buffer, { maxDuration: stickerSeconds });
       return {
         sticker,
         audio: null,
-        seconds: Math.min(sourceDuration, 6),
-        trimmed: sourceDuration > 6 + 0.25,
-        stickerTrimmed: sourceDuration > 6 + 0.25,
+        seconds: stickerSeconds,
+        trimmed: sourceDuration > stickerSeconds + 0.25,
+        stickerTrimmed: sourceDuration > stickerSeconds + 0.25,
         audioTrimmed: false,
         audioSeconds: 0,
         fps: 15,
@@ -81,10 +82,13 @@ export async function toChannelSoundSticker(buffer) {
       };
     }
 
-    // Visual animation and attached audio have independent WhatsApp limits.
-    const rawSeconds = Math.min(sourceDuration, 30);
+    // The animated WebP visual is capped at WhatsApp's 10-second limit.
+    // The optional sound track is independent and may continue up to 40 seconds.
+    const rawSeconds = Math.min(sourceDuration, MAX_ANIMATED_STICKER_SECONDS);
     const audioSeconds = Math.min(sourceDuration, 40);
-    const seconds = Math.max(1, Math.round(rawSeconds));
+    const seconds = rawSeconds;
+    const stickerInputPath = join(dir, 'sticker-source.mkv');
+    await trimVideoFileForSticker(inputPath, stickerInputPath, rawSeconds);
 
     const audioArgs = [
       '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
@@ -123,7 +127,7 @@ export async function toChannelSoundSticker(buffer) {
       })
       .then((result) => ({ result }), (error) => ({ error })) : null;
 
-    const encoded = await encodeSoundStickerWebp(inputPath, stickerPath, rawSeconds, {
+    const encoded = await encodeSoundStickerWebp(stickerInputPath, stickerPath, rawSeconds, {
       maxBytes: MAX_STICKER_BYTES,
       buildInputArgs: (profile) => hasVideo
         ? ['-i', inputPath]
