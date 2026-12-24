@@ -4,6 +4,9 @@ import { buildMediaPayload } from '../message/context.js';
 import { renderAttpFrames, ATTP_MAX_TEXT_LENGTH, ATTP_FRAME_COUNT } from '../platform/whatsapp/attp-canvas.js';
 import {
   animatedStickerProfiles,
+  frameRateForStickerDuration,
+  soundStickerProfiles,
+  soundStickerAudioSettings,
   MAX_ANIMATED_STICKER_SECONDS,
   trimVideoFileForSticker,
   MEDIA_OPERATION_TIMEOUTS,
@@ -23,13 +26,19 @@ import {
 assert.deepEqual(staticStickerQualityProfiles(), [90, 85, 80, 75, 70, 65, 60, 55]);
 assert.deepEqual(staticStickerResolutionProfiles(), [512, 384, 320, 256]);
 const animatedProfiles = animatedStickerProfiles();
-assert.equal(animatedProfiles[0].fps, 15, 'Animated sticker must start at 15 FPS.');
+assert.equal(animatedProfiles[0].fps, 18, 'A 10-second sticker must fit the 180-frame budget.');
 assert.equal(animatedProfiles[0].quality, 90, 'Animated sticker must try highest quality first.');
-assert.ok(animatedProfiles.slice(0, 12).every((profile) => profile.fps === 15), 'Quality must be reduced before FPS.');
-assert.deepEqual(animatedProfiles.slice(0, 12).map((profile) => profile.size), Array(12).fill(512));
+assert.ok(animatedProfiles.slice(0, 15).every((profile) => profile.fps === 18), 'Quality must be reduced before FPS.');
 assert.deepEqual(animatedProfiles.slice(0, 15).map((profile) => profile.size), Array(15).fill(512));
-assert.ok(animatedProfiles.slice(0, 15).every((profile) => profile.fps === 15), 'Quality/bitrate must be reduced before FPS.');
-assert.deepEqual(animatedProfiles.slice(15, 18).map((profile) => profile.fps), [12, 10, 8]);
+assert.deepEqual(animatedProfiles.slice(15, 18).map((profile) => profile.fps), [16, 14, 12]);
+assert.equal(frameRateForStickerDuration(6, 30), 30);
+assert.equal(frameRateForStickerDuration(6, 15), 15, 'Source FPS must not be upsampled.');
+assert.equal(frameRateForStickerDuration(10, 60), 18);
+assert.equal(animatedStickerProfiles(6, { sourceFps: 30 })[0].fps, 30);
+assert.equal(soundStickerProfiles(6, { audioDuration: 6, sourceFps: 24 })[0].fps, 24);
+assert.equal(soundStickerAudioSettings({ sourceDuration: 35, chatType: 'group' }).duration, 30);
+assert.equal(soundStickerAudioSettings({ sourceDuration: 45, chatType: 'group', mode: 'separate' }).duration, 45);
+assert.equal(soundStickerAudioSettings({ sourceDuration: 45, chatType: 'channel', mode: 'separate' }).duration, 10);
 assert.equal(MAX_ANIMATED_STICKER_SECONDS, 10, 'WhatsApp animated stickers must be capped at 10 seconds.');
 assert.equal(typeof trimVideoFileForSticker, 'function', 'Raw-video pre-trim helper must be available.');
 assert.deepEqual(animatedProfiles.slice(-3).map((profile) => profile.size), [384, 320, 256]);

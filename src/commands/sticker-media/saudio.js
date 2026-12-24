@@ -101,7 +101,7 @@ export const command = {
     const isAudioSource = media.type === 'audio' || (media.type === 'document' && /^audio\//i.test(media.mimetype ?? ''));
 
     if (isVideoSource) {
-      const output = await ctx.media.toChannelSoundSticker(media.buffer);
+      const output = await ctx.media.toChannelSoundSticker(media.buffer, { chatType: ctx.chatType, separateAudio: true });
       if (!output.audio) {
         await askForAudio(ctx, media.message);
         return;
@@ -110,8 +110,8 @@ export const command = {
         seconds: output.audioSeconds ?? output.seconds,
         emoji: '🎵',
       });
-      if (output.stickerTrimmed) await ctx.reply('Durasi visual sticker melebihi 30 detik. Bagian setelah 30 detik dipotong.');
-      if (output.audioTrimmed) await ctx.reply('Audio sumber melebihi 40 detik. Audio Sound Sticker dipotong hingga 40 detik.');
+      if (output.stickerTrimmed) await ctx.reply('Visual Sound Sticker otomatis dipotong hingga maksimal 10 detik.');
+      if (output.audioTrimmed) await ctx.reply(`Audio Sound Sticker dipotong hingga maksimal ${output.audioLimitSeconds ?? (ctx.isChannel ? 10 : 45)} detik.`);
       return;
     }
 
@@ -136,14 +136,14 @@ export const command = {
       throw new Error('Media yang dibalas oleh audio bukan gambar, stiker, atau video yang didukung.');
     }
 
-    const output = await ctx.media.toChannelSoundStickerFromBuffers(visual.buffer, media.buffer);
+    const output = await ctx.media.toChannelSoundStickerFromBuffers(visual.buffer, media.buffer, { chatType: ctx.chatType });
     await ctx.media.sendSoundSticker(output.sticker, output.audio, {
-      seconds: output.seconds,
+      seconds: output.audioSeconds ?? output.seconds,
       emoji: '🎵',
     });
     pendingVisuals.delete(pendingKey(ctx));
-    if (output.stickerTrimmed) await ctx.reply('Durasi visual sticker melebihi 30 detik. Bagian setelah 30 detik dipotong.');
-    if (output.audioTrimmed) await ctx.reply('Audio sumber melebihi 40 detik. Audio Sound Sticker dipotong hingga 40 detik.');
+    if (output.stickerTrimmed) await ctx.reply('Visual Sound Sticker otomatis dipotong hingga maksimal 10 detik.');
+    if (output.audioTrimmed) await ctx.reply(`Audio Sound Sticker dipotong hingga maksimal ${output.audioLimitSeconds ?? (ctx.isChannel ? 10 : 45)} detik.`);
     });
   },
 };

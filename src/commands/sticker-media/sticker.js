@@ -29,11 +29,21 @@ async function processStickerRequest(ctx) {
 
   let output;
   try {
-    output = await ctx.media.toChannelSoundSticker(media.buffer);
+    output = await ctx.media.toChannelSoundSticker(media.buffer, { chatType: ctx.chatType });
   } catch (error) {
     const ordinarySticker = await ctx.media.toAnimatedSticker(media.buffer);
     await ctx.media.send(ordinarySticker, 'sticker');
     await ctx.reply('Stiker biasa berhasil dibuat. Audio video tidak dapat diproses menjadi Sound Sticker kali ini.');
+    return;
+  }
+
+  if (ctx.isChannel && output.audio) {
+    await ctx.media.sendSoundSticker(output.sticker, output.audio, {
+      seconds: output.audioSeconds ?? output.seconds,
+      emoji: '🎵',
+    });
+    if (output.stickerTrimmed) await ctx.reply('Visual Sound Sticker otomatis dipotong hingga maksimal 10 detik.');
+    if (output.audioTrimmed) await ctx.reply(`Audio channel dipotong hingga maksimal ${output.audioLimitSeconds ?? 10} detik.`);
     return;
   }
 
@@ -90,7 +100,7 @@ export const command = {
         emoji: '🎵',
       });
       if (pending.output.audioTrimmed ?? pending.output.trimmed) {
-        await ctx.reply('Audio sumber melebihi 40 detik. Audio Sound Sticker dipotong hingga 40 detik.');
+        await ctx.reply(`Audio Sound Sticker dipotong hingga maksimal ${pending.output.audioLimitSeconds ?? 30} detik untuk tujuan pengiriman ini.`);
       }
       return;
     }

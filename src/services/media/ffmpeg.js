@@ -7,6 +7,26 @@ import { injectStickerExif } from './sticker-exif.js';
 const MAX_STATIC_STICKER_BYTES = 100 * 1024;
 const MAX_ANIMATED_STICKER_BYTES = 500 * 1024;
 export const MAX_ANIMATED_STICKER_SECONDS = 10;
+export const MAX_SOUND_STICKER_AUDIO_SECONDS = 45;
+export const MAX_SOUND_STICKER_AUDIO_BYTES = 256 * 1024;
+
+export function soundStickerAudioSettings({ sourceDuration = 0, chatType = 'private', mode = 'inline' } = {}) {
+  const destination = String(chatType ?? 'private').toLowerCase();
+  const deliveryMode = mode === 'separate' ? 'separate' : 'inline';
+  const maxDuration = destination === 'channel' ? 10
+    : deliveryMode === 'separate' ? MAX_SOUND_STICKER_AUDIO_SECONDS : 30;
+  const parsedDuration = Number(sourceDuration);
+  const duration = Number.isFinite(parsedDuration) && parsedDuration > 0 ? Math.min(parsedDuration, maxDuration) : 0;
+  const bitrate = duration <= 6 ? 48 : duration <= 15 ? 36 : duration <= 30 ? 32 : 24;
+  return Object.freeze({
+    chatType: destination,
+    mode: deliveryMode,
+    maxDuration,
+    duration,
+    bitrate: `${bitrate}k`,
+    maxBytes: MAX_SOUND_STICKER_AUDIO_BYTES,
+  });
+}
 const MAX_ANIMATED_FRAMES = 180;
 const MAX_MEDIA_OUTPUT_BYTES = 50 * 1024 * 1024;
 const MAX_TEMP_MEDIA_INPUT_BYTES = 200 * 1024 * 1024;
@@ -615,18 +635,36 @@ export async function toSticker(buffer) {
   }
   throw new Error(`Sticker masih melebihi batas 100 KB setelah kompresi kualitas dan penyesuaian resolusi hingga 256x256 atau batas waktu 45 detik. ${lastOversizeError?.message ?? ''}`.trim());
 }
-export function animatedStickerProfiles() {
-  // Preserve 512px and 15 FPS while lowering WebP quality first.
+export function frameRateForStickerDuration(duration, sourceFps = 30) {
+  const safeDuration = Math.max(0.1, Math.min(
+    MAX_ANIMATED_STICKER_SECONDS,
+    Number(duration) || MAX_ANIMATED_STICKER_SECONDS,
+  ));
+  const parsedSourceFps = Number(sourceFps);
+  const safeSourceFps = Number.isFinite(parsedSourceFps) && parsedSourceFps > 0
+    ? Math.max(1, Math.min(60, Math.floor(parsedSourceFps)))
+    : 30;
+  return Math.max(1, Math.min(30, Math.floor(MAX_ANIMATED_FRAMES / safeDuration), safeSourceFps));
+}
+
+function readFrameRate(stream) {
+  const value = stream?.avg_frame_rate && stream.avg_frame_rate !== '0/0'
+    ? stream.avg_frame_rate : stream?.r_frame_rate;
+  const [numerator, denominator] = String(value ?? '30/1').split('/').map(Number);
+  return Number.isFinite(numerator) && Number.isFinite(denominator) && denominator > 0
+    ? numerator / denominator : 30;
+}
+
+export function animatedStickerProfiles(duration = MAX_ANIMATED_STICKER_SECONDS, { sourceFps = 30 } = {}) {
+  const baseFps = frameRateForStickerDuration(duration, sourceFps);
   const profiles = [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25, 20]
-    .map((quality) => ({ size: 512, fps: 15, quality }));
-  profiles.push(
-    { size: 512, fps: 12, quality: 20 },
-    { size: 512, fps: 10, quality: 20 },
-    { size: 512, fps: 8, quality: 20 },
-    { size: 384, fps: 8, quality: 20 },
-    { size: 320, fps: 8, quality: 20 },
-    { size: 256, fps: 6, quality: 15 },
-  );
+    .map((quality) => ({ size: 512, fps: baseFps, quality }));
+  for (const fps of [...new Set([baseFps - 2, baseFps - 4, baseFps - 6].map((value) => Math.max(1, value)))]) {
+    profiles.push({ size: 512, fps, quality: 20 });
+  }
+  for (const size of [480, 420, 384, 320, 256]) {
+    profiles.push({ size, fps: Math.max(1, Math.min(18, baseFps - 4)), quality: 20 });
+  }
   return profiles;
 }
 
@@ -641,8 +679,13 @@ export async function toAnimatedSticker(buffer, { maxDuration = MAX_ANIMATED_STI
   const deadline = Date.now() + MEDIA_OPERATION_TIMEOUTS.animatedStickerMs;
   try {
     await writeFile(inputPath, buffer);
+    const fpsProbe = await runProcess('ffprobe', [
+      '-v', 'error', '-select_streams', 'v:0',
+      '-show_entries', 'stream=avg_frame_rate,r_frame_rate', '-of', 'json', inputPath,
+    ], { timeoutMs: 10_000 });
+    const sourceFps = readFrameRate(JSON.parse(fpsProbe.stdout).streams?.[0]);
     await trimVideoFileForSticker(inputPath, trimmedPath, duration);
-    for (const profile of animatedStickerProfiles()) {
+    for (const profile of animatedStickerProfiles(duration, { sourceFps })) {
       const remainingMs = deadline - Date.now();
       if (remainingMs <= 0) break;
       await rm(outputPath, { force: true }).catch(() => {});
@@ -677,41 +720,54 @@ export async function toAnimatedSticker(buffer, { maxDuration = MAX_ANIMATED_STI
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
-const SOUND_STICKER_MAX_FRAMES = 150;
 const SOUND_STICKER_MAX_BYTES = 500 * 1024;
 
-// Keep full resolution and frame rate while reducing WebP quality first.
-// Lower frame rates and smaller dimensions are reserved for later fallbacks.
-export function soundStickerProfiles(duration) {
-  const safeDuration = Math.max(1, Math.min(MAX_ANIMATED_STICKER_SECONDS, Number(duration) || 1));
-  const frameRate = Math.max(5, Math.min(15, Math.floor(SOUND_STICKER_MAX_FRAMES / safeDuration)));
-  return [
-    { size: 512, fps: frameRate, quality: 75 },
-    { size: 512, fps: frameRate, quality: 65 },
-    { size: 512, fps: frameRate, quality: 55 },
-    { size: 512, fps: frameRate, quality: 45 },
-    { size: 512, fps: frameRate, quality: 35 },
-    { size: 512, fps: Math.max(8, frameRate - 2), quality: 30 },
-    { size: 512, fps: Math.max(6, frameRate - 4), quality: 25 },
-    { size: 384, fps: Math.max(6, Math.min(frameRate - 4, Math.floor(240 / safeDuration))), quality: 30 },
-    { size: 320, fps: Math.max(5, Math.min(frameRate - 5, Math.floor(180 / safeDuration))), quality: 25 },
-    { size: 256, fps: Math.max(4, Math.min(frameRate - 6, Math.floor(120 / safeDuration))), quality: 20 },
-    { size: 192, fps: Math.max(3, Math.min(4, Math.floor(90 / safeDuration))), quality: 15 },
-    { size: 128, fps: Math.max(2, Math.min(3, Math.floor(60 / safeDuration))), quality: 12 },
-  ];
+// Profile the animated visual loop separately from its audio. Lower WebP quality
+// first at 512px/source FPS; use FPS, denoising/decimation, then resolution later.
+export function soundStickerProfiles(duration, { audioDuration = duration, sourceFps = 30 } = {}) {
+  const safeDuration = Math.max(0.1, Math.min(
+    MAX_ANIMATED_STICKER_SECONDS,
+    Number(duration) || MAX_ANIMATED_STICKER_SECONDS,
+  ));
+  const safeAudioDuration = Math.max(0, Number(audioDuration) || 0);
+  const baseFps = frameRateForStickerDuration(safeDuration, sourceFps);
+  const profiles = [85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35]
+    .map((quality) => ({ size: 512, fps: baseFps, quality, economy: false }));
+  for (const fps of [...new Set([baseFps - 2, baseFps - 4, baseFps - 6].map((value) => Math.max(1, value)))]) {
+    profiles.push({ size: 512, fps, quality: 35, economy: false });
+  }
+  if (safeAudioDuration > 15) {
+    profiles.push(
+      { size: 512, fps: Math.min(15, baseFps), quality: 35, economy: true },
+      { size: 480, fps: Math.min(15, baseFps), quality: 32, economy: true },
+      { size: 420, fps: Math.min(15, baseFps), quality: 30, economy: true },
+      { size: 384, fps: Math.min(15, baseFps), quality: 28, economy: true },
+    );
+  }
+  for (const size of [480, 420, 384, 320, 256]) {
+    profiles.push({ size, fps: Math.max(1, Math.min(18, baseFps - 4)), quality: size <= 320 ? 22 : 28, economy: false });
+  }
+  return profiles;
 }
 
-function soundStickerFilter(fps, size = 512) {
-  // Lanczos scaling and restrained sharpening improve perceived detail.
-  return "scale=" + size + ":" + size + ":force_original_aspect_ratio=increase:flags=lanczos" +
-    ",crop=" + size + ":" + size + ",fps=" + fps + ",setsar=1,unsharp=5:5:0.35:5:5:0.0,format=yuva420p";
+function soundStickerFilter(fps, size = 512, { economy = false } = {}) {
+  const filters = [
+    "scale=" + size + ":" + size + ":force_original_aspect_ratio=increase:flags=lanczos",
+    "crop=" + size + ":" + size,
+    "fps=" + fps,
+  ];
+  if (economy) filters.push("hqdn3d=1.2:1.0:2.4:2.0", "mpdecimate");
+  filters.push("setsar=1", "unsharp=5:5:0.35:5:5:0.0", "format=yuva420p");
+  return filters.join(",");
 }
 
 export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
   maxBytes = SOUND_STICKER_MAX_BYTES,
+  audioDuration = seconds,
+  sourceFps = 30,
   buildInputArgs = () => ["-i", inputPath],
 } = {}) {
-  const profiles = soundStickerProfiles(seconds);
+  const profiles = soundStickerProfiles(seconds, { audioDuration, sourceFps });
   const probePath = outputPath + ".probe.webp";
   const probeDuration = Math.min(2, seconds);
   const deadline = Date.now() + MEDIA_OPERATION_TIMEOUTS.soundStickerMs;
@@ -729,9 +785,10 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
       "-t", String(duration),
       "-map", "0:v:0", "-an",
       "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
-      "-vf", soundStickerFilter(profile.fps, profile.size),
+      "-vf", soundStickerFilter(profile.fps, profile.size, { economy: profile.economy }),
       "-c:v", "libwebp", "-lossless", "0", "-q:v", String(profile.quality),
       "-compression_level", "1", "-preset", "picture",
+      ...(profile.economy ? ["-vsync", "0"] : []),
       "-loop", "0", "-fs", String(byteLimit + 1), "-f", "webp", targetPath,
     ];
     await runProcess("ffmpeg", args, {
@@ -781,60 +838,85 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
   throw new Error("Pemrosesan Sound Sticker mencapai batas waktu total 60 detik atau media terlalu kompleks. Command dihentikan agar antrean bot tetap responsif.");
 }
 
-export async function toSoundSticker(buffer) {
+export async function toSoundSticker(buffer, { chatType = "private", separateAudio = false } = {}) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 32) throw new Error("Video kosong atau tidak valid.");
   const dir = await mkdtemp(join(tmpdir(), "skyverse-sound-sticker-"));
-  const inputPath = join(dir, "input.mp4");
+  const inputPath = join(dir, "input.bin");
+  const stickerInputPath = join(dir, "sticker-source.mkv");
   const audioPath = join(dir, "audio.ogg");
   const outputPath = join(dir, "sticker.webp");
   try {
     await writeFile(inputPath, buffer);
-    const probe = await runProcess("ffprobe", ["-v", "error", "-show_entries", "format=duration:stream=codec_type", "-of", "json", inputPath]);
+    const probe = await runProcess("ffprobe", [
+      "-v", "error",
+      "-show_entries", "format=duration:stream=codec_type,duration,avg_frame_rate,r_frame_rate",
+      "-of", "json", inputPath,
+    ]);
     const metadata = JSON.parse(probe.stdout);
     const sourceDuration = Number(metadata.format?.duration);
     if (!Number.isFinite(sourceDuration) || sourceDuration <= 0) throw new Error("Durasi video tidak dapat dibaca.");
-    if (!metadata.streams?.some((stream) => stream.codec_type === "video")) throw new Error("Media tidak memiliki video.");
-    const hasAudio = metadata.streams.some((stream) => stream.codec_type === "audio");
-    if (!hasAudio) {
-      const stickerSeconds = Math.min(sourceDuration, MAX_ANIMATED_STICKER_SECONDS);
+    const videoStream = metadata.streams?.find((stream) => stream.codec_type === "video");
+    const audioStream = metadata.streams?.find((stream) => stream.codec_type === "audio");
+    if (!videoStream) throw new Error("Media tidak memiliki video.");
+    const visualSourceDuration = Number(videoStream.duration) || sourceDuration;
+    const audioSourceDuration = audioStream ? (Number(audioStream.duration) || sourceDuration) : 0;
+    if (!audioStream) {
+      const stickerSeconds = Math.min(visualSourceDuration, MAX_ANIMATED_STICKER_SECONDS);
       return {
         sticker: await toAnimatedSticker(buffer, { maxDuration: stickerSeconds }),
         audio: null,
         seconds: stickerSeconds,
-        trimmed: sourceDuration > stickerSeconds + 0.25,
-        stickerTrimmed: sourceDuration > stickerSeconds + 0.25,
+        stickerSeconds,
+        audioSeconds: 0,
+        trimmed: visualSourceDuration > stickerSeconds + 0.25,
+        stickerTrimmed: visualSourceDuration > stickerSeconds + 0.25,
         audioTrimmed: false,
       };
     }
 
-    const stickerSeconds = Math.min(sourceDuration, MAX_ANIMATED_STICKER_SECONDS);
-    const audioSeconds = Math.min(sourceDuration, 40);
-    const stickerInputPath = join(dir, "sticker-source.mkv");
+    const stickerSeconds = Math.min(visualSourceDuration, MAX_ANIMATED_STICKER_SECONDS);
+    const audioPolicy = soundStickerAudioSettings({
+      sourceDuration: audioSourceDuration,
+      chatType,
+      mode: separateAudio ? "separate" : "inline",
+    });
     await trimVideoFileForSticker(inputPath, stickerInputPath, stickerSeconds);
-    const seconds = stickerSeconds;
+
     const audioArgs = [
       "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-      "-i", inputPath, "-t", String(audioSeconds),
-      "-map", "0:a:0", "-vn", "-map_metadata", "-1", "-map_chapters", "-1",
-      "-c:a", "libopus", "-b:a", "32k", "-vbr", "on",
-      "-application", "audio", "-frame_duration", "20",
-      "-ar", "48000", "-ac", "1", "-f", "ogg", audioPath,
+      "-i", inputPath,
+      "-map", "0:a:0", "-vn",
+      "-t", String(audioPolicy.duration),
+      "-af", "aresample=48000:async=1:first_pts=0,asetpts=PTS-STARTPTS",
+      "-avoid_negative_ts", "make_zero",
+      "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
+      "-c:a", "libopus", "-b:a", audioPolicy.bitrate, "-vbr", "on",
+      "-application", "voip", "-frame_duration", "20",
+      "-ar", "48000", "-ac", "1", "-f", "ogg",
+      "-fs", String(audioPolicy.maxBytes + 1), audioPath,
     ];
-    addOutputFileLimit(audioArgs, audioPath, 950 * 1024);
     const audioResultPromise = runProcess("ffmpeg", audioArgs)
-      .then(async () => ({ audio: await readFileBounded(audioPath, 950 * 1024, "Audio sound sticker") }))
+      .then(async () => {
+        const audio = await readFileBounded(audioPath, audioPolicy.maxBytes, "Audio sound sticker");
+        if (audio.length < 100 || audio.subarray(0, 4).toString("ascii") !== "OggS") {
+          throw new Error("Audio Opus hasil konversi tidak valid.");
+        }
+        return { audio };
+      })
       .then((result) => ({ result }), (error) => ({ error }));
 
     let encoded = null;
     let encodeError = null;
     try {
-      encoded = await encodeSoundStickerWebp(stickerInputPath, outputPath, stickerSeconds);
+      encoded = await encodeSoundStickerWebp(stickerInputPath, outputPath, stickerSeconds, {
+        maxBytes: SOUND_STICKER_MAX_BYTES - 2048,
+        audioDuration: audioPolicy.duration,
+        sourceFps: readFrameRate(videoStream),
+        buildInputArgs: () => ["-i", stickerInputPath],
+      });
     } catch (error) {
       encodeError = error;
     }
-
-    // Both FFmpeg jobs share this temporary directory. Always await the audio
-    // worker before cleanup, even when WebP encoding fails first.
     const audioResult = await audioResultPromise;
     if (encodeError) throw encodeError;
     if (audioResult.error) throw audioResult.error;
@@ -842,20 +924,22 @@ export async function toSoundSticker(buffer) {
     const sticker = await injectStickerExif(encoded.sticker);
     if (sticker.length > SOUND_STICKER_MAX_BYTES) throw new Error("Sound sticker melewati batas 500 KB setelah metadata EXIF ditambahkan.");
     const audio = audioResult.result.audio;
-    if (audio.length < 100 || audio.subarray(0, 4).toString("ascii") !== "OggS") {
-      throw new Error("Audio Opus hasil konversi tidak valid.");
-    }
     return {
       sticker,
       audio,
-      seconds,
-      trimmed: sourceDuration > audioSeconds + 0.25,
-      stickerTrimmed: sourceDuration > stickerSeconds + 0.25,
-      audioTrimmed: sourceDuration > audioSeconds + 0.25,
+      seconds: audioPolicy.duration,
+      stickerSeconds,
+      audioSeconds: audioPolicy.duration,
+      audioLimitSeconds: audioPolicy.maxDuration,
+      audioBitrate: audioPolicy.bitrate,
+      trimmed: audioSourceDuration > audioPolicy.duration + 0.25,
+      stickerTrimmed: visualSourceDuration > stickerSeconds + 0.25,
+      audioTrimmed: audioSourceDuration > audioPolicy.duration + 0.25,
       fps: encoded.profile.fps,
       quality: encoded.profile.quality,
       resolution: encoded.profile.size,
       stickerBytes: sticker.length,
+      audioBytes: audio.length,
       probeBytes: encoded.probeBytes,
       estimatedStickerBytes: encoded.estimatedBytes,
       fullRenderAttempts: encoded.attempts,

@@ -17,7 +17,7 @@ import { createMakerProvider } from '../services/providers/makers.js';
 import { normalizeYouTubeUrl, normalizeDouyinResponse } from '../services/providers/public-downloader.js';
 import { getMenuCategoryLabel, resolveMenuCategory } from '../core/menu-categories.js';
 import * as media from '../services/media/index.js';
-import { soundStickerProfiles, encodeSoundStickerWebp } from '../services/media/ffmpeg.js';
+import { soundStickerProfiles, soundStickerAudioSettings, encodeSoundStickerWebp } from '../services/media/ffmpeg.js';
 import { injectStickerExif, DEFAULT_STICKER_PACK_NAME, DEFAULT_STICKER_PACK_AUTHOR } from '../services/media/sticker-exif.js';
 import { downloadResolvedMedia, resolveMediaTarget } from '../services/media/resolver.js';
 import { startBombGame, getBombGame, guessBomb, stopBombGame, getBombSessionStats } from '../games/bomb.js';
@@ -919,14 +919,28 @@ assert(typeof encodeSoundStickerWebp === 'function', 'Probe-encode WebP helper i
 assert(typeof injectStickerExif === 'function', 'In-memory sticker EXIF helper is missing.');
 assert(DEFAULT_STICKER_PACK_NAME === 'SkyVerse', 'Generated sticker pack name must be SkyVerse.');
 assert(DEFAULT_STICKER_PACK_AUTHOR === 'SkyVerse Bot\nhttps://whatsapp.com/channel/0029VbDvKHfKGGGO3vvGMg0w', 'Generated sticker author must include the SkyVerse WhatsApp Channel URL on a new line.');
-const longSoundStickerProfiles = soundStickerProfiles(10);
-assert(longSoundStickerProfiles.length === 12, 'Sound sticker compression should provide twelve quality-first adaptive encoding profiles.');
-assert(longSoundStickerProfiles.slice(0, 5).every((profile) => profile.size === 512 && profile.fps === 15), 'Sound sticker must preserve 512px resolution and 15 FPS while reducing quality first for a 10-second clip.');
-assert(longSoundStickerProfiles.slice(0, 5).every((profile, index, profiles) => index === 0 || profile.quality < profiles[index - 1].quality), 'Initial sound sticker profiles must progressively reduce WebP quality.');
-assert(longSoundStickerProfiles.slice(5, 7).every((profile) => profile.size === 512 && profile.fps < 15), 'Frame rate may be reduced only after full-resolution quality profiles fail.');
-assert(longSoundStickerProfiles[7].size === 384 && longSoundStickerProfiles[8].size === 320, 'Resolution fallback must begin at 384px and reduce gradually.');
-assert(longSoundStickerProfiles.at(-1).size === 128 && longSoundStickerProfiles.at(-1).fps === 3, 'Emergency fallback must remain available for difficult videos at the 10-second frame budget.');
-assert(longSoundStickerProfiles.every((profile) => profile.fps >= 1 && profile.fps * 10 <= 150), 'Sound sticker frame count must stay within the 10-second visual frame budget.');
+const shortSoundProfiles = soundStickerProfiles(6, { audioDuration: 6 });
+assert.equal(shortSoundProfiles[0].fps, 30);
+assert.equal(shortSoundProfiles[0].size, 512);
+assert.ok(shortSoundProfiles.slice(0, 11).every((profile) => profile.size === 512 && profile.fps === 30));
+assert.ok(shortSoundProfiles.slice(0, 11).every((profile, index, profiles) => index === 0 || profile.quality < profiles[index - 1].quality));
+const tenSecondSoundProfiles = soundStickerProfiles(10, { audioDuration: 30 });
+assert.equal(tenSecondSoundProfiles[0].fps, 18);
+assert.ok(tenSecondSoundProfiles.some((profile) => profile.economy));
+const groupAudioPolicy = soundStickerAudioSettings({ sourceDuration: 50, chatType: 'group' });
+assert.equal(groupAudioPolicy.maxDuration, 30);
+assert.equal(groupAudioPolicy.duration, 30);
+assert.equal(groupAudioPolicy.bitrate, '32k');
+const privateAudioPolicy = soundStickerAudioSettings({ sourceDuration: 50, chatType: 'private' });
+assert.equal(privateAudioPolicy.maxDuration, 30);
+const separateAudioPolicy = soundStickerAudioSettings({ sourceDuration: 50, chatType: 'group', mode: 'separate' });
+assert.equal(separateAudioPolicy.maxDuration, 45);
+assert.equal(separateAudioPolicy.duration, 45);
+assert.equal(separateAudioPolicy.bitrate, '24k');
+const channelAudioPolicy = soundStickerAudioSettings({ sourceDuration: 50, chatType: 'channel', mode: 'separate' });
+assert.equal(channelAudioPolicy.maxDuration, 10);
+assert.equal(channelAudioPolicy.duration, 10);
+assert.equal(channelAudioPolicy.maxBytes, 256 * 1024);
 const soundStickerFixture = proto.Message.fromObject({
   audioStickerMessage: {
     message: {
