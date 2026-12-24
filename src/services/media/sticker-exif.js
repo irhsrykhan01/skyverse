@@ -12,7 +12,7 @@ function isValidWebp(buffer) {
 export const DEFAULT_STICKER_PACK_NAME = 'SkyVerse';
 export const DEFAULT_STICKER_PACK_AUTHOR = 'SkyVerse Bot\nhttps://whatsapp.com/channel/0029VbDvKHfKGGGO3vvGMg0w';
 
-export async function injectStickerExif(webpBuffer, packname = DEFAULT_STICKER_PACK_NAME, author = DEFAULT_STICKER_PACK_AUTHOR) {
+export async function injectStickerExif(webpBuffer, packname = DEFAULT_STICKER_PACK_NAME, author = DEFAULT_STICKER_PACK_AUTHOR, { soundSticker = false } = {}) {
   if (!isValidWebp(webpBuffer)) throw new Error('Data WebP untuk metadata sticker tidak valid.');
   const image = new WebP.Image();
   await image.load(webpBuffer);
@@ -21,6 +21,7 @@ export async function injectStickerExif(webpBuffer, packname = DEFAULT_STICKER_P
     'sticker-pack-name': String(packname).slice(0, 128),
     'sticker-pack-publisher': String(author).slice(0, 128),
     emojis: ['🔊'],
+    ...(soundSticker ? { 'skyverse-sound-sticker': true } : {}),
   };
   const json = Buffer.from(JSON.stringify(metadata), 'utf8');
   const exifHeader = Buffer.from([

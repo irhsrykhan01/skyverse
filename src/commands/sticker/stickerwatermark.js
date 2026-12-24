@@ -764,9 +764,16 @@ export const command = {
         if (media.type !== 'sticker') {
           throw new Error('Reply sticker yang ingin diubah metadata-nya.');
         }
+        const sourceMetadata = await readStickerMetadata(media.buffer);
+        if (sourceMetadata?.['skyverse-sound-sticker'] === true) {
+          throw new Error(
+            'Sticker ini ditandai sebagai Sound Sticker buatan SkyVerse, tetapi pasangan audio tidak tersedia. Watermark dibatalkan agar suara tidak hilang. Kirim ulang Sound Sticker melalui SkyVerse lalu reply hasilnya dengan .swm.',
+          );
+        }
         const output = await addExif(media.buffer, {
           packname: pack.slice(0, 100),
           author: (author || 'SkyVerse').slice(0, 100),
+          metadata: sourceMetadata ?? {},
         });
         logSoundStickerDiagnostic(ctx, {
           quotedKeys: inspected.quotedKeys,

@@ -78,7 +78,7 @@ export function createRecentMessageCache({ maxEntries = DEFAULT_MAX_ENTRIES } = 
 
   function get(key) {
     const cacheKey = getCacheKey(key);
-    if (!cacheKey || !messages.has(cacheKey)) return null;
+    if (!cacheKey || !messages.has(cacheKey)) return undefined;
 
     const content = messages.get(cacheKey);
     messages.delete(cacheKey);

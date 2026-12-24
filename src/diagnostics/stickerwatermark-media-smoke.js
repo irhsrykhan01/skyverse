@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { runProcess } from '../services/media/ffmpeg.js';
 import { ensureStickerOpusAudio, ensureStickerWebpSize, sendWatermarkedSoundSticker } from '../commands/sticker/stickerwatermark.js';
 import { addExif, parseStickerExif, readStickerMetadata } from '../services/media/sticker-metadata.js';
+import { injectStickerExif } from '../services/media/sticker-exif.js';
 
 const directory = await mkdtemp(join(tmpdir(), 'skyverse-stickerwatermark-media-test-'));
 const opusPath = join(directory, 'source.ogg');
@@ -210,6 +211,18 @@ try {
   for (const framePath of framePaths.slice(0, 2)) smallWebpmuxArgs.push('-frame', framePath, '+50');
   smallWebpmuxArgs.push('-loop', '0', '-o', smallAnimatedWebpPath);
   await runProcess('webpmux', smallWebpmuxArgs, { timeoutMs: 20_000, queueWaitTimeoutMs: 10_000 });
+  const smallAnimatedGenerated = await injectStickerExif(await readFile(smallAnimatedWebpPath), undefined, undefined, {
+    soundSticker: true,
+  });
+  const generatedSoundMetadata = await readStickerMetadata(smallAnimatedGenerated);
+  assert.equal(generatedSoundMetadata['skyverse-sound-sticker'], true,
+    'New SkyVerse Sound Stickers must carry a private marker so .swm can fail closed after a restart.');
+
+  const regularAnimatedGenerated = await injectStickerExif(await readFile(smallAnimatedWebpPath));
+  const generatedRegularMetadata = await readStickerMetadata(regularAnimatedGenerated);
+  assert.equal(Object.hasOwn(generatedRegularMetadata, 'skyverse-sound-sticker'), false,
+    'Ordinary stickers must not be marked as Sound Stickers.');
+
   const smallAnimatedSource = await addExif(await readFile(smallAnimatedWebpPath), {
     packname: 'Original small sound pack',
     author: 'Original small sound author',
@@ -218,6 +231,7 @@ try {
       'sticker-pack-name': 'Original small sound pack',
       'sticker-pack-publisher': 'Original small sound author',
       'sound-sha256': 'stale-small-hash',
+      'skyverse-sound-sticker': true,
     },
   });
   const originalPath = process.env.PATH;
@@ -236,6 +250,8 @@ try {
   assert.equal(countAnimationFrames(smallWatermarked), 2, 'Small animated sticker must retain both frames.');
   const smallMetadata = await readStickerMetadata(smallWatermarked);
   assert.equal(smallMetadata['sticker-pack-name'], 'Updated small sound pack');
+  assert.equal(smallMetadata['skyverse-sound-sticker'], true,
+    'Watermarking must preserve the persistent SkyVerse Sound Sticker marker.');
   assert.equal(Object.hasOwn(smallMetadata, 'sound-sha256'), false, 'Small sound sticker must not retain a stale sound hash.');
 
   // Use libwebp's animation decoder. FFmpeg 8's still-image WebP decoder

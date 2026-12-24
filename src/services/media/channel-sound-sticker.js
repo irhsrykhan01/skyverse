@@ -134,7 +134,7 @@ async function encodeSoundStickerFromFiles({
   if (encodeError) throw encodeError;
   if (audioResult.error) throw audioResult.error;
 
-  const sticker = await injectStickerExif(encoded.sticker);
+  const sticker = await injectStickerExif(encoded.sticker, undefined, undefined, { soundSticker: true });
   if (sticker.length > MAX_STICKER_BYTES) {
     throw new Error('Sound sticker melewati batas 500 KB setelah metadata EXIF ditambahkan.');
   }
