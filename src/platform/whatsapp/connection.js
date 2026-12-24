@@ -10,6 +10,7 @@ import qrcode from 'qrcode-terminal';
 import { formatSafeAuthPath, loadAuthState, resolveSafeAuthPath } from './auth.js';
 import { createWhatsAppLogger } from './logger.js';
 import { getReconnectDelay } from './retry.js';
+import { createRecentMessageCache } from './message-cache.js';
 
 export function normalizePairingNumber(value) {
   const rawDigits = String(value ?? '').replace(/\D/g, '');
@@ -221,27 +222,9 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
       + ', AUTH_PATH=' + formatSafeAuthPath(authPath)
     );
     const pairingState = { requested: false, enabled: pairingEnabled, failed: false, timer: null, latestQr: null };
-    const recentMessageStore = new Map();
-    const getStoredMessage = async (key) => recentMessageStore.get(String(key?.remoteJid || '') + ':' + String(key?.id || ''));
-    const cacheStoredMessage = (message) => {
-      const key = message?.key;
-      const content = message?.message;
-      if (!key?.remoteJid || !key?.id || !content) return false;
-      const hasPoll = content.pollCreationMessage || content.pollCreationMessageV2 || content.pollCreationMessageV3;
-      const hasSticker = Boolean(
-        content.stickerMessage || content.audioStickerMessage
-        || content.ephemeralMessage?.message?.stickerMessage
-        || content.ephemeralMessage?.message?.audioStickerMessage
-        || content.viewOnceMessage?.message?.stickerMessage
-        || content.viewOnceMessageV2?.message?.stickerMessage,
-      );
-      if (!hasPoll && !hasSticker) return false;
-      const cacheKey = String(key.remoteJid) + ':' + String(key.id);
-      recentMessageStore.delete(cacheKey);
-      recentMessageStore.set(cacheKey, content);
-      while (recentMessageStore.size > 500) recentMessageStore.delete(recentMessageStore.keys().next().value);
-      return true;
-    };
+    const recentMessageCache = createRecentMessageCache({ maxEntries: 500 });
+    const getStoredMessage = async (key) => recentMessageCache.get(key);
+    const cacheStoredMessage = (message, options) => recentMessageCache.remember(message, options);
 
     const currentSocket = makeWASocket({
       ...(version ? { version } : {}),
@@ -261,6 +244,7 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
 
     currentSocket.skyverseGetMessage = getStoredMessage;
     currentSocket.skyverseCacheMessage = cacheStoredMessage;
+    currentSocket.skyverseIsSoundSticker = (key) => recentMessageCache.isSoundSticker(key);
     socket = currentSocket;
 
     currentSocket.ev.on('creds.update', async () => {

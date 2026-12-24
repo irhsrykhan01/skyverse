@@ -670,20 +670,40 @@ export const command = {
 
     let inspected = inspectQuotedSticker(ctx.message);
     let recoveredFromCache = false;
-    if (!inspected.detectedSoundSticker) {
-      const quotedKey = getQuotedMessageKey(ctx.message);
-      if (quotedKey && typeof ctx.socket?.skyverseGetMessage === 'function') {
-        const cachedOriginal = await ctx.socket.skyverseGetMessage(quotedKey).catch(() => null);
-        if (cachedOriginal) {
-          const cachedInspection = inspectQuotedSticker({
-            message: { extendedTextMessage: { contextInfo: { quotedMessage: cachedOriginal } } },
-          });
-          if (cachedInspection.detectedSoundSticker) {
-            inspected = { ...cachedInspection, sourceShape: 'cached-original/' + cachedInspection.sourceShape };
-            recoveredFromCache = true;
-          }
+    const quotedKey = getQuotedMessageKey(ctx.message);
+    if (!inspected.detectedSoundSticker && quotedKey && typeof ctx.socket?.skyverseGetMessage === 'function') {
+      const cachedOriginal = await ctx.socket.skyverseGetMessage(quotedKey).catch(() => null);
+      if (cachedOriginal) {
+        const cachedInspection = inspectQuotedSticker({
+          message: { extendedTextMessage: { contextInfo: { quotedMessage: cachedOriginal } } },
+        });
+        if (cachedInspection.detectedSoundSticker) {
+          inspected = { ...cachedInspection, sourceShape: 'cached-original/' + cachedInspection.sourceShape };
+          recoveredFromCache = true;
         }
       }
+    }
+
+    // The outbound-message cache records this ID as a Sound Sticker even if
+    // the quoted context or returned message shape has lost its audio field.
+    // Never fall through to the ordinary-sticker path for a known sound sticker.
+    const knownSoundSticker = Boolean(
+      quotedKey
+      && typeof ctx.socket?.skyverseIsSoundSticker === 'function'
+      && ctx.socket.skyverseIsSoundSticker(quotedKey),
+    );
+    if (!inspected.detectedSoundSticker && knownSoundSticker) {
+      logSoundStickerDiagnostic(ctx, {
+        quotedKeys: inspected.quotedKeys,
+        detectedSoundSticker: false,
+        recoveredFromCache,
+        knownSoundSticker: true,
+        sourceShape: inspected.sourceShape,
+        sendPath: 'refuse-missing-sound-payload',
+      });
+      throw new Error(
+        'Pesan yang kamu reply tercatat sebagai Sound Sticker buatan SkyVerse, tetapi pasangan audio tidak berhasil dipulihkan dari cache. Watermark dibatalkan agar stiker tidak berubah menjadi bisu. Kirim ulang Sound Sticker melalui SkyVerse, lalu reply hasilnya dengan .swm.',
+      );
     }
     const sound = inspected.parts;
     logSoundStickerDiagnostic(ctx, {

@@ -266,9 +266,28 @@ export function createMessageContext({ socket, message, command, registry, ident
       ...(Number.isFinite(Number(options.height)) && Number(options.height) > 0
         ? { height: Number(options.height) } : {}),
     };
-    // Baileys 7.2.2 intentionally omits sound when a sound sticker is quoted.
-    // Send without a quoted-message context so WhatsApp receives the audioStickerMessage.
-    return socket.sendMessage(chatId, content);
+    // Baileys omits sound when a sound sticker is quoted, so send without quote context.
+    // Keep the returned WAMessage locally: WhatsApp quote payloads may contain only
+    // the visual sticker, while Baileys' original sent message contains both media keys.
+    const sentMessage = await socket.sendMessage(chatId, content);
+    if (sentMessage?.key?.remoteJid && sentMessage?.key?.id) {
+      socket.skyverseCacheMessage?.(sentMessage, { soundSticker: true });
+      if (socket.skyverseIsSoundSticker?.(sentMessage.key) !== true) {
+        console.warn('[SkyVerse media diagnostic]', JSON.stringify({
+          event: 'sound-sticker-cache-missed',
+          chatType,
+          hasMessageContent: Boolean(sentMessage.message),
+        }));
+      }
+    } else {
+      console.warn('[SkyVerse media diagnostic]', JSON.stringify({
+        event: 'sound-sticker-cache-missed',
+        chatType,
+        hasMessageKey: false,
+        hasMessageContent: Boolean(sentMessage?.message),
+      }));
+    }
+    return sentMessage;
   }
   function getNewsletterReplyTarget() {
     if (!isChannel) return null;

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { getAudioStickerParts } from '../commands/sticker/stickerwatermark.js';
+import { createRecentMessageCache } from '../platform/whatsapp/message-cache.js';
 
 const visual = {
   mediaKey: Buffer.from('visual-media-key'),
@@ -67,4 +68,52 @@ assert.equal(
   'A regular silent sticker must continue through the existing regular-sticker path.',
 );
 
-console.log('Sticker watermark smoke tests passed: legacy field 26 and audioStickerMessage field 134 layouts.');
+const cache = createRecentMessageCache({ maxEntries: 2 });
+const outgoingSoundSticker = {
+  key: { remoteJid: '120363000000000000@g.us', id: 'OUTGOING-SOUND-1', fromMe: true },
+  message: {
+    audioStickerMessage: {
+      message: {
+        stickerMessage: visual,
+        audioMessage: audio,
+      },
+    },
+  },
+};
+assert.equal(
+  cache.remember(outgoingSoundSticker, { soundSticker: true }),
+  true,
+  'A successfully sent sound sticker must be saved in the retry/quote cache.',
+);
+assert.deepEqual(
+  cache.get(outgoingSoundSticker.key),
+  outgoingSoundSticker.message,
+  'The cache must preserve the complete sent message content, including both media payloads.',
+);
+assert.equal(
+  cache.isSoundSticker(outgoingSoundSticker.key),
+  true,
+  'The cache must retain a sound-sticker marker for fail-closed watermark handling.',
+);
+assert.ok(
+  getAudioStickerParts(commandMessage(cache.get(outgoingSoundSticker.key))),
+  'A sound sticker recovered from the outgoing cache must retain its audio payload.',
+);
+
+const audioMissingAfterSend = {
+  key: { remoteJid: '120363000000000000@g.us', id: 'OUTGOING-SOUND-2', fromMe: true },
+  message: { stickerMessage: visual },
+};
+cache.remember(audioMissingAfterSend, { soundSticker: true });
+assert.equal(
+  getAudioStickerParts(commandMessage(cache.get(audioMissingAfterSend.key))),
+  null,
+  'A cached message with missing audio must not be misidentified as a complete sound sticker.',
+);
+assert.equal(
+  cache.isSoundSticker(audioMissingAfterSend.key),
+  true,
+  'The sound marker must survive an incomplete content payload so .swm can refuse a silent downgrade.',
+);
+
+console.log('Sticker watermark smoke tests passed: sound payload detection, outbound message caching, and fail-closed handling.');
