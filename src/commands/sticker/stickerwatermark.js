@@ -2,7 +2,6 @@ import {
   downloadContentFromMessage,
   normalizeMessageContent,
 } from '@whiskeysockets/baileys';
-import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -372,7 +371,7 @@ async function dumpAnimatedWebpFrames(inputPath, outputDirectory, prefix) {
   return framePaths;
 }
 
-async function ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author, soundSha256 }) {
+async function ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author }) {
   const directory = await mkdtemp(join(tmpdir(), 'skyverse-stickerwatermark-webp-'));
   const inputPath = join(directory, 'source.webp');
   const outputPath = join(directory, 'optimized.webp');
@@ -380,8 +379,11 @@ async function ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author, s
   try {
     await writeFile(inputPath, sourceBuffer);
     const sourceInfo = inspectAnimatedWebpContainer(sourceBuffer);
-    const sourceMetadata = await readStickerMetadata(sourceBuffer);
-    const metadataOptions = { packname, author, metadata: sourceMetadata, soundSha256 };
+    const sourceMetadata = (await readStickerMetadata(sourceBuffer)) ?? {};
+    // WhatsApp sound stickers work without sound-sha256. Keeping or rewriting
+    // this field can make clients treat the paired audio as unavailable.
+    delete sourceMetadata['sound-sha256'];
+    const metadataOptions = { packname, author, metadata: sourceMetadata };
     const sourceFrames = await dumpAnimatedWebpFrames(
       inputPath,
       join(directory, 'source-frames'),
@@ -452,10 +454,10 @@ async function ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author, s
   }
 }
 
-export async function ensureStickerWebpSize(sourceBuffer, { packname, author, soundSha256 }) {
+export async function ensureStickerWebpSize(sourceBuffer, { packname, author }) {
   const sourceAnimation = inspectWebpAnimation(sourceBuffer);
   if (sourceAnimation.animated) {
-    return ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author, soundSha256 });
+    return ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author });
   }
   const directory = await mkdtemp(join(tmpdir(), 'skyverse-stickerwatermark-webp-'));
   const inputPath = join(directory, 'source.webp');
@@ -463,8 +465,9 @@ export async function ensureStickerWebpSize(sourceBuffer, { packname, author, so
   try {
     await writeFile(inputPath, sourceBuffer);
     const originalProbe = await probeWebp(inputPath);
-    const sourceMetadata = await readStickerMetadata(sourceBuffer);
-    const metadataOptions = { packname, author, metadata: sourceMetadata, soundSha256 };
+    const sourceMetadata = (await readStickerMetadata(sourceBuffer)) ?? {};
+    delete sourceMetadata['sound-sha256'];
+    const metadataOptions = { packname, author, metadata: sourceMetadata };
     const originalWatermarked = await addExif(sourceBuffer, metadataOptions);
     if (originalWatermarked.length <= MAX_SOUND_STICKER_BYTES) return originalWatermarked;
 
@@ -671,15 +674,9 @@ export const command = {
         }
         const downloaded = await downloadAudioStickerParts(sound.stickerMessage, sound.audioMessage);
         const sourceMetadata = await readStickerMetadata(downloaded.webpBuffer);
-        // Always bind the rewritten WebP metadata to the exact audio bytes
-        // that will be sent. Some valid source sound stickers lack this field.
-        const finalAudioHash = createHash('sha256')
-          .update(downloaded.audioBuffer)
-          .digest('base64');
         const watermarkedWebp = await ensureStickerWebpSize(downloaded.webpBuffer, {
           packname: pack.slice(0, 100),
           author: (author || DEFAULT_STICKER_PACK_AUTHOR).slice(0, 100),
-          soundSha256: finalAudioHash,
         });
 
         logSoundStickerDiagnostic(ctx, {
