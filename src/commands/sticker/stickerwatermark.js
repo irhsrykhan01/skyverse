@@ -671,9 +671,11 @@ export const command = {
         }
         const downloaded = await downloadAudioStickerParts(sound.stickerMessage, sound.audioMessage);
         const sourceMetadata = await readStickerMetadata(downloaded.webpBuffer);
-        const finalAudioHash = sourceMetadata && Object.hasOwn(sourceMetadata, 'sound-sha256')
-          ? createHash('sha256').update(downloaded.audioBuffer).digest('base64')
-          : undefined;
+        // Always bind the rewritten WebP metadata to the exact audio bytes
+        // that will be sent. Some valid source sound stickers lack this field.
+        const finalAudioHash = createHash('sha256')
+          .update(downloaded.audioBuffer)
+          .digest('base64');
         const watermarkedWebp = await ensureStickerWebpSize(downloaded.webpBuffer, {
           packname: pack.slice(0, 100),
           author: (author || DEFAULT_STICKER_PACK_AUTHOR).slice(0, 100),
