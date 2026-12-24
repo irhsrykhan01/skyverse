@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { createCommandRegistry } from '../commands/registry.js';
 import { getDirectMediaContent } from '../commands/sticker-media/saudio.js';
 import { getAudioStickerParts, getQuotedMessageKey, isValidOpusStickerAudio, sendWatermarkedSoundSticker } from '../commands/sticker/stickerwatermark.js';
