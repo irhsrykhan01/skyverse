@@ -35,7 +35,13 @@ assert.equal(frameRateForStickerDuration(6, 30), 30);
 assert.equal(frameRateForStickerDuration(6, 15), 15, 'Source FPS must not be upsampled.');
 assert.equal(frameRateForStickerDuration(10, 60), 18);
 assert.equal(animatedStickerProfiles(6, { sourceFps: 30 })[0].fps, 30);
-assert.equal(soundStickerProfiles(6, { audioDuration: 6, sourceFps: 24 })[0].fps, 24);
+const fastSoundProfiles = soundStickerProfiles(6, { sourceFps: 24 });
+assert.equal(fastSoundProfiles.length, 3);
+assert.equal(fastSoundProfiles[0].fps, 12);
+assert.equal(fastSoundProfiles[0].size, 320);
+assert.equal(fastSoundProfiles[0].compressionLevel, 0);
+assert.ok(fastSoundProfiles[1].fps < fastSoundProfiles[0].fps
+  && fastSoundProfiles[1].size < fastSoundProfiles[0].size);
 assert.equal(soundStickerAudioSettings({ sourceDuration: 35, chatType: 'group' }).duration, 30);
 assert.equal(soundStickerAudioSettings({ sourceDuration: 45, chatType: 'group', mode: 'separate' }).duration, 45);
 assert.equal(soundStickerAudioSettings({ sourceDuration: 45, chatType: 'channel', mode: 'separate' }).duration, 10);
@@ -121,4 +127,4 @@ assert.equal(renderAttpFrames('SkyVerse').length, ATTP_FRAME_COUNT);
 assert.throws(() => renderAttpFrames(' '), /teks/i);
 assert.throws(() => renderAttpFrames('x'.repeat(ATTP_MAX_TEXT_LENGTH + 1)), /maksimal/i);
 
-console.log('Media quality smoke tests passed: WhatsApp GIF playback payload, 512px-first encoding, quality-first fallback, and animation duration.');
+console.log('Media quality smoke tests passed: WhatsApp GIF playback payload, speed-first Sound Sticker profiles, bounded fast fallbacks, and animation duration.');
