@@ -130,10 +130,10 @@ export async function addExif(buffer, {
       'sticker-pack-publisher': publisher,
     };
 
-    // A source hash is meaningful only for the exact audio bytes it describes.
-    // Update it only when the source metadata already had the field and the
-    // caller supplies the hash for the final, normalized audio attachment.
-    if (Object.hasOwn(metadata, 'sound-sha256') && typeof soundSha256 === 'string' && soundSha256) {
+    // Sound-sticker callers provide the hash of the exact final OGG/Opus
+    // attachment. Write it even when the source sticker had no hash yet;
+    // otherwise the visual WebP and its audio can become unlinked.
+    if (typeof soundSha256 === 'string' && soundSha256) {
       metadata['sound-sha256'] = soundSha256;
     }
 
