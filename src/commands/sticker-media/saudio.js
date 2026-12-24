@@ -61,6 +61,15 @@ function pendingKey(ctx) {
   return ctx.chatId + ':' + ctx.senderJid;
 }
 
+async function measureStage(stages, name, task) {
+  const startedAt = Date.now();
+  try {
+    return await task();
+  } finally {
+    stages[name] = Math.max(0, Date.now() - startedAt);
+  }
+}
+
 async function askForAudio(ctx, visualMessage) {
   prunePending();
   pendingVisuals.set(pendingKey(ctx), {
@@ -84,66 +93,107 @@ export const command = {
   cooldown: 3000,
   async execute(ctx) {
     ctx.media.enqueue(async () => {
-    prunePending();
-    const quotedMessage = getQuotedMessage(ctx.message);
-    const directMedia = getDirectMediaContent(ctx.message);
-    if (!directMedia && !quotedMessage) {
-      throw new Error('Kirim .saudio sebagai caption video/gambar/stiker/audio, atau reply media tersebut dengan .saudio. Untuk audio terpisah, kirim audio sebagai balasan ke media visual lalu reply audio itu dengan .saudio.');
-    }
+      const startedAt = Date.now();
+      const stages = {};
+      let status = 'success';
+      let sourceBytes = 0;
+      let outputBytes = 0;
+      try {
+        prunePending();
+        const quotedMessage = getQuotedMessage(ctx.message);
+        const directMedia = getDirectMediaContent(ctx.message);
+        if (!directMedia && !quotedMessage) {
+          throw new Error('Kirim .saudio sebagai caption video/gambar/stiker/audio, atau reply media tersebut dengan .saudio. Untuk audio terpisah, kirim audio sebagai balasan ke media visual lalu reply audio itu dengan .saudio.');
+        }
 
-    // A caption command is attached to the media message itself. The default
-    // resolver prefers quoted media, so explicitly select the current message
-    // when it contains media; plain-text commands still resolve their quote.
-    const media = await ctx.media.download(ctx.message, { preferMessage: Boolean(directMedia) });
-    const isVideoSource = media.type === 'video' || (media.type === 'document' && /^video\//i.test(media.mimetype ?? ''));
-    const isVisualSource = media.type === 'image' || media.type === 'sticker'
-      || (media.type === 'document' && /^image\//i.test(media.mimetype ?? ''));
-    const isAudioSource = media.type === 'audio' || (media.type === 'document' && /^audio\//i.test(media.mimetype ?? ''));
+        const media = await measureStage(
+          stages,
+          'downloadSource',
+          () => ctx.media.download(ctx.message, { preferMessage: Boolean(directMedia) }),
+        );
+        sourceBytes += media.buffer?.length ?? 0;
+        const isVideoSource = media.type === 'video' || (media.type === 'document' && /^video\//i.test(media.mimetype ?? ''));
+        const isVisualSource = media.type === 'image' || media.type === 'sticker'
+          || (media.type === 'document' && /^image\//i.test(media.mimetype ?? ''));
+        const isAudioSource = media.type === 'audio' || (media.type === 'document' && /^audio\//i.test(media.mimetype ?? ''));
 
-    if (isVideoSource) {
-      const output = await ctx.media.toChannelSoundSticker(media.buffer, { chatType: ctx.chatType, separateAudio: true });
-      if (!output.audio) {
-        await askForAudio(ctx, media.message);
-        return;
+        if (isVideoSource) {
+          const output = await measureStage(
+            stages,
+            'encodeAudioAndVisual',
+            () => ctx.media.toChannelSoundSticker(media.buffer, { chatType: ctx.chatType, separateAudio: true }),
+          );
+          if (!output.audio) {
+            await askForAudio(ctx, media.message);
+            return;
+          }
+          outputBytes = (output.sticker?.length ?? 0) + (output.audio?.length ?? 0);
+          await measureStage(
+            stages,
+            'sendSoundSticker',
+            () => ctx.media.sendSoundSticker(output.sticker, output.audio, {
+              seconds: output.audioSeconds ?? output.seconds,
+              emoji: '🎵',
+            }),
+          );
+          if (output.stickerTrimmed) await ctx.reply('Visual Sound Sticker otomatis dipotong hingga maksimal 10 detik.');
+          if (output.audioTrimmed) await ctx.reply(`Audio Sound Sticker dipotong hingga maksimal ${output.audioLimitSeconds ?? (ctx.isChannel ? 10 : 45)} detik.`);
+          return;
+        }
+
+        if (isVisualSource) {
+          await askForAudio(ctx, media.message);
+          return;
+        }
+
+        if (!isAudioSource) {
+          throw new Error('Format belum didukung. Gunakan video, gambar, stiker, audio, atau Voice Note.');
+        }
+
+        const visualMessage = getNestedVisual(quotedMessage)
+          ?? pendingVisuals.get(pendingKey(ctx))?.visualMessage;
+        if (!visualMessage) {
+          throw new Error('Audio ditemukan, tetapi tidak ada gambar/stiker/video sumber yang terhubung. Kirim audio sebagai balasan ke media visual, atau mulai dengan .saudio pada media visual terlebih dahulu.');
+        }
+
+        const visual = await measureStage(stages, 'downloadVisual', () => ctx.media.download(visualMessage, { preferMessage: true }));
+        sourceBytes += visual.buffer?.length ?? 0;
+        if (!['image', 'sticker', 'video'].includes(visual.type)
+          && !(visual.type === 'document' && /^(image|video)\//i.test(visual.mimetype ?? ''))) {
+          throw new Error('Media yang dibalas oleh audio bukan gambar, stiker, atau video yang didukung.');
+        }
+
+        const output = await measureStage(
+          stages,
+          'encodeAudioAndVisual',
+          () => ctx.media.toChannelSoundStickerFromBuffers(visual.buffer, media.buffer, { chatType: ctx.chatType }),
+        );
+        outputBytes = (output.sticker?.length ?? 0) + (output.audio?.length ?? 0);
+        await measureStage(
+          stages,
+          'sendSoundSticker',
+          () => ctx.media.sendSoundSticker(output.sticker, output.audio, {
+            seconds: output.audioSeconds ?? output.seconds,
+            emoji: '🎵',
+          }),
+        );
+        pendingVisuals.delete(pendingKey(ctx));
+        if (output.stickerTrimmed) await ctx.reply('Visual Sound Sticker otomatis dipotong hingga maksimal 10 detik.');
+        if (output.audioTrimmed) await ctx.reply(`Audio Sound Sticker dipotong hingga maksimal ${output.audioLimitSeconds ?? (ctx.isChannel ? 10 : 45)} detik.`);
+      } catch (error) {
+        status = 'failed';
+        throw error;
+      } finally {
+        console.info('[SkyVerse media timing]', JSON.stringify({
+          event: 'saudio-command',
+          status,
+          totalMs: Math.max(0, Date.now() - startedAt),
+          sourceBytes,
+          outputBytes,
+          stages,
+        }));
       }
-      await ctx.media.sendSoundSticker(output.sticker, output.audio, {
-        seconds: output.audioSeconds ?? output.seconds,
-        emoji: '🎵',
-      });
-      if (output.stickerTrimmed) await ctx.reply('Visual Sound Sticker otomatis dipotong hingga maksimal 10 detik.');
-      if (output.audioTrimmed) await ctx.reply(`Audio Sound Sticker dipotong hingga maksimal ${output.audioLimitSeconds ?? (ctx.isChannel ? 10 : 45)} detik.`);
-      return;
-    }
-
-    if (isVisualSource) {
-      await askForAudio(ctx, media.message);
-      return;
-    }
-
-    if (!isAudioSource) {
-      throw new Error('Format belum didukung. Gunakan video, gambar, stiker, audio, atau Voice Note.');
-    }
-
-    const visualMessage = getNestedVisual(quotedMessage)
-      ?? pendingVisuals.get(pendingKey(ctx))?.visualMessage;
-    if (!visualMessage) {
-      throw new Error('Audio ditemukan, tetapi tidak ada gambar/stiker/video sumber yang terhubung. Kirim audio sebagai balasan ke media visual, atau mulai dengan .saudio pada media visual terlebih dahulu.');
-    }
-
-    const visual = await ctx.media.download(visualMessage, { preferMessage: true });
-    if (!['image', 'sticker', 'video'].includes(visual.type)
-      && !(visual.type === 'document' && /^(image|video)\//i.test(visual.mimetype ?? ''))) {
-      throw new Error('Media yang dibalas oleh audio bukan gambar, stiker, atau video yang didukung.');
-    }
-
-    const output = await ctx.media.toChannelSoundStickerFromBuffers(visual.buffer, media.buffer, { chatType: ctx.chatType });
-    await ctx.media.sendSoundSticker(output.sticker, output.audio, {
-      seconds: output.audioSeconds ?? output.seconds,
-      emoji: '🎵',
     });
-    pendingVisuals.delete(pendingKey(ctx));
-    if (output.stickerTrimmed) await ctx.reply('Visual Sound Sticker otomatis dipotong hingga maksimal 10 detik.');
-    if (output.audioTrimmed) await ctx.reply(`Audio Sound Sticker dipotong hingga maksimal ${output.audioLimitSeconds ?? (ctx.isChannel ? 10 : 45)} detik.`);
-    });
+  }
   },
 };

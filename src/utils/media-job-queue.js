@@ -20,6 +20,27 @@ const mediaQueue = createFairMessageQueue({
   concurrency: 2,
   maxPending: MAX_MEDIA_JOBS,
   maxPendingPerChat: MAX_MEDIA_JOBS_PER_CHAT,
+  onTaskStart: (job, chatId, metrics) => {
+    if (job?.ctx?.command?.name !== 'saudio') return;
+    console.info('[SkyVerse media timing]', JSON.stringify({
+      event: 'saudio-media-queue',
+      chatId,
+      queueWaitMs: metrics.queueWaitMs,
+      activeWorkers: metrics.activeWorkers,
+      pendingMessages: metrics.pendingMessages,
+    }));
+  },
+  onTaskComplete: (job, chatId, metrics) => {
+    if (job?.ctx?.command?.name !== 'saudio') return;
+    console.info('[SkyVerse media timing]', JSON.stringify({
+      event: 'saudio-media-queue-complete',
+      chatId,
+      queueWaitMs: metrics.queueWaitMs,
+      executionMs: metrics.executionMs,
+      ok: metrics.ok,
+      failed: metrics.failed,
+    }));
+  },
   run: async (job) => {
     const { ctx, task } = job;
     try {

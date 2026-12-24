@@ -99,8 +99,37 @@ function appendBounded(current, chunk) {
   return next.length > MAX_PROCESS_LOG_BYTES ? next.slice(-MAX_PROCESS_LOG_BYTES) : next;
 }
 
-export async function runProcess(command, args, { timeoutMs = PROCESS_TIMEOUT_MS, queueWaitTimeoutMs = 30_000 } = {}) {
-  await acquireProcessSlot({ waitTimeoutMs: queueWaitTimeoutMs });
+export async function runProcess(command, args, {
+  timeoutMs = PROCESS_TIMEOUT_MS,
+  queueWaitTimeoutMs = 30_000,
+  metricLabel = null,
+  onMetrics,
+} = {}) {
+  const queuedAt = Date.now();
+  let queueWaitMs = 0;
+  const reportMetrics = (status, executionMs = 0) => {
+    if (typeof onMetrics !== 'function') return;
+    try {
+      onMetrics(Object.freeze({
+        command,
+        label: typeof metricLabel === 'string' ? metricLabel : null,
+        queueWaitMs,
+        executionMs,
+        totalMs: queueWaitMs + executionMs,
+        status,
+      }));
+    } catch {}
+  };
+
+  try {
+    await acquireProcessSlot({ waitTimeoutMs: queueWaitTimeoutMs });
+    queueWaitMs = Math.max(0, Date.now() - queuedAt);
+  } catch (error) {
+    queueWaitMs = Math.max(0, Date.now() - queuedAt);
+    reportMetrics('queue_failed');
+    throw error;
+  }
+
   return new Promise((resolve, reject) => {
     let child;
     let settled = false;
@@ -108,6 +137,7 @@ export async function runProcess(command, args, { timeoutMs = PROCESS_TIMEOUT_MS
     let stdout = '';
     let stderr = '';
     let killTimer = null;
+    const processStartedAt = Date.now();
 
     const timeout = setTimeout(() => {
       timedOut = true;
@@ -116,39 +146,41 @@ export async function runProcess(command, args, { timeoutMs = PROCESS_TIMEOUT_MS
       killTimer.unref?.();
     }, timeoutMs);
 
-    const finish = (callback, value) => {
+    const finish = (callback, value, status) => {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
       if (killTimer) clearTimeout(killTimer);
+      const executionMs = Math.max(0, Date.now() - processStartedAt);
       releaseProcessSlot();
+      reportMetrics(status, executionMs);
       callback(value);
     };
 
     try {
       child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (error) {
-      finish(reject, new Error(command + ' tidak tersedia: ' + error.message));
+      finish(reject, new Error(command + ' tidak tersedia: ' + error.message), 'spawn_failed');
       return;
     }
 
     child.stdout.on('data', (chunk) => { stdout = appendBounded(stdout, chunk); });
     child.stderr.on('data', (chunk) => { stderr = appendBounded(stderr, chunk); });
     child.once('error', (error) => {
-      finish(reject, new Error(command + ' tidak tersedia: ' + error.message));
+      finish(reject, new Error(command + ' tidak tersedia: ' + error.message), 'spawn_failed');
     });
     child.once('close', (code, signal) => {
       const out = stdout.trim();
       const err = stderr.trim();
       if (timedOut) {
-        finish(reject, new Error(command + ' melewati batas waktu ' + Math.ceil(timeoutMs / 1000) + ' detik dan dihentikan.'));
+        finish(reject, new Error(command + ' melewati batas waktu ' + Math.ceil(timeoutMs / 1000) + ' detik dan dihentikan.'), 'timeout');
         return;
       }
       if (code === 0) {
-        finish(resolve, { stdout: out, stderr: err });
+        finish(resolve, { stdout: out, stderr: err }, 'success');
         return;
       }
-      finish(reject, new Error(command + ' gagal (' + (code ?? signal) + '): ' + (err || out || 'unknown error')));
+      finish(reject, new Error(command + ' gagal (' + (code ?? signal) + '): ' + (err || out || 'unknown error')), 'failed');
     });
   });
 }
@@ -724,118 +756,156 @@ const SOUND_STICKER_MAX_BYTES = 500 * 1024;
 
 // Profile the animated visual loop separately from its audio. Lower WebP quality
 // first at 512px/source FPS; use FPS, denoising/decimation, then resolution later.
-export function soundStickerProfiles(duration, { audioDuration = duration, sourceFps = 30 } = {}) {
+export function soundStickerProfiles(duration, { sourceFps = 30 } = {}) {
   const safeDuration = Math.max(0.1, Math.min(
     MAX_ANIMATED_STICKER_SECONDS,
     Number(duration) || MAX_ANIMATED_STICKER_SECONDS,
   ));
-  const safeAudioDuration = Math.max(0, Number(audioDuration) || 0);
-  const baseFps = frameRateForStickerDuration(safeDuration, sourceFps);
-  const profiles = [85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35]
-    .map((quality) => ({ size: 512, fps: baseFps, quality, economy: false }));
-  for (const fps of [...new Set([baseFps - 2, baseFps - 4, baseFps - 6].map((value) => Math.max(1, value)))]) {
-    profiles.push({ size: 512, fps, quality: 35, economy: false });
-  }
-  if (safeAudioDuration > 15) {
-    profiles.push(
-      { size: 512, fps: Math.min(15, baseFps), quality: 35, economy: true },
-      { size: 480, fps: Math.min(15, baseFps), quality: 32, economy: true },
-      { size: 420, fps: Math.min(15, baseFps), quality: 30, economy: true },
-      { size: 384, fps: Math.min(15, baseFps), quality: 28, economy: true },
-    );
-  }
-  for (const size of [480, 420, 384, 320, 256]) {
-    profiles.push({ size, fps: Math.max(1, Math.min(18, baseFps - 4)), quality: size <= 320 ? 22 : 28, economy: false });
-  }
-  return profiles;
+  const baseFps = Math.max(1, Math.min(
+    12,
+    frameRateForStickerDuration(safeDuration, sourceFps),
+  ));
+  return [
+    { size: 320, fps: baseFps, quality: 40, compressionLevel: 0, mode: 'fast' },
+    { size: 256, fps: Math.max(1, Math.min(9, baseFps)), quality: 28, compressionLevel: 0, mode: 'fallback' },
+    { size: 224, fps: Math.max(1, Math.min(7, baseFps)), quality: 22, compressionLevel: 0, mode: 'emergency' },
+  ];
 }
 
-function soundStickerFilter(fps, size = 512, { economy = false } = {}) {
-  const filters = [
-    "scale=" + size + ":" + size + ":force_original_aspect_ratio=increase:flags=lanczos",
-    "crop=" + size + ":" + size,
-    "fps=" + fps,
-  ];
-  if (economy) filters.push("hqdn3d=1.2:1.0:2.4:2.0", "mpdecimate");
-  filters.push("setsar=1", "unsharp=5:5:0.35:5:5:0.0", "format=yuva420p");
-  return filters.join(",");
+function soundStickerFilter(fps, size) {
+  return [
+    'scale=' + size + ':' + size + ':force_original_aspect_ratio=increase:flags=fast_bilinear',
+    'crop=' + size + ':' + size,
+    'fps=' + fps,
+    'setsar=1',
+    'format=yuva420p',
+  ].join(',');
 }
 
 export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
   maxBytes = SOUND_STICKER_MAX_BYTES,
-  audioDuration = seconds,
   sourceFps = 30,
-  buildInputArgs = () => ["-i", inputPath],
+  buildInputArgs = () => ['-i', inputPath],
+  onProcessMetrics,
 } = {}) {
-  const profiles = soundStickerProfiles(seconds, { audioDuration, sourceFps });
-  const probePath = outputPath + ".probe.webp";
-  const probeDuration = Math.min(2, seconds);
+  const profiles = soundStickerProfiles(seconds, { sourceFps });
+  const probePath = outputPath + '.probe.webp';
+  const probeDuration = Math.min(0.75, seconds);
   const deadline = Date.now() + MEDIA_OPERATION_TIMEOUTS.soundStickerMs;
-  let startIndex = 0;
   let probeBytes = null;
   let estimatedBytes = null;
+  let selectedProfileIndex = 1;
+  let lastOutputBytes = 0;
+  let fullRenderAttempts = 0;
 
-  const render = async (profile, duration, targetPath, byteLimit) => {
+  const render = async (profile, duration, targetPath, byteLimit, metricLabel) => {
     const remainingMs = deadline - Date.now();
-    if (remainingMs <= 0) throw new Error("Pemrosesan Sound Sticker melewati batas waktu total 60 detik.");
+    if (remainingMs <= 0) {
+      throw new Error('Pemrosesan Sound Sticker melewati batas waktu total 60 detik.');
+    }
     await rm(targetPath, { force: true }).catch(() => {});
     const args = [
-      "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+      '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+      '-filter_threads', '1',
       ...buildInputArgs(profile),
-      "-t", String(duration),
-      "-map", "0:v:0", "-an",
-      "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
-      "-vf", soundStickerFilter(profile.fps, profile.size, { economy: profile.economy }),
-      "-c:v", "libwebp", "-lossless", "0", "-q:v", String(profile.quality),
-      "-compression_level", "1", "-preset", "picture",
-      ...(profile.economy ? ["-vsync", "0"] : []),
-      "-loop", "0", "-fs", String(byteLimit + 1), "-f", "webp", targetPath,
+      '-t', String(duration),
+      '-map', '0:v:0', '-an', '-sn', '-dn',
+      '-map_metadata', '-1', '-map_chapters', '-1',
+      '-vf', soundStickerFilter(profile.fps, profile.size),
+      '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(profile.quality),
+      '-compression_level', String(profile.compressionLevel),
+      '-threads', '1',
+      '-loop', '0', '-fs', String(byteLimit + 1), '-f', 'webp', targetPath,
     ];
-    await runProcess("ffmpeg", args, {
-      timeoutMs: Math.min(15_000, remainingMs),
-      queueWaitTimeoutMs: Math.min(MEDIA_OPERATION_TIMEOUTS.mediaQueueWaitMs, remainingMs),
-    });
+
+    try {
+      await runProcess('ffmpeg', args, {
+        timeoutMs: Math.min(20_000, remainingMs),
+        queueWaitTimeoutMs: Math.min(MEDIA_OPERATION_TIMEOUTS.mediaQueueWaitMs, remainingMs),
+        metricLabel,
+        onMetrics: onProcessMetrics,
+      });
+    } catch (error) {
+      const size = await stat(targetPath).then((item) => item.size).catch(() => 0);
+      if (size > byteLimit) {
+        lastOutputBytes = size;
+        return null;
+      }
+      throw error;
+    }
+
     const size = await stat(targetPath).then((item) => item.size).catch(() => 0);
+    lastOutputBytes = size;
     if (!size || size > byteLimit) return null;
-    const output = await readFileBounded(targetPath, byteLimit, "Sound sticker");
-    if (!isAnimatedWebp(output)) throw new Error("FFmpeg tidak menghasilkan animasi WebP yang valid.");
+    const output = await readFileBounded(targetPath, byteLimit, 'Sound sticker');
+    if (!isAnimatedWebp(output)) {
+      throw new Error('FFmpeg tidak menghasilkan animasi WebP yang valid.');
+    }
     return output;
   };
 
   try {
-    // Probe only the opening two seconds; use its byte rate to choose the
-    // first full-render quality instead of encoding the entire clip repeatedly.
-    const sample = await render(profiles[0], probeDuration, probePath, maxBytes * 4);
-    if (sample) {
-      probeBytes = sample.length;
-      estimatedBytes = Math.ceil((probeBytes / probeDuration) * seconds);
-      if (estimatedBytes <= maxBytes * 0.80) startIndex = 0;
-      else if (estimatedBytes <= maxBytes) startIndex = 1;
-      else if (estimatedBytes <= maxBytes * 1.20) startIndex = 2;
-      else if (estimatedBytes <= maxBytes * 1.45) startIndex = 3;
-      else startIndex = 4;
+    // Encode a short, low-resolution sample once. It selects the full-render
+    // profile before the complete clip is encoded; it never triggers a quality ladder.
+    const sampleLimit = Math.max(
+      16 * 1024,
+      Math.min(
+        Math.floor(maxBytes * 0.30),
+        Math.ceil((maxBytes * probeDuration / seconds) * 1.8),
+      ),
+    );
+    try {
+      const sample = await render(
+        profiles[0],
+        probeDuration,
+        probePath,
+        sampleLimit,
+        'sound-sticker-visual-sample',
+      );
+      if (sample) {
+        probeBytes = sample.length;
+        estimatedBytes = Math.ceil((probeBytes / probeDuration) * seconds * 1.2);
+        selectedProfileIndex = estimatedBytes <= maxBytes * 0.62 ? 0 : 1;
+      } else {
+        selectedProfileIndex = 2;
+      }
+    } finally {
+      await rm(probePath, { force: true }).catch(() => {});
     }
-  } catch {
-    // Probe is advisory. A full render still determines the actual result.
-    startIndex = 0;
+
+    // One selected full render plus at most one lower-cost fallback.
+    for (let index = selectedProfileIndex; index < Math.min(profiles.length, selectedProfileIndex + 2); index += 1) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) break;
+      fullRenderAttempts += 1;
+      const sticker = await render(
+        profiles[index],
+        seconds,
+        outputPath,
+        maxBytes,
+        'sound-sticker-visual-full-' + profiles[index].mode,
+      );
+      if (sticker) {
+        return {
+          sticker,
+          profile: profiles[index],
+          probeBytes,
+          estimatedBytes,
+          attempts: fullRenderAttempts,
+          selectedProfileIndex,
+          lastOutputBytes,
+        };
+      }
+    }
   } finally {
     await rm(probePath, { force: true }).catch(() => {});
   }
 
-  for (let index = startIndex; index < profiles.length; index += 1) {
-    if (deadline - Date.now() <= 0) break;
-    const profile = profiles[index];
-    try {
-      const sticker = await render(profile, seconds, outputPath, maxBytes);
-      if (sticker) return { sticker, profile, probeBytes, estimatedBytes, attempts: index - startIndex + 1 };
-    } catch (error) {
-      const oversized = await stat(outputPath).then((item) => item.size > maxBytes).catch(() => false);
-      if (oversized) continue;
-      if (/melewati batas waktu|antrean pemrosesan media terlalu lama/i.test(error?.message ?? "")) break;
-      throw error;
-    }
-  }
-  throw new Error("Pemrosesan Sound Sticker mencapai batas waktu total 60 detik atau media terlalu kompleks. Command dihentikan agar antrean bot tetap responsif.");
+  throw new Error(
+    'Sound Sticker tidak muat dalam batas 500 KB setelah maksimal dua render cepat '
+    + '(hasil terakhir ' + Math.ceil(lastOutputBytes / 1024) + ' KB). '
+    + 'Coba video dengan gerakan lebih sederhana atau durasi visual lebih pendek.',
+  );
 }
 
 export async function toSoundSticker(buffer, { chatType = "private", separateAudio = false } = {}) {
