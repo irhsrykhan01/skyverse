@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { streamToBuffer } from '../utils/stream-buffer.js';
-import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -214,7 +213,6 @@ try {
   );
   assert.equal(fixtureDecodedFrameCount, 100, 'Animated WebP fixture must decode all frames.');
   const oversizedWebp = await readFile(animatedWebpPath);
-  const finalAudioHash = createHash('sha256').update(originalOgg).digest('base64');
 
   // Regular sticker: update only pack name and publisher; retain unrelated fields.
   const regularSource = await addExif(oversizedWebp, {
@@ -240,7 +238,7 @@ try {
   assert.equal(regularMetadata['custom-preserved-field'], 'keep-me');
   assert.equal(Object.hasOwn(regularMetadata, 'sound-sha256'), false, 'Regular stickers must not gain a sound hash.');
 
-  // Sound sticker with a hash: preserve the field and refresh it to the exact final audio bytes.
+  // Sound sticker with an old hash: remove it while updating the watermark.
   const soundWithHashSource = await addExif(oversizedWebp, {
     packname: 'Original sound pack',
     author: 'Original sound author',
@@ -256,16 +254,16 @@ try {
   const soundWithHashWatermarked = await addExif(soundWithHashSource, {
     packname: 'Updated sound pack',
     author: 'Updated sound author',
-    soundSha256: finalAudioHash,
   });
   const soundWithHashMetadata = await readStickerMetadata(soundWithHashWatermarked);
   assert.equal(soundWithHashMetadata['sticker-pack-name'], 'Updated sound pack');
   assert.equal(soundWithHashMetadata['sticker-pack-publisher'], 'Updated sound author');
   assert.equal(soundWithHashMetadata['sticker-pack-id'], 'sound-pack-id');
-  assert.equal(soundWithHashMetadata['sound-sha256'], finalAudioHash);
+  assert.equal(Object.hasOwn(soundWithHashMetadata, 'sound-sha256'), false,
+    'Watermarking must remove sound-sha256 because it can disable sound playback.');
   assert.equal(soundWithHashMetadata['custom-preserved-field'], 'keep-sound-field');
 
-  // Sound sticker without a hash: watermarking must add the hash of its paired audio.
+  // Sound sticker without a hash: watermarking must leave it absent.
   const soundWithoutHashSource = await addExif(oversizedWebp, {
     packname: 'Original no-hash pack',
     author: 'Original no-hash author',
@@ -279,12 +277,11 @@ try {
   const soundWithoutHashWatermarked = await addExif(soundWithoutHashSource, {
     packname: 'Updated no-hash pack',
     author: 'Updated no-hash author',
-    soundSha256: finalAudioHash,
   });
   const soundWithoutHashMetadata = await readStickerMetadata(soundWithoutHashWatermarked);
   assert.equal(soundWithoutHashMetadata['sticker-pack-name'], 'Updated no-hash pack');
-  assert.equal(soundWithoutHashMetadata['sound-sha256'], finalAudioHash,
-    'Watermarking a sound sticker without a prior hash must add the exact paired audio hash.');
+  assert.equal(Object.hasOwn(soundWithoutHashMetadata, 'sound-sha256'), false,
+    'Watermarking must not invent sound-sha256.');
 
   // Ensure the libwebp animation recompression path restores source metadata and the final audio hash.
   const oversizedSoundWebp = await addExif(oversizedWebp, {
@@ -304,14 +301,14 @@ try {
   const compressedWebp = await ensureStickerWebpSize(oversizedSoundWebp, {
     packname: 'SkyVerse Test',
     author: 'SkyVerse CI',
-    soundSha256: finalAudioHash,
   });
   assert.ok(compressedWebp.length <= 500 * 1024, 'Animated WebP must fit the sound sticker limit.');
   assert.equal(compressedWebp.subarray(0, 4).toString('ascii'), 'RIFF');
   assert.equal(compressedWebp.subarray(8, 12).toString('ascii'), 'WEBP');
   const compressedMetadata = await readStickerMetadata(compressedWebp);
   assert.equal(compressedMetadata['sticker-pack-id'], 'compressed-sound-id');
-  assert.equal(compressedMetadata['sound-sha256'], finalAudioHash, 'Animated WebP recompression must not retain a stale audio hash.');
+  assert.equal(Object.hasOwn(compressedMetadata, 'sound-sha256'), false,
+    'Animated WebP recompression must keep sound-sha256 absent.');
   assert.equal(compressedMetadata['custom-preserved-field'], 'survives-libwebp');
   assert.equal(compressedMetadata['sticker-pack-name'], 'SkyVerse Test');
   assert.equal(compressedMetadata['sticker-pack-publisher'], 'SkyVerse CI');
@@ -345,7 +342,7 @@ try {
   assert.equal(optimizedAnimation.frameCount, originalAnimation.frameCount, 'Animation container frame count must be preserved.');
   assert.equal(optimizedDecodedFrameCount, originalDecodedFrameCount, 'Decoded animation frame count must be preserved.');
 
-  console.log('Sticker watermark media integration passed: regular metadata, sound metadata with/without hash, metadata preservation through WebP recompression, OGG Opus passthrough, M4A conversion, oversized Opus compression, and native sound-sticker send payload.');
+  console.log('Sticker watermark media integration passed: regular metadata, sound metadata hash removal, metadata preservation through WebP recompression, OGG Opus passthrough, M4A conversion, oversized Opus compression, and native sound-sticker send payload.');
 
 } finally {
   await rm(directory, { recursive: true, force: true }).catch(() => {});
