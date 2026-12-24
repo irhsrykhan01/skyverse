@@ -1,3 +1,4 @@
+import nodeAssert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { createCommandRegistry } from '../commands/registry.js';
 import { getDirectMediaContent } from '../commands/sticker-media/saudio.js';
@@ -163,7 +164,7 @@ const strippedSoundStickerQuote = {
     quotedMessage: { stickerMessage: { url: 'https://example.invalid/sticker.webp', mimetype: 'image/webp' } },
   } } },
 };
-assert.equal(getAudioStickerParts(strippedSoundStickerQuote), null, 'A WhatsApp quote without its embedded audio must not be misidentified as a sound sticker.');
+nodeAssert.equal(getAudioStickerParts(strippedSoundStickerQuote), null, 'A WhatsApp quote without its embedded audio must not be misidentified as a sound sticker.');
 const cachedOriginalSoundSticker = {
   stickerMessage: {
     url: 'https://example.invalid/sticker.webp',
@@ -174,7 +175,7 @@ const cachedOriginalSoundSticker = {
 const recoveredSoundSticker = getAudioStickerParts({
   message: { extendedTextMessage: { contextInfo: { quotedMessage: cachedOriginalSoundSticker } } },
 });
-assert.equal(recoveredSoundSticker?.audioMessage?.seconds, 7, 'A cached original sound sticker must retain its embedded audio after the quote strips it.');
+nodeAssert.equal(recoveredSoundSticker?.audioMessage?.seconds, 7, 'A cached original sound sticker must retain its embedded audio after the quote strips it.');
 assert(audioStickerParts?.stickerMessage?.stickerEmoji === '🎶', 'Sticker watermark must detect the visual payload of an audio sticker.');
 assert(audioStickerParts?.audioMessage?.seconds === 7, 'Sticker watermark must retain the embedded audio payload and duration.');
 const watermarkStickerBytes = Buffer.from('RIFF-watermarked-webp');
@@ -695,7 +696,6 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-assert.equal = (actual, expected, message) => assert(actual === expected, message);
 
 const config = loadConfig({});
 const registry = await createCommandRegistry();
@@ -1055,8 +1055,8 @@ try {
   const gameRewardDuplicate = economy.addCoinsOnce(p1, 7, 'game:smoke:win', gameRewardKey);
   assert(gameRewardFirst.ok && gameRewardFirst.added === 7, 'First idempotent game reward credit failed.');
   assert(!gameRewardDuplicate.ok && gameRewardDuplicate.duplicate, 'Duplicate game reward claim was not rejected.');
-  assert.equal(economy.getWallet(p1).coins, gameRewardBefore + 7, 'Duplicate game reward claim credited Coin more than once.');
-  assert.equal(economyDatabase.get('SELECT COUNT(*) AS count FROM economy_transactions WHERE idempotency_key=?', [gameRewardKey]).count, 1, 'Idempotent game reward ledger contains more than one claim.');
+  nodeAssert.equal(economy.getWallet(p1).coins, gameRewardBefore + 7, 'Duplicate game reward claim credited Coin more than once.');
+  nodeAssert.equal(economyDatabase.get('SELECT COUNT(*) AS count FROM economy_transactions WHERE idempotency_key=?', [gameRewardKey]).count, 1, 'Idempotent game reward ledger contains more than one claim.');
 
   const rollbackGameRewardKey = 'smoke:game-reward:rollback';
   const rollbackGameRewardBefore = economy.getWallet(p1).coins;
@@ -1066,9 +1066,9 @@ try {
   catch (error) { gameRewardRollbackObserved = /forced game reward ledger failure/i.test(error?.message ?? ''); }
   economyDatabase.exec('DROP TRIGGER smoke_abort_game_reward');
   assert(gameRewardRollbackObserved, 'Game reward ledger failure was not surfaced.');
-  assert.equal(economy.getWallet(p1).coins, rollbackGameRewardBefore, 'Failed game reward credit did not roll back the Coin balance.');
-  assert.equal(economy.addCoinsOnce(p1, 11, 'game:smoke:win', rollbackGameRewardKey).ok, true, 'Game reward could not be retried after transaction rollback.');
-  assert.equal(economy.getWallet(p1).coins, rollbackGameRewardBefore + 11, 'Retried game reward did not credit exactly once.');
+  nodeAssert.equal(economy.getWallet(p1).coins, rollbackGameRewardBefore, 'Failed game reward credit did not roll back the Coin balance.');
+  nodeAssert.equal(economy.addCoinsOnce(p1, 11, 'game:smoke:win', rollbackGameRewardKey).ok, true, 'Game reward could not be retried after transaction rollback.');
+  nodeAssert.equal(economy.getWallet(p1).coins, rollbackGameRewardBefore + 11, 'Retried game reward did not credit exactly once.');
 
   const hourly = economy.claimHourly(p1, Date.now());
   assert(hourly.ok && hourly.amount === 25, 'Hourly claim contract failed.');
@@ -1094,10 +1094,10 @@ try {
   economyDatabase.exec('UPDATE users SET coins=0 WHERE jid=?', [raceSender]);
   assert(economy.addCoins(raceSender, 1000, 'smoke:transfer-race').ok, 'Transfer race sender funding failed.');
   const raceTransfers = Array.from({ length: 25 }, () => economy.transfer(raceSender, raceReceiver, 100));
-  assert.equal(raceTransfers.filter((entry) => entry.ok).length, 10, 'Concurrent-style transfers overspent the sender wallet.');
-  assert.equal(economy.getWallet(raceSender).coins, 0, 'Transfer race sender balance is inconsistent.');
-  assert.equal(economy.getWallet(raceReceiver).coins, 1100, 'Transfer race recipient balance is inconsistent.');
-  assert.equal(
+  nodeAssert.equal(raceTransfers.filter((entry) => entry.ok).length, 10, 'Concurrent-style transfers overspent the sender wallet.');
+  nodeAssert.equal(economy.getWallet(raceSender).coins, 0, 'Transfer race sender balance is inconsistent.');
+  nodeAssert.equal(economy.getWallet(raceReceiver).coins, 1100, 'Transfer race recipient balance is inconsistent.');
+  nodeAssert.equal(
     economyDatabase.get("SELECT COUNT(*) AS count FROM economy_transactions WHERE user_jid=? AND type='transfer_out'", [raceSender]).count,
     10,
     'Transfer race ledger entries do not match successful transfers.',
@@ -1115,9 +1115,9 @@ try {
   catch (error) { transferRollbackObserved = /forced transfer ledger failure/i.test(error?.message ?? ''); }
   economyDatabase.exec('DROP TRIGGER smoke_abort_transfer_in');
   assert(transferRollbackObserved, 'Transfer ledger failure was not surfaced.');
-  assert.equal(economy.getWallet(rollbackSender).coins, 500, 'Failed transfer did not roll back sender debit.');
-  assert.equal(economy.getWallet(rollbackReceiver).coins, 100, 'Failed transfer did not roll back recipient credit.');
-  assert.equal(economyDatabase.get("SELECT COUNT(*) AS count FROM economy_transactions WHERE user_jid=? AND type='transfer_out'", [rollbackSender]).count, 0, 'Failed transfer left a partial ledger entry.');
+  nodeAssert.equal(economy.getWallet(rollbackSender).coins, 500, 'Failed transfer did not roll back sender debit.');
+  nodeAssert.equal(economy.getWallet(rollbackReceiver).coins, 100, 'Failed transfer did not roll back recipient credit.');
+  nodeAssert.equal(economyDatabase.get("SELECT COUNT(*) AS count FROM economy_transactions WHERE user_jid=? AND type='transfer_out'", [rollbackSender]).count, 0, 'Failed transfer left a partial ledger entry.');
 
   const shopRollbackUser = 'smoke-shop-rollback@s.whatsapp.net';
   economy.getWallet(shopRollbackUser);
@@ -1130,16 +1130,16 @@ try {
   economyDatabase.exec('DROP TRIGGER smoke_abort_shop_ledger');
   const shopRollbackAfter = economy.getWallet(shopRollbackUser);
   assert(shopRollbackObserved, 'Shop ledger failure was not surfaced.');
-  assert.equal(shopRollbackAfter.coins, shopRollbackBefore.coins, 'Failed shop purchase did not roll back Coin debit.');
-  assert.equal(shopRollbackAfter.bonusLimit, shopRollbackBefore.bonusLimit, 'Failed shop purchase did not roll back bonus Limit credit.');
+  nodeAssert.equal(shopRollbackAfter.coins, shopRollbackBefore.coins, 'Failed shop purchase did not roll back Coin debit.');
+  nodeAssert.equal(shopRollbackAfter.bonusLimit, shopRollbackBefore.bonusLimit, 'Failed shop purchase did not roll back bonus Limit credit.');
 
   const redeemRaceCode = 'SMOKERACE';
   const redeemRaceUsers = ['smoke-redeem-race-a@s.whatsapp.net', 'smoke-redeem-race-b@s.whatsapp.net'];
   assert(economy.createCode({ code: redeemRaceCode, amount: 75, maxUses: 1, createdBy: 'owner' }).ok, 'Redeem race fixture could not be created.');
   const redeemRaceResults = redeemRaceUsers.map((userId) => economy.redeem(userId, redeemRaceCode));
-  assert.equal(redeemRaceResults.filter((entry) => entry.ok).length, 1, 'A single-use redeem code was redeemed more than once.');
-  assert.equal(economyDatabase.get('SELECT uses FROM economy_redeem_codes WHERE code=?', [redeemRaceCode]).uses, 1, 'Redeem code usage count diverged from successful claims.');
-  assert.equal(economyDatabase.get('SELECT COUNT(*) AS count FROM economy_redeem_uses WHERE code=?', [redeemRaceCode]).count, 1, 'Redeem usage ledger contains duplicate claims.');
+  nodeAssert.equal(redeemRaceResults.filter((entry) => entry.ok).length, 1, 'A single-use redeem code was redeemed more than once.');
+  nodeAssert.equal(economyDatabase.get('SELECT uses FROM economy_redeem_codes WHERE code=?', [redeemRaceCode]).uses, 1, 'Redeem code usage count diverged from successful claims.');
+  nodeAssert.equal(economyDatabase.get('SELECT COUNT(*) AS count FROM economy_redeem_uses WHERE code=?', [redeemRaceCode]).count, 1, 'Redeem usage ledger contains duplicate claims.');
 
   const redeemRollbackCode = 'SMOKEROLLBACK';
   const redeemRollbackUser = 'smoke-redeem-rollback@s.whatsapp.net';
@@ -1152,9 +1152,9 @@ try {
   catch (error) { redeemRollbackObserved = /forced redeem ledger failure/i.test(error?.message ?? ''); }
   economyDatabase.exec('DROP TRIGGER smoke_abort_redeem_ledger');
   assert(redeemRollbackObserved, 'Redeem ledger failure was not surfaced.');
-  assert.equal(economy.getWallet(redeemRollbackUser).coins, redeemRollbackBefore, 'Failed redeem did not roll back the Coin credit.');
-  assert.equal(economyDatabase.get('SELECT uses FROM economy_redeem_codes WHERE code=?', [redeemRollbackCode]).uses, 0, 'Failed redeem consumed a code use.');
-  assert.equal(economyDatabase.get('SELECT COUNT(*) AS count FROM economy_redeem_uses WHERE code=?', [redeemRollbackCode]).count, 0, 'Failed redeem left a usage ledger entry.');
+  nodeAssert.equal(economy.getWallet(redeemRollbackUser).coins, redeemRollbackBefore, 'Failed redeem did not roll back the Coin credit.');
+  nodeAssert.equal(economyDatabase.get('SELECT uses FROM economy_redeem_codes WHERE code=?', [redeemRollbackCode]).uses, 0, 'Failed redeem consumed a code use.');
+  nodeAssert.equal(economyDatabase.get('SELECT COUNT(*) AS count FROM economy_redeem_uses WHERE code=?', [redeemRollbackCode]).count, 0, 'Failed redeem left a usage ledger entry.');
   const cappedUser = 'smoke-cap@s.whatsapp.net';
   economy.getWallet(cappedUser);
   economyDatabase.exec('UPDATE users SET coins=? WHERE jid=?', [Number.MAX_SAFE_INTEGER - 5, cappedUser]);
@@ -1217,9 +1217,9 @@ try {
     now: atomicGameNow + 1,
   });
   assert(atomicWin.ok && atomicWin.credit.ok, 'Atomic game win did not complete with a Coin reward.');
-  assert.equal(atomicWin.score.points, 10, 'Atomic game score was not committed.');
-  assert.equal(economy.getWallet(atomicGameUser).coins, atomicGameBefore + 17, 'Atomic game Coin reward was not committed.');
-  assert.equal(economyRepositories.games.getSession('smoke-atomic-game@g.us', { includeExpired: true }), null, 'Atomic game session was not consumed.');
+  nodeAssert.equal(atomicWin.score.points, 10, 'Atomic game score was not committed.');
+  nodeAssert.equal(economy.getWallet(atomicGameUser).coins, atomicGameBefore + 17, 'Atomic game Coin reward was not committed.');
+  nodeAssert.equal(economyRepositories.games.getSession('smoke-atomic-game@g.us', { includeExpired: true }), null, 'Atomic game session was not consumed.');
   const duplicateAtomicWin = economyRepositories.games.completeWin({
     chatId: 'smoke-atomic-game@g.us',
     messageId: 'ATOMIC-GAME-MSG',
@@ -1229,8 +1229,8 @@ try {
     now: atomicGameNow + 2,
   });
   assert(!duplicateAtomicWin.ok, 'A completed game session awarded a duplicate reward.');
-  assert.equal(economy.getWallet(atomicGameUser).coins, atomicGameBefore + 17, 'Duplicate game completion changed the Coin balance.');
-  assert.equal(economyDatabase.get("SELECT wins FROM game_scores WHERE user_jid=? AND game='quiz'", [atomicGameUser]).wins, 1, 'Duplicate game completion incremented the score twice.');
+  nodeAssert.equal(economy.getWallet(atomicGameUser).coins, atomicGameBefore + 17, 'Duplicate game completion changed the Coin balance.');
+  nodeAssert.equal(economyDatabase.get("SELECT wins FROM game_scores WHERE user_jid=? AND game='quiz'", [atomicGameUser]).wins, 1, 'Duplicate game completion incremented the score twice.');
 
   const rollbackGameUser = 'smoke-atomic-game-rollback@s.whatsapp.net';
   economy.getWallet(rollbackGameUser);
@@ -1263,8 +1263,8 @@ try {
   economyDatabase.exec('DROP TRIGGER smoke_abort_game_reward');
   assert(atomicGameRewardRollbackObserved, 'Game reward ledger failure was not surfaced.');
   assert(economyRepositories.games.getSession('smoke-atomic-game-rollback@g.us', { includeExpired: true }), 'Failed game reward transaction deleted the active session.');
-  assert.equal(economy.getWallet(rollbackGameUser).coins, rollbackGameBalance, 'Failed game reward transaction changed the Coin balance.');
-  assert.equal(economyDatabase.get("SELECT COUNT(*) AS count FROM game_scores WHERE user_jid=? AND game='quiz'", [rollbackGameUser]).count, 0, 'Failed game reward transaction partially committed the score.');
+  nodeAssert.equal(economy.getWallet(rollbackGameUser).coins, rollbackGameBalance, 'Failed game reward transaction changed the Coin balance.');
+  nodeAssert.equal(economyDatabase.get("SELECT COUNT(*) AS count FROM game_scores WHERE user_jid=? AND game='quiz'", [rollbackGameUser]).count, 0, 'Failed game reward transaction partially committed the score.');
   const retriedAtomicWin = economyRepositories.games.completeWin({
     chatId: 'smoke-atomic-game-rollback@g.us',
     messageId: 'ATOMIC-GAME-ROLLBACK-MSG',
@@ -1274,7 +1274,7 @@ try {
     now: rollbackGameNow + 2,
   });
   assert(retriedAtomicWin.ok && retriedAtomicWin.credit.ok, 'Game win could not be retried after an atomic rollback.');
-  assert.equal(economy.getWallet(rollbackGameUser).coins, rollbackGameBalance + 17, 'Retried game reward did not credit exactly once.');
+  nodeAssert.equal(economy.getWallet(rollbackGameUser).coins, rollbackGameBalance + 17, 'Retried game reward did not credit exactly once.');
 
   await economy.persist();
 } finally {
