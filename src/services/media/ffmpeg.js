@@ -798,6 +798,15 @@ export function selectSoundStickerProfileIndex({ sampleBytes, estimatedBytes, ma
   return Number.isFinite(estimatedBytes) && estimatedBytes <= maxBytes * 0.62 ? 0 : 1;
 }
 
+// Start with the sample-selected profile, then keep every lower-cost fallback
+// reachable. In particular, a fast-profile selection must still reach emergency.
+export function soundStickerProfileAttemptIndexes(selectedProfileIndex, profileCount = 3) {
+  const count = Number.isInteger(profileCount) ? Math.max(0, profileCount) : 0;
+  const requestedStart = Number.isInteger(selectedProfileIndex) ? selectedProfileIndex : 1;
+  const start = Math.max(0, Math.min(requestedStart, count));
+  return Array.from({ length: count - start }, (_, offset) => start + offset);
+}
+
 function soundStickerFilter(fps, size) {
   return [
     'scale=' + size + ':' + size + ':force_original_aspect_ratio=increase:flags=fast_bilinear',
@@ -900,8 +909,10 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
       await rm(probePath, { force: true }).catch(() => {});
     }
 
-    // One selected full render plus at most one lower-cost fallback.
-    for (let index = selectedProfileIndex; index < Math.min(profiles.length, selectedProfileIndex + 2); index += 1) {
+    // The sample is only a starting estimate. Full-clip motion can be more
+    // complex than the first 750ms, so retain the complete bounded fallback
+    // ladder while the shared 90-second deadline remains in force.
+    for (const index of soundStickerProfileAttemptIndexes(selectedProfileIndex, profiles.length)) {
       const remainingMs = deadline - Date.now();
       if (remainingMs <= 0) break;
       fullRenderAttempts += 1;
@@ -929,7 +940,7 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
   }
 
   throw new Error(
-    'Sound Sticker tidak muat dalam batas 500 KB setelah maksimal dua render cepat '
+    'Sound Sticker tidak muat dalam batas 500 KB setelah maksimal tiga render adaptif '
     + '(hasil terakhir ' + Math.ceil(lastOutputBytes / 1024) + ' KB). '
     + 'Coba video dengan gerakan lebih sederhana atau durasi visual lebih pendek.',
   );
