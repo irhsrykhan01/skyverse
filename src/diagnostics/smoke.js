@@ -960,15 +960,15 @@ const tenSecondSoundProfiles = soundStickerProfiles(10, { sourceFps: 30 });
 assert(tenSecondSoundProfiles[0].fps === 12 && tenSecondSoundProfiles[0].size === 320,
   'A ten-second visual must begin with the fast 320px/12 FPS profile.');
 const groupAudioPolicy = soundStickerAudioSettings({ sourceDuration: 50, chatType: 'group' });
-assert(groupAudioPolicy.maxDuration === 30 && groupAudioPolicy.duration === 30,
-  'Inline group Sound Sticker audio must cap at 30 seconds.');
+assert(groupAudioPolicy.maxDuration === 29.5 && groupAudioPolicy.duration === 29.5,
+  'Inline group Sound Sticker audio must stay below Baileys 30-second hard limit.');
 assert(groupAudioPolicy.bitrate === '32k', '16–30 second audio must use 32 kbps.');
 const privateAudioPolicy = soundStickerAudioSettings({ sourceDuration: 50, chatType: 'private' });
-assert(privateAudioPolicy.maxDuration === 30, 'Inline private Sound Sticker audio must cap at 30 seconds.');
+assert(privateAudioPolicy.maxDuration === 29.5, 'Inline private Sound Sticker audio must keep a 0.5-second safety margin.');
 const separateAudioPolicy = soundStickerAudioSettings({ sourceDuration: 50, chatType: 'group', mode: 'separate' });
-assert(separateAudioPolicy.maxDuration === 45 && separateAudioPolicy.duration === 45,
-  'Separate visual/audio group mode must allow up to 45 seconds.');
-assert(separateAudioPolicy.bitrate === '24k', '31–45 second audio must use 24 kbps.');
+assert(separateAudioPolicy.maxDuration === 29.5 && separateAudioPolicy.duration === 29.5,
+  'Separate visual/audio group mode must stay below Baileys 30-second hard limit.');
+assert(separateAudioPolicy.bitrate === '32k', 'Audio capped below 30 seconds must use 32 kbps.');
 const channelAudioPolicy = soundStickerAudioSettings({ sourceDuration: 50, chatType: 'channel', mode: 'separate' });
 assert(channelAudioPolicy.maxDuration === 10 && channelAudioPolicy.duration === 10,
   'Newsletter Sound Sticker audio must cap at 10 seconds.');
