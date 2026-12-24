@@ -35,12 +35,19 @@ assert.deepEqual(animatedProfiles.slice(15, 18).map((profile) => profile.fps), [
 assert.equal(frameRateForStickerDuration(6, 30), 30);
 assert.equal(frameRateForStickerDuration(6, 15), 15, 'Source FPS must not be upsampled.');
 assert.equal(frameRateForStickerDuration(10, 60), 18);
+assert.equal(frameRateForStickerDuration(10, 1), 7, 'Animated sticker FPS must never fall below 7.');
+assert.equal(frameRateForStickerDuration(10, 2), 7, 'Low-FPS sources must not produce 1-2 FPS output.');
 assert.equal(animatedStickerProfiles(6, { sourceFps: 30 })[0].fps, 30);
+assert.ok(animatedStickerProfiles(10, { sourceFps: 1 }).every((profile) => profile.fps >= 7),
+  'Every animated sticker fallback profile must stay at or above 7 FPS.');
 const fastSoundProfiles = soundStickerProfiles(6, { sourceFps: 24 });
 assert.equal(fastSoundProfiles.length, 3);
 assert.equal(fastSoundProfiles[0].fps, 12);
 assert.equal(fastSoundProfiles[0].size, 320);
 assert.equal(fastSoundProfiles[0].compressionLevel, 0);
+const lowFpsSoundProfiles = soundStickerProfiles(10, { sourceFps: 1 });
+assert.ok(lowFpsSoundProfiles.every((profile) => profile.fps >= 7),
+  'Every Sound Sticker profile must stay at or above 7 FPS.');
 assert.ok(fastSoundProfiles[1].fps < fastSoundProfiles[0].fps
   && fastSoundProfiles[1].size < fastSoundProfiles[0].size);
 assert.equal(selectSoundStickerProfileIndex({ sampleBytes: null, estimatedBytes: null, maxBytes: 500 * 1024 }), 1,

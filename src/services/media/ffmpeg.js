@@ -676,7 +676,9 @@ export function frameRateForStickerDuration(duration, sourceFps = 30) {
   const safeSourceFps = Number.isFinite(parsedSourceFps) && parsedSourceFps > 0
     ? Math.max(1, Math.min(60, Math.floor(parsedSourceFps)))
     : 30;
-  return Math.max(1, Math.min(30, Math.floor(MAX_ANIMATED_FRAMES / safeDuration), safeSourceFps));
+  // Never degrade animated stickers below 7 FPS. Low-FPS sources are sampled
+  // upward rather than producing an almost-static 1 FPS sticker.
+  return Math.max(7, Math.min(30, Math.floor(MAX_ANIMATED_FRAMES / safeDuration), safeSourceFps));
 }
 
 function readFrameRate(stream) {
@@ -691,11 +693,11 @@ export function animatedStickerProfiles(duration = MAX_ANIMATED_STICKER_SECONDS,
   const baseFps = frameRateForStickerDuration(duration, sourceFps);
   const profiles = [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25, 20]
     .map((quality) => ({ size: 512, fps: baseFps, quality }));
-  for (const fps of [...new Set([baseFps - 2, baseFps - 4, baseFps - 6].map((value) => Math.max(1, value)))]) {
+  for (const fps of [...new Set([baseFps - 2, baseFps - 4, baseFps - 6].map((value) => Math.max(7, value)))]) {
     profiles.push({ size: 512, fps, quality: 20 });
   }
   for (const size of [480, 420, 384, 320, 256]) {
-    profiles.push({ size, fps: Math.max(1, Math.min(18, baseFps - 4)), quality: 20 });
+    profiles.push({ size, fps: Math.max(7, Math.min(18, baseFps - 4)), quality: 20 });
   }
   return profiles;
 }
@@ -761,14 +763,14 @@ export function soundStickerProfiles(duration, { sourceFps = 30 } = {}) {
     MAX_ANIMATED_STICKER_SECONDS,
     Number(duration) || MAX_ANIMATED_STICKER_SECONDS,
   ));
-  const baseFps = Math.max(1, Math.min(
+  const baseFps = Math.max(7, Math.min(
     12,
     frameRateForStickerDuration(safeDuration, sourceFps),
   ));
   return [
     { size: 320, fps: baseFps, quality: 40, compressionLevel: 0, mode: 'fast' },
-    { size: 256, fps: Math.max(1, Math.min(9, baseFps)), quality: 28, compressionLevel: 0, mode: 'fallback' },
-    { size: 224, fps: Math.max(1, Math.min(7, baseFps)), quality: 22, compressionLevel: 0, mode: 'emergency' },
+    { size: 256, fps: Math.max(7, Math.min(9, baseFps)), quality: 28, compressionLevel: 0, mode: 'fallback' },
+    { size: 224, fps: Math.max(7, Math.min(7, baseFps)), quality: 22, compressionLevel: 0, mode: 'emergency' },
   ];
 }
 export function selectSoundStickerProfileIndex({ sampleBytes, estimatedBytes, maxBytes }) {
