@@ -20,6 +20,7 @@ import { createPremiumService } from './services/premium/index.js';
 import { createLogger } from './utils/logger.js';
 import { reportError } from './utils/error-handler.js';
 import { acquireProcessLock } from './utils/process-lock.js';
+import { createEventLoopMonitor } from './diagnostics/event-loop-monitor.js';
 const logger = createLogger(config.logLevel);
 const identity = createIdentity({ config });
 const providers = createProviderManager(config);
@@ -141,7 +142,11 @@ async function main() {
       jadibotManager.setPrimarySocket(socket);
     },
   });
-  lifecycle = createLifecycle({ logger, whatsapp, database, jadibotManager, sbe });
+  const runtimeMonitor = createEventLoopMonitor({
+    logger,
+    getContext: () => ({ whatsappSocketPresent: Boolean(whatsapp.socket) }),
+  });
+  lifecycle = createLifecycle({ logger, whatsapp, database, jadibotManager, sbe, runtimeMonitor });
 
   logger.info('Menghubungkan ke WhatsApp...');
   await lifecycle.start();
