@@ -1,13 +1,13 @@
 const levels = Object.freeze({ debug: 10, info: 20, success: 25, warn: 30, error: 40 });
 const TAGS = Object.freeze({
-  debug: { label: 'debug', color: '\x1b[90m' },
+  debug: { label: 'debug', color: '\x1b[97m' },
   info: { label: 'info', color: '\x1b[94m' },
   success: { label: 'success', color: '\x1b[92;1m' },
   warn: { label: 'warn', color: '\x1b[93;1m' },
   error: { label: 'error', color: '\x1b[91;1m' },
 });
 const RESET = '\x1b[0m';
-const DIM = '\x1b[90;1m';
+const DIM = '\x1b[97m';
 const useColor = process.env.NO_COLOR === undefined && process.env.FORCE_COLOR !== '0' && process.env.TERM !== 'dumb';
 
 function paint(value, code) { return useColor ? code + value + RESET : value; }
