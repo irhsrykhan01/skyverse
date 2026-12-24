@@ -1,6 +1,6 @@
 import { createCommandRegistry } from '../commands/registry.js';
 import { getDirectMediaContent } from '../commands/sticker-media/saudio.js';
-import { getAudioStickerParts, isValidOpusStickerAudio, sendWatermarkedSoundSticker } from '../commands/sticker/stickerwatermark.js';
+import { getAudioStickerParts, getQuotedMessageKey, isValidOpusStickerAudio, sendWatermarkedSoundSticker } from '../commands/sticker/stickerwatermark.js';
 import { formatSafeAuthPath, resolveSafeAuthPath } from '../platform/whatsapp/auth.js';
 import { isLikelyProviderMediaBuffer, downloadMediaSource, replyWithProviderMedia } from '../services/providers/media-response.js';
 import { extractInviteCode } from '../services/newsletter.js';
@@ -155,6 +155,25 @@ assert(isValidOpusStickerAudio(opusFixture), 'Sound sticker audio must accept va
 assert(!isValidOpusStickerAudio(Buffer.from('OggS-but-not-opus'.padEnd(120, '.'))), 'Sound sticker audio must reject Ogg containers without an OpusHead.');
 assert(!isValidOpusStickerAudio(Buffer.from('not-an-audio-file')), 'Sound sticker audio must reject invalid containers.');
 const audioStickerParts = getAudioStickerParts(audioStickerFixture);
+assert.deepEqual(getQuotedMessageKey(audioStickerFixture), { remoteJid: '120363000000000000@g.us', id: 'quoted-sound-sticker' }, 'Sticker watermark must resolve the original quoted message key for cache recovery.');
+const strippedSoundStickerQuote = {
+  message: { extendedTextMessage: { contextInfo: {
+    stanzaId: 'quoted-sound-sticker',
+    quotedMessage: { stickerMessage: { url: 'https://example.invalid/sticker.webp', mimetype: 'image/webp' } },
+  } } },
+};
+assert.equal(getAudioStickerParts(strippedSoundStickerQuote), null, 'A WhatsApp quote without its embedded audio must not be misidentified as a sound sticker.');
+const cachedOriginalSoundSticker = {
+  stickerMessage: {
+    url: 'https://example.invalid/sticker.webp',
+    mimetype: 'image/webp',
+    audioMessage: { url: 'https://example.invalid/audio.ogg', mimetype: 'audio/ogg; codecs=opus', seconds: 7 },
+  },
+};
+const recoveredSoundSticker = getAudioStickerParts({
+  message: { extendedTextMessage: { contextInfo: { quotedMessage: cachedOriginalSoundSticker } } },
+});
+assert.equal(recoveredSoundSticker?.audioMessage?.seconds, 7, 'A cached original sound sticker must retain its embedded audio after the quote strips it.');
 assert(audioStickerParts?.stickerMessage?.stickerEmoji === '🎶', 'Sticker watermark must detect the visual payload of an audio sticker.');
 assert(audioStickerParts?.audioMessage?.seconds === 7, 'Sticker watermark must retain the embedded audio payload and duration.');
 const watermarkStickerBytes = Buffer.from('RIFF-watermarked-webp');
