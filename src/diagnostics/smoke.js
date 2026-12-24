@@ -847,7 +847,7 @@ const unsupportedNativeSoundContext = createMessageContext({
   command: {}, registry, identity: { isOwner: () => false }, config, parsed: {}, providers,
   repositories: { users: { get: () => null } },
 });
-await assert.rejects(
+await nodeAssert.rejects(
   unsupportedNativeSoundContext.media.sendSoundSticker(nativeStickerBuffer, nativeSoundBuffer),
   /tidak mendukung Sound Sticker di Channel, Status, atau chat bot/i,
 );
