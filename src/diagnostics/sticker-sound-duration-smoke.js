@@ -7,6 +7,7 @@ import {
   runProcess,
   soundStickerProfiles,
   selectSoundStickerProfileIndex,
+  soundStickerProfileAttemptIndexes,
   MAX_ANIMATED_STICKER_SECONDS,
   MAX_SOUND_STICKER_AUDIO_SECONDS,
   SOUND_STICKER_AUDIO_TARGET_SECONDS,
@@ -23,6 +24,14 @@ try {
   const longProfiles = soundStickerProfiles(30, { sourceFps: 30 });
   assert.equal(longProfiles[0].fps, 6, 'A 30-second animated visual must stay within the 180-frame budget.');
   assert.equal(fastProfiles.length, 3, 'Sound Sticker must use a short bounded fast-profile list.');
+  assert.deepEqual(soundStickerProfileAttemptIndexes(0, fastProfiles.length), [0, 1, 2],
+    'A fast selection must still reach fallback and emergency profiles when the full clip exceeds the limit.');
+  assert.deepEqual(soundStickerProfileAttemptIndexes(1, fastProfiles.length), [1, 2],
+    'A fallback selection must still reach the emergency profile.');
+  assert.deepEqual(soundStickerProfileAttemptIndexes(2, fastProfiles.length), [2],
+    'An emergency selection must not retry higher-cost profiles.');
+  assert.deepEqual(soundStickerProfileAttemptIndexes(0, 0), [],
+    'An empty profile list must not schedule render attempts.');
   assert.deepEqual(
     fastProfiles[0],
     { size: 320, fps: 12, quality: 40, compressionLevel: 0, mode: 'fast' },
@@ -107,8 +116,8 @@ try {
     'Encoded Sound Sticker audio must never exceed Baileys hard limit.');
   assert.ok(directVideoOutput.resolution <= 384 && directVideoOutput.fps <= 6,
     'Direct video input must use the reduced-resolution, reduced-FPS preset.');
-  assert.ok(directVideoOutput.fullRenderAttempts >= 1 && directVideoOutput.fullRenderAttempts <= 2,
-    'Direct video input must use at most two full visual renders.');
+  assert.ok(directVideoOutput.fullRenderAttempts >= 1 && directVideoOutput.fullRenderAttempts <= 3,
+    'Direct video input must use no more than the three bounded adaptive visual profiles.');
   const directProcesses = directVideoOutput.performance?.processes ?? [];
   const directAudioIndex = directProcesses.findIndex((item) => item.label === 'sound-sticker-audio-encode');
   const directVisualSampleIndex = directProcesses.findIndex((item) => item.label === 'sound-sticker-visual-sample');
@@ -125,8 +134,8 @@ try {
   assert.equal(groupOutput.audioLimitSeconds, SOUND_STICKER_AUDIO_TARGET_SECONDS);
   assert.equal(groupOutput.audioTrimmed, true);
   assert.ok(groupOutput.audioSeconds <= MAX_SOUND_STICKER_AUDIO_SECONDS);
-  assert.ok(groupOutput.fullRenderAttempts >= 1 && groupOutput.fullRenderAttempts <= 2,
-    'Fast Sound Sticker encoding must perform no more than two full renders.');
+  assert.ok(groupOutput.fullRenderAttempts >= 1 && groupOutput.fullRenderAttempts <= 3,
+    'Fast Sound Sticker encoding must stay within the three-profile adaptive retry ladder.');
   assert.ok(groupOutput.resolution <= 320 && groupOutput.fps <= 12,
     'Fast Sound Sticker output must use the reduced-resolution/reduced-FPS preset.');
   assert.ok(groupOutput.performance?.processes?.some((item) => item.label === 'sound-sticker-audio-encode'),
