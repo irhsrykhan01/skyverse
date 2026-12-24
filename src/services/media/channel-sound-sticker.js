@@ -5,6 +5,7 @@ import {
   toAnimatedSticker,
   MAX_ANIMATED_STICKER_SECONDS,
   MAX_SOUND_STICKER_AUDIO_BYTES,
+  MAX_SOUND_STICKER_AUDIO_SECONDS,
   soundStickerAudioSettings,
 } from './ffmpeg.js';
 import { tmpdir } from 'node:os';
@@ -117,7 +118,7 @@ async function validateOpusAudio(path, expectedDuration, onProcessMetrics) {
   const formats = String(metadata.format?.format_name ?? '').split(',');
   if (!stream || stream.codec_name !== 'opus' || Number(stream.sample_rate) !== 48000 || Number(stream.channels) !== 1
     || !formats.includes('ogg') || !Number.isFinite(duration) || duration <= 0
-    || duration > expectedDuration + 0.5) {
+    || duration > Math.min(expectedDuration + 0.1, MAX_SOUND_STICKER_AUDIO_SECONDS)) {
     throw new Error('Audio hasil konversi tidak memenuhi profil OGG Opus 48 kHz mono atau durasinya tidak valid.');
   }
   return duration;

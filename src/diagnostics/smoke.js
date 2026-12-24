@@ -10,7 +10,7 @@ import { findGroupParticipant, participantMatchesAny, getGroupTarget } from '../
 import { resolveGroupTargetJids } from '../services/group.js';
 import { classifyDownloaderMedia, fetchPublicMedia, isPrivateAddress, createPinnedLookup, uniqueDownloaderMediaItems } from '../services/providers/downloader-response.js';
 import { getIncomingChatKind, isSupportedIncomingChat, shouldQueueIncomingMessage, isMessageQueueAtCapacity } from '../message/engine.js';
-import { createMessageContext, resolveSenderJid, resolveSenderPhoneJid, isGroupAdminParticipant } from '../message/context.js';
+import { createMessageContext, resolveSenderJid, resolveSenderPhoneJid, isGroupAdminParticipant, canSendSoundStickerToChat } from '../message/context.js';
 import { loadConfig } from '../config/env.js';
 import { createProviderManager } from '../services/providers/manager.js';
 import { createMakerProvider } from '../services/providers/makers.js';
@@ -811,6 +811,12 @@ const mediaContext = createMessageContext({
 });
 assert(typeof mediaContext.media.toHd === 'function', 'Message context is missing the toHd media helper.');
 assert(typeof mediaContext.media.toAnimatedStickerFromFrames === 'function', 'Message context is missing the animated sticker frame helper.');
+assert(canSendSoundStickerToChat('120363000000000000@g.us'), 'Native sound stickers must be allowed in groups.');
+assert(canSendSoundStickerToChat('628123456789@s.whatsapp.net'), 'Native sound stickers must be allowed in private chats.');
+assert(!canSendSoundStickerToChat('123456789@newsletter'), 'Native sound stickers must be rejected for WhatsApp Channels.');
+assert(!canSendSoundStickerToChat('status@broadcast'), 'Native sound stickers must be rejected for WhatsApp Status.');
+assert(!canSendSoundStickerToChat('123456789@bot'), 'Native sound stickers must be rejected for bot chats.');
+assert(!canSendSoundStickerToChat('123456789@meta.ai'), 'Native sound stickers must be rejected for Meta AI chats.');
 const nativeStickerBuffer = Buffer.alloc(32, 1);
 const nativeSoundBuffer = Buffer.alloc(160);
 nativeSoundBuffer.write('OggS', 0, 'ascii');
@@ -831,6 +837,28 @@ assert(nativeSoundCalls[0][0] === '120363000000000000@g.us', 'Native sound stick
 assert(nativeSoundCalls[0][1]?.sticker === nativeStickerBuffer, 'Native sound sticker helper omitted the WebP visual.');
 assert(nativeSoundCalls[0][1]?.sound === nativeSoundBuffer, 'Native sound sticker helper omitted the original Opus audio.');
 assert(nativeSoundCalls[0].length === 2, 'Native sound sticker helper must not attach a quoted-message context.');
+let unsupportedNativeSoundSendAttempted = false;
+const unsupportedNativeSoundContext = createMessageContext({
+  socket: {
+    user: { id: 'bot@s.whatsapp.net' },
+    sendMessage: async () => { unsupportedNativeSoundSendAttempted = true; },
+  },
+  message: { key: { remoteJid: '123456789@newsletter', id: 'UNSUPPORTED-NATIVE-SOUND-SMOKE' } },
+  command: {}, registry, identity: { isOwner: () => false }, config, parsed: {}, providers,
+  repositories: { users: { get: () => null } },
+});
+await assert.rejects(
+  unsupportedNativeSoundContext.media.sendSoundSticker(nativeStickerBuffer, nativeSoundBuffer),
+  /tidak mendukung Sound Sticker di Channel, Status, atau chat bot/i,
+);
+assert.equal(unsupportedNativeSoundSendAttempted, false, 'Unsupported destinations must be rejected before calling Baileys.');
+const statusContext = createMessageContext({
+  socket: { user: { id: 'bot@s.whatsapp.net' } },
+  message: { key: { remoteJid: 'status@broadcast', id: 'STATUS-CHAT-TYPE-SMOKE' } },
+  command: {}, registry, identity: { isOwner: () => false }, config, parsed: {}, providers,
+  repositories: { users: { get: () => null } },
+});
+assert.equal(statusContext.chatType, 'status', 'Status JID must be classified before the generic broadcast suffix.');
 assert(registry.resolve('tt')?.name === 'tiktok', 'TikTok command alias regression.');
 assert(registry.resolve('tiktok')?.name === 'tiktok', 'TikTok command name regression.');
 assert(registry.resolve('ig')?.name === 'instagram', 'Instagram command alias regression.');

@@ -3,7 +3,14 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { toChannelSoundSticker, toChannelSoundStickerFromBuffers } from '../services/media/channel-sound-sticker.js';
-import { runProcess, soundStickerProfiles, selectSoundStickerProfileIndex } from '../services/media/ffmpeg.js';
+import {
+  runProcess,
+  soundStickerProfiles,
+  selectSoundStickerProfileIndex,
+  MAX_ANIMATED_STICKER_SECONDS,
+  MAX_SOUND_STICKER_AUDIO_SECONDS,
+  SOUND_STICKER_AUDIO_TARGET_SECONDS,
+} from '../services/media/ffmpeg.js';
 
 const directory = await mkdtemp(join(tmpdir(), 'skyverse-sound-duration-'));
 const imagePath = join(directory, 'visual.png');
@@ -60,10 +67,10 @@ try {
 
   await runProcess('ffmpeg', [
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
-    '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=10',
-    '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000:duration=10',
+    '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=15:duration=83',
+    '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000:duration=83',
     '-map', '0:v:0', '-map', '1:a:0',
-    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '30',
     '-pix_fmt', 'yuv420p',
     '-c:a', 'aac', '-b:a', '64k',
     '-shortest', '-movflags', '+faststart',
@@ -71,16 +78,30 @@ try {
   ], { timeoutMs: 30_000, queueWaitTimeoutMs: 15_000 });
 
   const video = await readFile(videoPath);
+  const videoProbe = await runProcess('ffprobe', [
+    '-v', 'error', '-show_entries', 'format=duration', '-of', 'json', videoPath,
+  ]);
+  const videoDuration = Number(JSON.parse(videoProbe.stdout).format?.duration);
+  assert.ok(videoDuration >= 82 && videoDuration <= 84, 'Regression fixture must represent a 1:23 source video.');
+
   const directVideoOutput = await toChannelSoundSticker(video, {
     chatType: 'group',
     separateAudio: true,
   });
   assert.ok(directVideoOutput.sticker.length > 16 && directVideoOutput.sticker.length <= 500 * 1024,
-    'A ten-second video must produce a WhatsApp-sized animated WebP.');
+    'An 83-second source video must produce a WhatsApp-sized animated WebP.');
   assert.ok(directVideoOutput.audio.length > 100 && directVideoOutput.audio.length <= 256 * 1024,
     'A ten-second video must retain its Opus audio.');
-  assert.ok(directVideoOutput.audioSeconds >= 9.5 && directVideoOutput.audioSeconds <= 10.5,
-    'A ten-second video must preserve its audio duration.');
+  assert.ok(directVideoOutput.stickerSeconds <= MAX_ANIMATED_STICKER_SECONDS + 0.12,
+    'An 83-second source must keep its animated visual within ten seconds.');
+  assert.ok(directVideoOutput.audioSeconds > 29
+    && directVideoOutput.audioSeconds <= SOUND_STICKER_AUDIO_TARGET_SECONDS + 0.1,
+    'An 83-second source must trim audio below Baileys native 30-second rejection threshold.');
+  assert.equal(directVideoOutput.audioLimitSeconds, SOUND_STICKER_AUDIO_TARGET_SECONDS);
+  assert.equal(directVideoOutput.stickerTrimmed, true, 'Visual trim must be reported for a long source video.');
+  assert.equal(directVideoOutput.audioTrimmed, true, 'Audio trim must be reported for a long source video.');
+  assert.ok(directVideoOutput.audioSeconds <= MAX_SOUND_STICKER_AUDIO_SECONDS,
+    'Encoded Sound Sticker audio must never exceed Baileys hard limit.');
   assert.ok(directVideoOutput.resolution <= 320 && directVideoOutput.fps <= 12,
     'Direct video input must use the reduced-resolution, reduced-FPS preset.');
   assert.ok(directVideoOutput.fullRenderAttempts >= 1 && directVideoOutput.fullRenderAttempts <= 2,
@@ -96,9 +117,11 @@ try {
   const groupOutput = await toChannelSoundStickerFromBuffers(image, audio, { chatType: 'group' });
   assert.ok(groupOutput.sticker.length > 16 && groupOutput.sticker.length <= 500 * 1024);
   assert.ok(groupOutput.audio.length > 100 && groupOutput.audio.length <= 256 * 1024);
-  assert.ok(groupOutput.audioSeconds > 44 && groupOutput.audioSeconds <= 45.5);
+  assert.ok(groupOutput.audioSeconds > 29 && groupOutput.audioSeconds <= SOUND_STICKER_AUDIO_TARGET_SECONDS + 0.1);
   assert.ok(groupOutput.stickerSeconds > 5 && groupOutput.stickerSeconds <= 6.2);
-  assert.equal(groupOutput.audioLimitSeconds, 45);
+  assert.equal(groupOutput.audioLimitSeconds, SOUND_STICKER_AUDIO_TARGET_SECONDS);
+  assert.equal(groupOutput.audioTrimmed, true);
+  assert.ok(groupOutput.audioSeconds <= MAX_SOUND_STICKER_AUDIO_SECONDS);
   assert.ok(groupOutput.fullRenderAttempts >= 1 && groupOutput.fullRenderAttempts <= 2,
     'Fast Sound Sticker encoding must perform no more than two full renders.');
   assert.ok(groupOutput.resolution <= 320 && groupOutput.fps <= 12,
@@ -119,7 +142,7 @@ try {
   assert.ok(channelOutput.stickerSeconds > 5 && channelOutput.stickerSeconds <= 6.2);
   assert.equal(channelOutput.audioLimitSeconds, 10);
 
-  console.log('Sound Sticker duration smoke passed: separate audio retains up to 45s in groups and is capped at 10s in newsletters; visual remains six seconds.');
+  console.log('Sound Sticker duration smoke passed: 83-second input visual stays within 10s and audio stays below Baileys 30s; channel audio policy remains capped.');
 } finally {
   await rm(directory, { recursive: true, force: true }).catch(() => {});
 }

@@ -27,6 +27,13 @@ async function processStickerRequest(ctx) {
     return;
   }
 
+  if (ctx.isChannel) {
+    const ordinarySticker = await ctx.media.toAnimatedSticker(media.buffer);
+    await ctx.media.send(ordinarySticker, 'sticker');
+    await ctx.reply('WhatsApp Channel tidak mendukung Sound Sticker. Video dikirim sebagai stiker animasi biasa (maksimal 10 detik).');
+    return;
+  }
+
   let output;
   try {
     output = await ctx.media.toChannelSoundSticker(media.buffer, { chatType: ctx.chatType });

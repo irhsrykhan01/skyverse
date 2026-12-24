@@ -5,7 +5,11 @@ import {
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runProcess } from '../../services/media/ffmpeg.js';
+import {
+  runProcess,
+  MAX_SOUND_STICKER_AUDIO_SECONDS,
+  SOUND_STICKER_AUDIO_TARGET_SECONDS,
+} from '../../services/media/ffmpeg.js';
 import { addExif, readStickerMetadata } from '../../services/media/sticker-metadata.js';
 import { DEFAULT_STICKER_PACK_AUTHOR } from '../../services/media/sticker-exif.js';
 import { streamToBuffer } from '../../utils/stream-buffer.js';
@@ -181,7 +185,8 @@ export async function ensureStickerOpusAudio(sourceBuffer) {
       && probe.stream?.codec_name === 'opus';
 
     let audioBuffer = sourceBuffer;
-    if (!isOggOpus || sourceBuffer.length > MAX_AUDIO_BYTES || probe.duration > 40) {
+    if (!isOggOpus || sourceBuffer.length > MAX_AUDIO_BYTES
+      || !Number.isFinite(probe.duration) || probe.duration > SOUND_STICKER_AUDIO_TARGET_SECONDS) {
       const bitrates = isOggOpus ? ['48k', '40k', '32k', '24k', '16k'] : ['36k'];
       let lastEncodeError = null;
       let normalized = false;
@@ -193,7 +198,7 @@ export async function ensureStickerOpusAudio(sourceBuffer) {
             '-i', inputPath,
             '-map', '0:a:0',
             '-vn',
-            '-t', '40',
+            '-t', String(SOUND_STICKER_AUDIO_TARGET_SECONDS),
             '-af', 'aresample=48000:async=1,asetpts=PTS-STARTPTS',
             '-avoid_negative_ts', 'make_zero',
             '-map_metadata', '-1',
@@ -220,7 +225,7 @@ export async function ensureStickerOpusAudio(sourceBuffer) {
             && Number(candidateProbe.stream?.channels) === 1
             && Number.isFinite(candidateProbe.duration)
             && candidateProbe.duration > 0
-            && candidateProbe.duration <= 40) {
+            && candidateProbe.duration <= SOUND_STICKER_AUDIO_TARGET_SECONDS + 0.1) {
             audioBuffer = candidate;
             probe = candidateProbe;
             normalized = true;
@@ -236,8 +241,8 @@ export async function ensureStickerOpusAudio(sourceBuffer) {
       }
     }
 
-    if (!Number.isFinite(probe.duration) || probe.duration <= 0 || probe.duration > 40) {
-      throw new Error('Durasi audio sound sticker tidak valid atau melebihi 40 detik.');
+    if (!Number.isFinite(probe.duration) || probe.duration <= 0 || probe.duration > MAX_SOUND_STICKER_AUDIO_SECONDS) {
+      throw new Error('Durasi audio sound sticker tidak valid atau melebihi batas Baileys 30 detik.');
     }
     if (audioBuffer.length > MAX_AUDIO_BYTES) {
       throw new Error('Audio OGG Opus melebihi batas WhatsApp 1 MB.');
@@ -246,6 +251,7 @@ export async function ensureStickerOpusAudio(sourceBuffer) {
       audioBuffer,
       audioReencoded: audioBuffer !== sourceBuffer,
       durationSeconds: Math.max(1, Math.ceil(probe.duration)),
+      exactDurationSeconds: Number(probe.duration.toFixed(3)),
       mimetype: 'audio/ogg; codecs=opus',
     };
   } finally {
@@ -631,14 +637,16 @@ export async function sendWatermarkedSoundSticker(ctx, stickerMessage, stickerBu
     throw new Error('Audio sound sticker bukan OGG Opus valid; pengiriman dibatalkan.');
   }
 
-  const seconds = Number.isFinite(audioInfo.durationSeconds)
-    ? Math.max(1, Math.round(audioInfo.durationSeconds))
-    : null;
-  if (seconds !== null && (seconds < 1 || seconds > 40)) {
-    throw new Error('Durasi audio sound sticker harus berada dalam rentang 1–40 detik.');
+  const exactDurationSeconds = Number.isFinite(audioInfo.exactDurationSeconds)
+    ? Number(audioInfo.exactDurationSeconds)
+    : Number.isFinite(audioInfo.durationSeconds) ? Number(audioInfo.durationSeconds) : null;
+  const seconds = exactDurationSeconds !== null ? Math.max(1, Math.ceil(exactDurationSeconds)) : null;
+  if (exactDurationSeconds !== null
+    && (exactDurationSeconds <= 0 || exactDurationSeconds > MAX_SOUND_STICKER_AUDIO_SECONDS)) {
+    throw new Error('Durasi audio sound sticker harus maksimal 30 detik.');
   }
   // Match .saudio exactly: ctx.media.sendSoundSticker(stickerWebp, opusBuffer, { seconds, emoji }).
-  // This delegates both fresh E2EE uploads and WAProto field 134/26 wrapping to Baileys 7.2.2.
+  // This delegates fresh E2EE uploads and WAProto field 134/26 wrapping to the installed Baileys 7.2.x.
   return ctx.media.sendSoundSticker(stickerBuffer, audioBuffer, {
     ...(seconds ? { seconds } : {}),
     emoji: stickerMessage?.stickerEmoji ?? '🎵',

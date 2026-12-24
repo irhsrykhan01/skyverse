@@ -27,13 +27,21 @@ export function resolveSenderPhoneJid(message, senderJid, resolveLidPhoneJid) {
 function getChatType(jid) {
   if (typeof jid !== 'string') return 'unknown';
   if (jid.endsWith('@g.us')) return 'group';
+  if (jid === 'status@broadcast') return 'status';
   if (jid.endsWith('@newsletter')) return 'channel';
   if (jid.endsWith('@broadcast')) return 'broadcast';
-  if (jid === 'status@broadcast') return 'status';
   return 'private';
 }
 
 function isGroupJid(jid) { return getChatType(jid) === 'group'; }
+export function canSendSoundStickerToChat(chatId) {
+  const jid = String(chatId ?? '').trim().toLowerCase();
+  return Boolean(jid)
+    && !jid.endsWith('@newsletter')
+    && jid !== 'status@broadcast'
+    && !jid.endsWith('@bot')
+    && !jid.endsWith('@meta.ai');
+}
 function canQuoteMessage(chatType) { return chatType !== 'channel' && chatType !== 'broadcast'; }
 
 function getQuotedStanzaId(message) {
@@ -248,6 +256,16 @@ export function createMessageContext({ socket, message, command, registry, ident
   async function sendSoundSticker(stickerBuffer, audioBuffer, options = {}) {
     if (!Buffer.isBuffer(stickerBuffer) || !Buffer.isBuffer(audioBuffer)) {
       throw new Error('Data sound sticker tidak valid.');
+    }
+    if (!canSendSoundStickerToChat(chatId)) {
+      throw new Error('WhatsApp tidak mendukung Sound Sticker di Channel, Status, atau chat bot.');
+    }
+    if (audioBuffer.length > 1_000_000) {
+      throw new Error('Audio Sound Sticker melewati batas Baileys 1 MB.');
+    }
+    if (audioBuffer.subarray(0, 4).toString('ascii') !== 'OggS'
+      || !audioBuffer.subarray(0, 512).includes(Buffer.from('OpusHead', 'ascii'))) {
+      throw new Error('Audio Sound Sticker harus berupa OGG Opus yang valid.');
     }
     if (typeof socket?.sendMessage !== 'function') {
       throw new Error('Baileys sendMessage tidak tersedia untuk mengirim sound sticker.');

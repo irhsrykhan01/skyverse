@@ -92,6 +92,11 @@ export const command = {
   maxArgs: 0,
   cooldown: 3000,
   async execute(ctx) {
+    const destination = String(ctx.chatId ?? '').toLowerCase();
+    if (ctx.isChannel || ctx.chatType === 'status'
+      || destination.endsWith('@bot') || destination.endsWith('@meta.ai')) {
+      throw new Error('Sound Sticker tidak didukung di WhatsApp Channel, Status, atau chat bot. Gunakan grup atau chat pribadi.');
+    }
     ctx.media.enqueue(async () => {
       const startedAt = Date.now();
       const stages = {};

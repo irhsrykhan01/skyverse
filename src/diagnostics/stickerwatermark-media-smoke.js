@@ -4,7 +4,7 @@ import { streamToBuffer } from '../utils/stream-buffer.js';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runProcess } from '../services/media/ffmpeg.js';
+import { runProcess, MAX_SOUND_STICKER_AUDIO_SECONDS, SOUND_STICKER_AUDIO_TARGET_SECONDS } from '../services/media/ffmpeg.js';
 import { ensureStickerOpusAudio, ensureStickerWebpSize, sendWatermarkedSoundSticker } from '../commands/sticker/stickerwatermark.js';
 import { addExif, parseStickerExif, readStickerMetadata } from '../services/media/sticker-metadata.js';
 import { injectStickerExif } from '../services/media/sticker-exif.js';
@@ -172,7 +172,13 @@ try {
   assert.ok(compressedAudio.audioBuffer.length <= 1_000_000, 'Oversized Opus must be reduced below the WhatsApp audio limit.');
   assert.equal(compressedAudio.audioBuffer.subarray(0, 4).toString('ascii'), 'OggS');
   assert.ok(compressedAudio.audioBuffer.subarray(0, 512).includes(Buffer.from('OpusHead')));
-  assert.ok(compressedAudio.durationSeconds >= 39 && compressedAudio.durationSeconds <= 40, 'Audio duration must be preserved up to the independent 40-second limit.');
+  assert.ok(compressedAudio.durationSeconds >= 29 && compressedAudio.durationSeconds <= 30,
+    'Long original sound sticker audio must be trimmed below Baileys native 30-second limit.');
+  assert.ok(compressedAudio.exactDurationSeconds > 29
+    && compressedAudio.exactDurationSeconds <= SOUND_STICKER_AUDIO_TARGET_SECONDS + 0.1,
+    'Watermark normalization must retain the exact safe Ogg Opus duration.');
+  assert.ok(compressedAudio.exactDurationSeconds <= MAX_SOUND_STICKER_AUDIO_SECONDS,
+    'Watermark normalization must never pass audio longer than Baileys accepts.');
 
   // FFmpeg's WebP muxer can emit an invalid animated container on some
   // distro builds. Encode valid still frames, then assemble the animation with

@@ -7,14 +7,16 @@ import { injectStickerExif } from './sticker-exif.js';
 const MAX_STATIC_STICKER_BYTES = 100 * 1024;
 const MAX_ANIMATED_STICKER_BYTES = 500 * 1024;
 export const MAX_ANIMATED_STICKER_SECONDS = 10;
-export const MAX_SOUND_STICKER_AUDIO_SECONDS = 45;
+export const MAX_SOUND_STICKER_AUDIO_SECONDS = 30;
+export const SOUND_STICKER_AUDIO_TARGET_SECONDS = 29.5;
 export const MAX_SOUND_STICKER_AUDIO_BYTES = 256 * 1024;
 
 export function soundStickerAudioSettings({ sourceDuration = 0, chatType = 'private', mode = 'inline' } = {}) {
   const destination = String(chatType ?? 'private').toLowerCase();
   const deliveryMode = mode === 'separate' ? 'separate' : 'inline';
-  const maxDuration = destination === 'channel' ? 10
-    : deliveryMode === 'separate' ? MAX_SOUND_STICKER_AUDIO_SECONDS : 30;
+  // Baileys reads the Ogg Opus stream and rejects durations over 30 seconds.
+  // Keep 0.5s of headroom for packet/container timestamp rounding.
+  const maxDuration = destination === 'channel' ? 10 : SOUND_STICKER_AUDIO_TARGET_SECONDS;
   const parsedDuration = Number(sourceDuration);
   const duration = Number.isFinite(parsedDuration) && parsedDuration > 0 ? Math.min(parsedDuration, maxDuration) : 0;
   const bitrate = duration <= 6 ? 48 : duration <= 15 ? 36 : duration <= 30 ? 32 : 24;

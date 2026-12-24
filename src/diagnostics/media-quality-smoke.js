@@ -9,6 +9,8 @@ import {
   selectSoundStickerProfileIndex,
   soundStickerAudioSettings,
   MAX_ANIMATED_STICKER_SECONDS,
+  MAX_SOUND_STICKER_AUDIO_SECONDS,
+  SOUND_STICKER_AUDIO_TARGET_SECONDS,
   trimVideoFileForSticker,
   MEDIA_OPERATION_TIMEOUTS,
   bratVidFrameRate,
@@ -45,8 +47,10 @@ assert.ok(fastSoundProfiles[1].fps < fastSoundProfiles[0].fps
   && fastSoundProfiles[1].size < fastSoundProfiles[0].size);
 assert.equal(selectSoundStickerProfileIndex({ sampleBytes: null, estimatedBytes: null, maxBytes: 500 * 1024 }), 1,
   'Failed samples must not bypass the normal quality fallback.');
-assert.equal(soundStickerAudioSettings({ sourceDuration: 35, chatType: 'group' }).duration, 30);
-assert.equal(soundStickerAudioSettings({ sourceDuration: 45, chatType: 'group', mode: 'separate' }).duration, 45);
+assert.equal(MAX_SOUND_STICKER_AUDIO_SECONDS, 30, 'Baileys native sound sticker hard limit must remain 30 seconds.');
+assert.equal(SOUND_STICKER_AUDIO_TARGET_SECONDS, 29.5, 'Sound Sticker encoder must keep 0.5 seconds of validation headroom.');
+assert.equal(soundStickerAudioSettings({ sourceDuration: 35, chatType: 'group' }).duration, SOUND_STICKER_AUDIO_TARGET_SECONDS);
+assert.equal(soundStickerAudioSettings({ sourceDuration: 45, chatType: 'group', mode: 'separate' }).duration, SOUND_STICKER_AUDIO_TARGET_SECONDS);
 assert.equal(soundStickerAudioSettings({ sourceDuration: 45, chatType: 'channel', mode: 'separate' }).duration, 10);
 assert.equal(MAX_ANIMATED_STICKER_SECONDS, 10, 'WhatsApp animated stickers must be capped at 10 seconds.');
 assert.equal(typeof trimVideoFileForSticker, 'function', 'Raw-video pre-trim helper must be available.');
