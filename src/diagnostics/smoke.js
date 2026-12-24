@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { createCommandRegistry } from '../commands/registry.js';
 import { getDirectMediaContent } from '../commands/sticker-media/saudio.js';
 import { getAudioStickerParts, getQuotedMessageKey, isValidOpusStickerAudio, sendWatermarkedSoundSticker } from '../commands/sticker/stickerwatermark.js';
@@ -696,6 +696,7 @@ function assert(condition, message) {
 }
 
 assert.equal = (actual, expected, message) => assert(actual === expected, message);
+assert.deepEqual = (actual, expected, message) => assert(isDeepStrictEqual(actual, expected), message);
 
 const config = loadConfig({});
 const registry = await createCommandRegistry();
