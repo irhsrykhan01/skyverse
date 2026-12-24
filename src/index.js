@@ -105,7 +105,6 @@ async function main() {
   logger.info(`Memuat ${registry.all().length} command.`);
 
   const ingressCoordinator = createMessageDeduplicator({ ttlMs: 120_000, maxEntries: 20_000 });
-  const commandExecutionCoordinator = createMessageDeduplicator({ ttlMs: 5 * 60_000, maxEntries: 20_000 });
   let jadibotManager = null;
   const createEngine = (primaryRuntime, instanceNumber = null) => createMessageEngine({
     config,
@@ -124,7 +123,6 @@ async function main() {
     primaryRuntime,
     instanceNumber,
     ingressCoordinator,
-    commandExecutionCoordinator,
   });
 
   jadibotManager = createJadibotManager({

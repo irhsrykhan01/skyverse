@@ -136,9 +136,8 @@ export const command = {
               emoji: '🎵',
             }),
           );
-          await ctx.reply('🎵 Sound Sticker berhasil dibuat!').catch((error) => {
-            console.warn('[SkyVerse media]', 'Konfirmasi Sound Sticker gagal dikirim:', error?.message ?? String(error));
-          });
+          if (output.stickerTrimmed) await ctx.reply('Visual Sound Sticker otomatis dipotong hingga maksimal 10 detik.');
+          if (output.audioTrimmed) await ctx.reply(`Audio Sound Sticker dipotong hingga maksimal ${output.audioLimitSeconds ?? (ctx.isChannel ? 10 : 45)} detik.`);
           return;
         }
 
@@ -179,9 +178,8 @@ export const command = {
           }),
         );
         pendingVisuals.delete(pendingKey(ctx));
-        await ctx.reply('🎵 Sound Sticker berhasil dibuat!').catch((error) => {
-          console.warn('[SkyVerse media]', 'Konfirmasi Sound Sticker gagal dikirim:', error?.message ?? String(error));
-        });
+        if (output.stickerTrimmed) await ctx.reply('Visual Sound Sticker otomatis dipotong hingga maksimal 10 detik.');
+        if (output.audioTrimmed) await ctx.reply(`Audio Sound Sticker dipotong hingga maksimal ${output.audioLimitSeconds ?? (ctx.isChannel ? 10 : 45)} detik.`);
       } catch (error) {
         status = 'failed';
         throw error;

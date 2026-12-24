@@ -64,8 +64,8 @@ const mediaQueue = createFairMessageQueue({
       try {
         const reason = formatCommandError(error);
         const failureMessage = ctx.command?.name === 'saudio'
-          ? '❌ Sound Sticker gagal dibuat.\\nPenyebab: ' + reason
-          : '⚠️ Media gagal diproses.\\nPenyebab: ' + reason;
+          ? '❌ Sound Sticker gagal dibuat.\nPenyebab: ' + reason
+          : '⚠️ Media gagal diproses.\nPenyebab: ' + reason;
         await ctx.reply(failureMessage);
       } catch (replyError) {
         console.error('[SkyVerse media queue] Failed to deliver error reply:', replyError);

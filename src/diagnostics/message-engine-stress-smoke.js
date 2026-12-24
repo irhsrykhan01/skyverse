@@ -54,30 +54,6 @@ assert.equal(sharedIngress.claim(childOneKey), true, 'JadiBot one must accept th
 assert.equal(sharedIngress.claim(childOneKey), false, 'JadiBot one duplicate delivery must be suppressed.');
 assert.equal(sharedIngress.claim(childTwoKey), true, 'JadiBot two must accept the same message ID independently.');
 assert.equal(sharedIngress.claim(primaryKey), false, 'A child delivery must not clear primary deduplication state.');
-
-// The command-boundary guard is shared across engine instances, and must
-// allow exactly one execution for one WhatsApp message in the same runtime.
-let executionClock = 20_000;
-const sharedCommandExecution = createMessageDeduplicator({
-  ttlMs: 5 * 60_000,
-  maxEntries: 20_000,
-  now: () => executionClock,
-});
-const primaryCommandKey = JSON.stringify([primaryKey, 'saudio']);
-const childCommandKey = JSON.stringify([childOneKey, 'saudio']);
-const executionClaims = await Promise.all(
-  Array.from({ length: 1_000 }, () => sharedCommandExecution.claim(primaryCommandKey)),
-);
-assert.equal(executionClaims.filter(Boolean).length, 1,
-  'One incoming command message must be executed only once across concurrent engine paths.');
-assert.equal(sharedCommandExecution.claim(primaryCommandKey), false,
-  'A repeated command delivery must remain blocked after the first execution claim.');
-assert.equal(sharedCommandExecution.claim(childCommandKey), true,
-  'The same message identity in a different WhatsApp runtime must remain independent.');
-executionClock += 5 * 60_000 + 1;
-assert.equal(sharedCommandExecution.claim(primaryCommandKey), true,
-  'Command execution claims must expire after their bounded idempotency window.');
-
 ingressClock += 120_001;
 assert.equal(sharedIngress.claim(primaryKey), true, 'Scoped ingress keys must expire normally.');
 assert.equal(sharedIngress.claim(childOneKey), true, 'Scoped child keys must expire normally.');
@@ -178,4 +154,4 @@ assert.ok(telemetryStats.maxQueueWaitMs >= 0);
 assert.ok(telemetryStats.totalExecutionMs >= 0);
 assert.ok(telemetryStats.averageExecutionMs >= 0);
 
-console.log(`Message engine stress tests passed: ${accepted} accepted, ${rejected} rejected at capacity, max concurrency ${maxActive}/4; per-chat FIFO, ingress + command-boundary duplicate guards, queue telemetry and overload reporting verified.`);
+console.log(`Message engine stress tests passed: ${accepted} accepted, ${rejected} rejected at capacity, max concurrency ${maxActive}/4; per-chat FIFO, duplicate claims, queue telemetry and overload reporting verified.`);

@@ -98,15 +98,12 @@ function userInputMessage(error) {
   return prefix ? message.slice(prefix.length).trim() : null;
 }
 
-export function createMessageEngine({ config, logger, identity, registry, repositories, economy, premium, providers, database, sbe, attendance, reminders, jadibotManager, primaryRuntime = true, instanceNumber = null, ingressCoordinator = null, commandExecutionCoordinator = null }) {
+export function createMessageEngine({ config, logger, identity, registry, repositories, economy, premium, providers, database, sbe, attendance, reminders, jadibotManager, primaryRuntime = true, instanceNumber = null, ingressCoordinator = null }) {
   const assistant = createSkyVerseAssistant({ config, logger, registry });
   const seen = createMessageDeduplicator({ ttlMs: 60_000, maxEntries: MAX_SEEN_MESSAGES });
   // Ingress idempotency prevents duplicate upsert deliveries from triggering
   // poll side effects or entering the command queue more than once.
   const ingressSeen = ingressCoordinator ?? createMessageDeduplicator({ ttlMs: 120_000, maxEntries: MAX_SEEN_MESSAGES });
-  // A second shared guard at the command boundary protects side effects even if
-  // an event is delivered through an unexpected engine/listener path.
-  const commandExecutionSeen = commandExecutionCoordinator ?? createMessageDeduplicator({ ttlMs: 5 * 60_000, maxEntries: MAX_SEEN_MESSAGES });
   const cooldowns = new Map();
   const newsletterMessages = new Map();
   const groupMessages = new Map();
@@ -942,18 +939,6 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
           ].join('\n')
           : `Command tidak ditemukan. Ketik ${config.prefix}menu untuk melihat daftar command.`,
       }, { ...(isGroupChat ? { quoted: message } : {}) });
-      return;
-    }
-    const executionKey = JSON.stringify([
-      createIngressDeduplicationKey({ primaryRuntime, instanceNumber, chatId, messageId }),
-      command.name,
-    ]);
-    if (!commandExecutionSeen.claim(executionKey)) {
-      logger.warn('Duplicate command execution blocked by engine guard.', {
-        pid: process.pid, chatId, messageId, command: command.name,
-        runtime: primaryRuntime ? 'primary' : 'jadibot',
-        instanceNumber,
-      });
       return;
     }
     if (isPrivateChat && command.category === 'group') {

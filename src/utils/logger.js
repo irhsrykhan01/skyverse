@@ -7,7 +7,7 @@ const TAGS = Object.freeze({
   error: { label: 'error', color: '\x1b[91;1m' },
 });
 const RESET = '\x1b[0m';
-const DIM = '\x1b[90;1m';
+const DIM = '\x1b[90m';
 const useColor = process.env.NO_COLOR === undefined && process.env.FORCE_COLOR !== '0' && process.env.TERM !== 'dumb';
 
 function paint(value, code) { return useColor ? code + value + RESET : value; }
