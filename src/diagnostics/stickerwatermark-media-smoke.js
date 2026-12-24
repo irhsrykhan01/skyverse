@@ -265,7 +265,7 @@ try {
   assert.equal(soundWithHashMetadata['sound-sha256'], finalAudioHash);
   assert.equal(soundWithHashMetadata['custom-preserved-field'], 'keep-sound-field');
 
-  // Sound sticker without a hash: do not invent one just because an audio buffer exists.
+  // Sound sticker without a hash: watermarking must add the hash of its paired audio.
   const soundWithoutHashSource = await addExif(oversizedWebp, {
     packname: 'Original no-hash pack',
     author: 'Original no-hash author',
@@ -283,7 +283,8 @@ try {
   });
   const soundWithoutHashMetadata = await readStickerMetadata(soundWithoutHashWatermarked);
   assert.equal(soundWithoutHashMetadata['sticker-pack-name'], 'Updated no-hash pack');
-  assert.equal(Object.hasOwn(soundWithoutHashMetadata, 'sound-sha256'), false);
+  assert.equal(soundWithoutHashMetadata['sound-sha256'], finalAudioHash,
+    'Watermarking a sound sticker without a prior hash must add the exact paired audio hash.');
 
   // Ensure the libwebp animation recompression path restores source metadata and the final audio hash.
   const oversizedSoundWebp = await addExif(oversizedWebp, {
