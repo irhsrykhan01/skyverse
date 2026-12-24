@@ -1222,7 +1222,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
           continue;
         }
         if (message?.message?.pollUpdateMessage) void handleAttendancePollUpdate(socket, message).catch((error) => reportError(logger, error, { context: 'attendance-vote' }));
-        if (message?.message?.pollCreationMessage || message?.message?.pollCreationMessageV2 || message?.message?.pollCreationMessageV3) socket.skyverseCacheMessage?.(message);
+        socket.skyverseCacheMessage?.(message);
         // Cache group messages synchronously on receipt, before command queue work.
         // This closes the race where a fast revoke arrives before handleMessage runs.
         if (message?.key?.remoteJid?.endsWith('@g.us')) rememberGroupMessage(message);
