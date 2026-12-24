@@ -14,6 +14,7 @@ const m4aPath = join(directory, 'source.m4a');
 const oversizedOpusPath = join(directory, 'oversized.ogg');
 const animatedWebpPath = join(directory, 'animated.webp');
 const frameDirectory = join(directory, 'frames');
+const smallAnimatedWebpPath = join(directory, 'small-animated.webp');
 
 function parseAnimatedWebpInfo(output) {
   const canvasMatch = output.match(/Canvas size:\s*(\d+)\s*x\s*(\d+)/i);
@@ -202,6 +203,40 @@ try {
   assert.equal(fixtureAnimation.width, 512, 'Animated WebP canvas width must be 512.');
   assert.equal(fixtureAnimation.height, 512, 'Animated WebP canvas height must be 512.');
   assert.equal(fixtureAnimation.frameCount, 100, 'Animated WebP container must contain 100 frames.');
+
+  // Small animated sound stickers should only need an EXIF rewrite. Hide every
+  // system binary during this call so a regression that invokes anim_dump fails.
+  const smallWebpmuxArgs = [];
+  for (const framePath of framePaths.slice(0, 2)) smallWebpmuxArgs.push('-frame', framePath, '+50');
+  smallWebpmuxArgs.push('-loop', '0', '-o', smallAnimatedWebpPath);
+  await runProcess('webpmux', smallWebpmuxArgs, { timeoutMs: 20_000, queueWaitTimeoutMs: 10_000 });
+  const smallAnimatedSource = await addExif(await readFile(smallAnimatedWebpPath), {
+    packname: 'Original small sound pack',
+    author: 'Original small sound author',
+    metadata: {
+      'sticker-pack-id': 'small-sound-id',
+      'sticker-pack-name': 'Original small sound pack',
+      'sticker-pack-publisher': 'Original small sound author',
+      'sound-sha256': 'stale-small-hash',
+    },
+  });
+  const originalPath = process.env.PATH;
+  let smallWatermarked;
+  try {
+    process.env.PATH = directory;
+    smallWatermarked = await ensureStickerWebpSize(smallAnimatedSource, {
+      packname: 'Updated small sound pack',
+      author: 'Updated small sound author',
+    });
+  } finally {
+    if (originalPath === undefined) delete process.env.PATH;
+    else process.env.PATH = originalPath;
+  }
+  assert.ok(smallWatermarked.length <= 500 * 1024, 'Small animated sticker must be watermarked without external frame tools.');
+  assert.equal(countAnimationFrames(smallWatermarked), 2, 'Small animated sticker must retain both frames.');
+  const smallMetadata = await readStickerMetadata(smallWatermarked);
+  assert.equal(smallMetadata['sticker-pack-name'], 'Updated small sound pack');
+  assert.equal(Object.hasOwn(smallMetadata, 'sound-sha256'), false, 'Small sound sticker must not retain a stale sound hash.');
 
   // Use libwebp's animation decoder. FFmpeg 8's still-image WebP decoder
   // skips ANIM/ANMF chunks, so FFprobe/FFmpeg frame counters cannot validate
