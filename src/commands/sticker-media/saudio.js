@@ -103,6 +103,7 @@ export const command = {
       let status = 'success';
       let sourceBytes = 0;
       let outputBytes = 0;
+      let outputInfo = null;
       try {
         prunePending();
         const quotedMessage = getQuotedMessage(ctx.message);
@@ -128,6 +129,15 @@ export const command = {
             'encodeAudioAndVisual',
             () => ctx.media.toChannelSoundSticker(media.buffer, { chatType: ctx.chatType, separateAudio: true }),
           );
+          outputInfo = {
+            stickerBytes: output.sticker?.length ?? 0,
+            audioBytes: output.audio?.length ?? 0,
+            stickerSeconds: output.stickerSeconds ?? null,
+            audioSeconds: output.audioSeconds ?? output.seconds ?? null,
+            audioLimitSeconds: output.audioLimitSeconds ?? null,
+            fps: output.fps ?? null,
+            resolution: output.resolution ?? null,
+          };
           if (!output.audio) {
             await askForAudio(ctx, media.message);
             return;
@@ -142,7 +152,7 @@ export const command = {
             }),
           );
           if (output.stickerTrimmed) await ctx.reply('Visual Sound Sticker otomatis dipotong hingga maksimal 10 detik.');
-          if (output.audioTrimmed) await ctx.reply(`Audio Sound Sticker dipotong hingga maksimal ${output.audioLimitSeconds ?? (ctx.isChannel ? 10 : 45)} detik.`);
+          if (output.audioTrimmed) await ctx.reply(`Audio Sound Sticker dipotong hingga maksimal ${output.audioLimitSeconds ?? 30} detik.`);
           return;
         }
 
@@ -173,6 +183,15 @@ export const command = {
           'encodeAudioAndVisual',
           () => ctx.media.toChannelSoundStickerFromBuffers(visual.buffer, media.buffer, { chatType: ctx.chatType }),
         );
+        outputInfo = {
+          stickerBytes: output.sticker?.length ?? 0,
+          audioBytes: output.audio?.length ?? 0,
+          stickerSeconds: output.stickerSeconds ?? null,
+          audioSeconds: output.audioSeconds ?? output.seconds ?? null,
+          audioLimitSeconds: output.audioLimitSeconds ?? null,
+          fps: output.fps ?? null,
+          resolution: output.resolution ?? null,
+        };
         outputBytes = (output.sticker?.length ?? 0) + (output.audio?.length ?? 0);
         await measureStage(
           stages,
@@ -195,6 +214,7 @@ export const command = {
           totalMs: Math.max(0, Date.now() - startedAt),
           sourceBytes,
           outputBytes,
+          output: outputInfo,
           stages,
         }));
       }
