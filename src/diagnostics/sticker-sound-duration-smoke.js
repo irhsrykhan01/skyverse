@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { toChannelSoundSticker, toChannelSoundStickerFromBuffers } from '../services/media/channel-sound-sticker.js';
-import { runProcess, soundStickerProfiles } from '../services/media/ffmpeg.js';
+import { runProcess, soundStickerProfiles, selectSoundStickerProfileIndex } from '../services/media/ffmpeg.js';
 
 const directory = await mkdtemp(join(tmpdir(), 'skyverse-sound-duration-'));
 const imagePath = join(directory, 'visual.png');
@@ -20,6 +20,10 @@ try {
   );
   assert.ok(fastProfiles[1].size < fastProfiles[0].size && fastProfiles[1].fps < fastProfiles[0].fps,
     'Fallback must lower resolution and FPS before a full retry.');
+  assert.equal(selectSoundStickerProfileIndex({ sampleBytes: null, estimatedBytes: null, maxBytes: 500 * 1024 }), 1,
+    'A failed/truncated sample must select normal fallback instead of emergency quality.');
+  assert.equal(selectSoundStickerProfileIndex({ sampleBytes: 40 * 1024, estimatedBytes: 200 * 1024, maxBytes: 500 * 1024 }), 0);
+  assert.equal(selectSoundStickerProfileIndex({ sampleBytes: 80 * 1024, estimatedBytes: 400 * 1024, maxBytes: 500 * 1024 }), 1);
 
   let processMetric = null;
   await runProcess('ffmpeg', [

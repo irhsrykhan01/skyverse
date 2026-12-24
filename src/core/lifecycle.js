@@ -6,8 +6,8 @@ export function createLifecycle({ logger, whatsapp, database, jadibotManager, sb
     if (started) return;
     started = true;
 
-    logger.info('SkyVerse foundation started');
-    logger.info('Database ready', { path: database.path });
+    logger.success('SkyVerse foundation ready');
+    logger.success('Database ready', { path: database.path });
     await sbe?.start?.();
     await whatsapp.start();
   }

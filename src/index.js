@@ -34,14 +34,22 @@ async function releaseRuntimeLock() {
   catch (error) { reportError(logger, error, { context: 'process-lock-release' }); }
 }
 
-const ASCII_BANNER = String.raw`
-███████╗██╗  ██╗██╗   ██╗██╗   ██╗███████╗██████╗ ███████╗███████╗
-██╔════╝██║ ██╔╝╚██╗ ██╔╝██║   ██║██╔════╝██╔══██╗██╔════╝██╔════╝
-███████╗█████╔╝  ╚████╔╝ ██║   ██║█████╗  ██████╔╝███████╗█████╗
-╚════██║██╔═██╗   ╚██╔╝  ╚██╗ ██╔╝██╔══╝  ██╔══██╗╚════██║██╔══╝
-███████║██║  ██╗   ██║    ╚████╔╝ ███████╗██║  ██║███████║███████╗
-╚══════╝╚═╝  ╚═╝   ╚═╝     ╚══════╝╚═╝  ╚═╝╚══════╝╚══════╝
-`;
+const ANSI = Object.freeze({
+  reset: '\x1b[0m',
+  cyan: '\x1b[96;1m',
+  magenta: '\x1b[95;1m',
+  blue: '\x1b[94m',
+});
+function paintBanner(text, color) {
+  return process.env.NO_COLOR === undefined && process.env.FORCE_COLOR !== '0'
+    ? color + text + ANSI.reset : text;
+}
+function printBanner() {
+  console.log(paintBanner('  ╭────────────────────────────╮', ANSI.blue));
+  console.log(paintBanner('  │      ✦ SKYVERSE BOT ✦      │', ANSI.cyan));
+  console.log(paintBanner('  │      WhatsApp Automation   │', ANSI.magenta));
+  console.log(paintBanner('  ╰────────────────────────────╯', ANSI.blue));
+}
 
 function clearTerminal() {
   if (process.stdout.isTTY) process.stdout.write('\x1b[2J\x1b[H');
@@ -69,8 +77,8 @@ function assertRuntime() {
 async function main() {
   clearTerminal();
   installNoiseFilter();
-  console.log(ASCII_BANNER);
-  logger.info('SkyVerse dimulai!');
+  printBanner();
+  logger.success('SkyVerse starting', { node: process.version, pid: process.pid });
 
   assertRuntime();
   processLockRelease = await acquireProcessLock(resolve(dirname(resolve(config.databasePath)), '.skyverse-instance.lock'));

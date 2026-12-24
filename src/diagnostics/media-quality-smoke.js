@@ -6,6 +6,7 @@ import {
   animatedStickerProfiles,
   frameRateForStickerDuration,
   soundStickerProfiles,
+  selectSoundStickerProfileIndex,
   soundStickerAudioSettings,
   MAX_ANIMATED_STICKER_SECONDS,
   trimVideoFileForSticker,
@@ -42,6 +43,8 @@ assert.equal(fastSoundProfiles[0].size, 320);
 assert.equal(fastSoundProfiles[0].compressionLevel, 0);
 assert.ok(fastSoundProfiles[1].fps < fastSoundProfiles[0].fps
   && fastSoundProfiles[1].size < fastSoundProfiles[0].size);
+assert.equal(selectSoundStickerProfileIndex({ sampleBytes: null, estimatedBytes: null, maxBytes: 500 * 1024 }), 1,
+  'Failed samples must not bypass the normal quality fallback.');
 assert.equal(soundStickerAudioSettings({ sourceDuration: 35, chatType: 'group' }).duration, 30);
 assert.equal(soundStickerAudioSettings({ sourceDuration: 45, chatType: 'group', mode: 'separate' }).duration, 45);
 assert.equal(soundStickerAudioSettings({ sourceDuration: 45, chatType: 'channel', mode: 'separate' }).duration, 10);

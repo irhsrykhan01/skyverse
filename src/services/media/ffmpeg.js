@@ -771,6 +771,10 @@ export function soundStickerProfiles(duration, { sourceFps = 30 } = {}) {
     { size: 224, fps: Math.max(1, Math.min(7, baseFps)), quality: 22, compressionLevel: 0, mode: 'emergency' },
   ];
 }
+export function selectSoundStickerProfileIndex({ sampleBytes, estimatedBytes, maxBytes }) {
+  if (!Number.isFinite(sampleBytes) || sampleBytes <= 0) return 1;
+  return Number.isFinite(estimatedBytes) && estimatedBytes <= maxBytes * 0.62 ? 0 : 1;
+}
 
 function soundStickerFilter(fps, size) {
   return [
@@ -848,10 +852,10 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
     // Encode a short, low-resolution sample once. It selects the full-render
     // profile before the complete clip is encoded; it never triggers a quality ladder.
     const sampleLimit = Math.max(
-      16 * 1024,
+      96 * 1024,
       Math.min(
-        Math.floor(maxBytes * 0.30),
-        Math.ceil((maxBytes * probeDuration / seconds) * 1.8),
+        256 * 1024,
+        Math.ceil((maxBytes * probeDuration / seconds) * 3),
       ),
     );
     try {
@@ -865,9 +869,10 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
       if (sample) {
         probeBytes = sample.length;
         estimatedBytes = Math.ceil((probeBytes / probeDuration) * seconds * 1.2);
-        selectedProfileIndex = estimatedBytes <= maxBytes * 0.62 ? 0 : 1;
+        selectedProfileIndex = selectSoundStickerProfileIndex({ sampleBytes: probeBytes, estimatedBytes, maxBytes });
       } else {
-        selectedProfileIndex = 2;
+        // A failed sample is inconclusive: try normal fallback before emergency quality.
+        selectedProfileIndex = selectSoundStickerProfileIndex({ sampleBytes: null, estimatedBytes: null, maxBytes });
       }
     } finally {
       await rm(probePath, { force: true }).catch(() => {});

@@ -1029,7 +1029,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         await economy.persist();
       }
       const commandDurationMs = Date.now() - commandStartedAt;
-      logger.info(`Bot = ${command.name} selesai`, { pid: process.pid, chatId, messageId, durationMs: commandDurationMs });
+      logger.success(`Bot = ${command.name} selesai`, { pid: process.pid, chatId, messageId, durationMs: commandDurationMs });
       if (command.name === 'tictactoe') {
         const game = getTicTacToe(chatId);
         if (game) scheduleTicTacToeTimeout(chatId, game.lastActionAt);
@@ -1040,7 +1040,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       const code = errorCode(error);
       const friendly = userInputMessage(error);
       if (commandStartedAt !== null) {
-        logger.warn('Command execution failed.', {
+        logger.error('Command execution failed.', {
           pid: process.pid, chatId, messageId, command: command.name,
           durationMs: Date.now() - commandStartedAt, code,
         });
