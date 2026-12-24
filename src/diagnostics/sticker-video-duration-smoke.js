@@ -13,7 +13,7 @@ try {
     '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
     '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30',
     '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
-    '-t', '12',
+    '-t', '35',
     '-metadata', 'title=source-metadata-must-be-removed',
     '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
     '-c:a', 'aac', '-shortest', sourcePath,
@@ -26,9 +26,9 @@ try {
   assert.ok(Number(sourceMetadata.format.duration) > MAX_ANIMATED_STICKER_SECONDS);
   assert.ok(sourceMetadata.streams.some((stream) => stream.codec_type === 'audio'));
 
-  const result = await trimVideoFileForSticker(sourcePath, trimmedPath, 10);
-  assert.ok(result.duration > 9.5 && result.duration <= MAX_ANIMATED_STICKER_SECONDS + 0.12,
-    'Pre-trimmed source must not exceed the official 10-second animation limit.');
+  const result = await trimVideoFileForSticker(sourcePath, trimmedPath, 30);
+  assert.ok(result.duration > 29.5 && result.duration <= MAX_ANIMATED_STICKER_SECONDS + 0.12,
+    'Pre-trimmed source must not exceed the 30-second animated sticker limit.');
 
   const trimmedProbe = await runProcess('ffprobe', [
     '-v', 'error',
@@ -40,7 +40,7 @@ try {
   assert.deepEqual(trimmedMetadata.streams.map((stream) => stream.codec_type), ['video']);
   assert.equal(trimmedMetadata.format.tags?.title, undefined);
   assert.equal(trimmedMetadata.streams[0].codec_name, 'h264');
-  console.log('Sticker video duration smoke passed: raw video pre-trim, stream-copy, audio/metadata removal, 10-second cap.');
+  console.log('Sticker video duration smoke passed: raw video pre-trim, stream-copy, audio/metadata removal, 30-second cap.');
 } finally {
   await rm(directory, { recursive: true, force: true }).catch(() => {});
 }

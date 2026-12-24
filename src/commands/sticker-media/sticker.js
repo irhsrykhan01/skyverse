@@ -30,7 +30,7 @@ async function processStickerRequest(ctx) {
   if (ctx.isChannel) {
     const ordinarySticker = await ctx.media.toAnimatedSticker(media.buffer);
     await ctx.media.send(ordinarySticker, 'sticker');
-    await ctx.reply('WhatsApp Channel tidak mendukung Sound Sticker. Video dikirim sebagai stiker animasi biasa (maksimal 10 detik).');
+    await ctx.reply('WhatsApp Channel tidak mendukung Sound Sticker. Video dikirim sebagai stiker animasi biasa (maksimal 30 detik).');
     return;
   }
 
@@ -49,14 +49,14 @@ async function processStickerRequest(ctx) {
       seconds: output.audioSeconds ?? output.seconds,
       emoji: '🎵',
     });
-    if (output.stickerTrimmed) await ctx.reply('Visual Sound Sticker otomatis dipotong hingga maksimal 10 detik.');
+    if (output.stickerTrimmed) await ctx.reply('Visual Sound Sticker otomatis dipotong hingga maksimal 30 detik.');
     if (output.audioTrimmed) await ctx.reply(`Audio channel dipotong hingga maksimal ${output.audioLimitSeconds ?? 10} detik.`);
     return;
   }
 
   await ctx.media.send(output.sticker, 'sticker');
   if (output.stickerTrimmed) {
-    await ctx.reply('Video otomatis dipotong menjadi maksimal 10 detik sesuai batas animated sticker WhatsApp.');
+    await ctx.reply('Video otomatis dipotong menjadi maksimal 30 detik. FPS dan resolusi disesuaikan agar ukuran WebP tetap aman.');
   }
   if (!output.audio) return;
 

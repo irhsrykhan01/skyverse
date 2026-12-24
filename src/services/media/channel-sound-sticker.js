@@ -150,7 +150,7 @@ async function renderOpusAudio(inputPath, outputPath, policy, onProcessMetrics) 
   });
   const size = (await stat(outputPath)).size;
   if (!size || size > Math.min(MAX_AUDIO_BYTES, policy.maxBytes)) {
-    throw new Error('Audio Sound Sticker melewati batas 256 KB.');
+    throw new Error('Audio Sound Sticker melewati batas 1 MB.');
   }
   const audio = await readFile(outputPath);
   if (audio.length < 100 || audio.subarray(0, 4).toString('ascii') !== 'OggS') {

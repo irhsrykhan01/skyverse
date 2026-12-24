@@ -6,10 +6,13 @@ import { injectStickerExif } from './sticker-exif.js';
 
 const MAX_STATIC_STICKER_BYTES = 100 * 1024;
 const MAX_ANIMATED_STICKER_BYTES = 500 * 1024;
-export const MAX_ANIMATED_STICKER_SECONDS = 10;
+// Baileys documents a 30s / 1MB ceiling for sound-sticker audio.
+// Animated sticker duration is not capped by Baileys' send API; keep a
+// bounded 180-frame budget, which yields at most 6 FPS at 30 seconds.
+export const MAX_ANIMATED_STICKER_SECONDS = 30;
 export const MAX_SOUND_STICKER_AUDIO_SECONDS = 30;
 export const SOUND_STICKER_AUDIO_TARGET_SECONDS = 29.5;
-export const MAX_SOUND_STICKER_AUDIO_BYTES = 256 * 1024;
+export const MAX_SOUND_STICKER_AUDIO_BYTES = 1024 * 1024;
 
 export function soundStickerAudioSettings({ sourceDuration = 0, chatType = 'private', mode = 'inline' } = {}) {
   const destination = String(chatType ?? 'private').toLowerCase();
@@ -39,8 +42,8 @@ const PROCESS_TIMEOUT_MS = 120_000;
 const PROCESS_KILL_GRACE_MS = 2_000;
 export const MEDIA_OPERATION_TIMEOUTS = Object.freeze({
   staticStickerMs: 45_000,
-  animatedStickerMs: 45_000,
-  soundStickerMs: 60_000,
+  animatedStickerMs: 90_000,
+  soundStickerMs: 90_000,
   mediaDownloadMs: 45_000,
   mediaQueueWaitMs: 15_000,
 });
@@ -410,7 +413,7 @@ export function bratVidFrameRate(frameCount) {
   if (!Number.isInteger(count) || count < 2 || count > MAX_ANIMATED_FRAMES) {
     throw new Error(`Jumlah frame BratVid harus antara 2 dan ${MAX_ANIMATED_FRAMES}.`);
   }
-  // Keep the full progressive sequence while ensuring the animation stays within WhatsApp's 10-second limit.
+  // Keep the frame sequence bounded; duration is determined by the source FPS.
   return Math.max(12, Math.min(30, Math.ceil(count / 10)));
 }
 
@@ -690,14 +693,30 @@ function readFrameRate(stream) {
 }
 
 export function animatedStickerProfiles(duration = MAX_ANIMATED_STICKER_SECONDS, { sourceFps = 30 } = {}) {
-  const baseFps = frameRateForStickerDuration(duration, sourceFps);
+  const safeDuration = Math.max(0.1, Math.min(
+    MAX_ANIMATED_STICKER_SECONDS,
+    Number(duration) || MAX_ANIMATED_STICKER_SECONDS,
+  ));
+  const baseFps = frameRateForStickerDuration(safeDuration, sourceFps);
+
+  // Long clips need a deliberately small, bounded profile ladder. At 30s,
+  // the 180-frame budget limits output to 6 FPS; lower resolution/quality
+  // before attempting another expensive full render.
+  if (safeDuration > 10) {
+    return [
+      { size: 384, fps: baseFps, quality: 52, compressionLevel: 3 },
+      { size: 320, fps: Math.max(1, baseFps - 1), quality: 44, compressionLevel: 2 },
+      { size: 256, fps: Math.max(1, baseFps - 2), quality: 36, compressionLevel: 1 },
+    ];
+  }
+
   const profiles = [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25, 20]
-    .map((quality) => ({ size: 512, fps: baseFps, quality }));
+    .map((quality) => ({ size: 512, fps: baseFps, quality, compressionLevel: 4 }));
   for (const fps of [...new Set([baseFps - 2, baseFps - 4, baseFps - 6].map((value) => Math.max(1, value)))]) {
-    profiles.push({ size: 512, fps, quality: 20 });
+    profiles.push({ size: 512, fps, quality: 20, compressionLevel: 4 });
   }
   for (const size of [480, 420, 384, 320, 256]) {
-    profiles.push({ size, fps: Math.max(1, Math.min(18, baseFps - 4)), quality: 20 });
+    profiles.push({ size, fps: Math.max(1, Math.min(18, baseFps - 4)), quality: 20, compressionLevel: 4 });
   }
   return profiles;
 }
@@ -710,7 +729,8 @@ export async function toAnimatedSticker(buffer, { maxDuration = MAX_ANIMATED_STI
   const trimmedPath = join(dir, 'trimmed.mkv');
   const outputPath = join(dir, 'sticker.webp');
   let lastOversizeError = null;
-  const deadline = Date.now() + MEDIA_OPERATION_TIMEOUTS.animatedStickerMs;
+  const operationTimeoutMs = duration > 10 ? 90_000 : MEDIA_OPERATION_TIMEOUTS.animatedStickerMs;
+  const deadline = Date.now() + operationTimeoutMs;
   try {
     await writeFile(inputPath, buffer);
     const fpsProbe = await runProcess('ffprobe', [
@@ -729,12 +749,12 @@ export async function toAnimatedSticker(buffer, { maxDuration = MAX_ANIMATED_STI
         '-map_metadata', '-1', '-map_chapters', '-1',
         '-vf', `fps=${profile.fps},${stickerSquareFilter(profile.size)},unsharp=5:5:0.45:5:5:0.0`,
         '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(profile.quality),
-        '-compression_level', '6', '-preset', 'picture', '-loop', '0', '-f', 'webp', outputPath,
+        '-compression_level', String(profile.compressionLevel ?? 4), '-preset', 'picture', '-loop', '0', '-f', 'webp', outputPath,
       ];
       addOutputFileLimit(args, outputPath, MAX_ANIMATED_STICKER_BYTES);
       try {
         await runProcess('ffmpeg', args, {
-          timeoutMs: Math.min(15_000, remainingMs),
+          timeoutMs: Math.min(duration > 10 ? 25_000 : 15_000, remainingMs),
           queueWaitTimeoutMs: Math.min(MEDIA_OPERATION_TIMEOUTS.mediaQueueWaitMs, remainingMs),
         });
         const output = await readFileBounded(outputPath, MAX_ANIMATED_STICKER_BYTES, 'Sticker animasi');
@@ -749,7 +769,7 @@ export async function toAnimatedSticker(buffer, { maxDuration = MAX_ANIMATED_STI
         throw error;
       }
     }
-    throw new Error(`Pembuatan stiker animasi mencapai batas waktu/ukuran setelah pemotongan otomatis maksimal 10 detik. ${lastOversizeError?.message ?? ''}`.trim());
+    throw new Error(`Pembuatan stiker animasi mencapai batas waktu/ukuran setelah pemotongan otomatis maksimal 30 detik. ${lastOversizeError?.message ?? ''}`.trim());
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
@@ -807,7 +827,7 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
   const render = async (profile, duration, targetPath, byteLimit, metricLabel) => {
     const remainingMs = deadline - Date.now();
     if (remainingMs <= 0) {
-      throw new Error('Pemrosesan Sound Sticker melewati batas waktu total 60 detik.');
+      throw new Error('Pemrosesan Sound Sticker melewati batas waktu total 90 detik.');
     }
     await rm(targetPath, { force: true }).catch(() => {});
     const args = [
@@ -826,7 +846,7 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
 
     try {
       await runProcess('ffmpeg', args, {
-        timeoutMs: Math.min(20_000, remainingMs),
+        timeoutMs: Math.min(duration > 10 ? 35_000 : 20_000, remainingMs),
         queueWaitTimeoutMs: Math.min(MEDIA_OPERATION_TIMEOUTS.mediaQueueWaitMs, remainingMs),
         metricLabel,
         onMetrics: onProcessMetrics,
