@@ -379,18 +379,24 @@ async function dumpAnimatedWebpFrames(inputPath, outputDirectory, prefix) {
 }
 
 async function ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author }) {
+  const sourceInfo = inspectAnimatedWebpContainer(sourceBuffer);
+  const sourceMetadata = (await readStickerMetadata(sourceBuffer)) ?? {};
+  // Sound stickers are linked to their separately uploaded OGG/Opus attachment.
+  // Do not preserve a stale sound hash when changing the visual sticker metadata.
+  delete sourceMetadata['sound-sha256'];
+  const metadataOptions = { packname, author, metadata: sourceMetadata };
+
+  // Most WhatsApp stickers already fit the 500 KB limit. Watermark them directly
+  // and avoid decoding/re-encoding every animation (and requiring anim_dump).
+  const originalWatermarked = await addExif(sourceBuffer, metadataOptions);
+  if (originalWatermarked.length <= MAX_SOUND_STICKER_BYTES) return originalWatermarked;
+
   const directory = await mkdtemp(join(tmpdir(), 'skyverse-stickerwatermark-webp-'));
   const inputPath = join(directory, 'source.webp');
   const outputPath = join(directory, 'optimized.webp');
 
   try {
     await writeFile(inputPath, sourceBuffer);
-    const sourceInfo = inspectAnimatedWebpContainer(sourceBuffer);
-    const sourceMetadata = (await readStickerMetadata(sourceBuffer)) ?? {};
-    // WhatsApp sound stickers work without sound-sha256. Keeping or rewriting
-    // this field can make clients treat the paired audio as unavailable.
-    delete sourceMetadata['sound-sha256'];
-    const metadataOptions = { packname, author, metadata: sourceMetadata };
     const sourceFrames = await dumpAnimatedWebpFrames(
       inputPath,
       join(directory, 'source-frames'),
@@ -402,7 +408,7 @@ async function ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author })
     }
 
     const qualities = [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25, 20, 15, 10, 5];
-    let lastSize = sourceBuffer.length;
+    let lastSize = originalWatermarked.length;
 
     for (const quality of qualities) {
       await rm(outputPath, { force: true }).catch(() => {});
