@@ -221,17 +221,25 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
       + ', AUTH_PATH=' + formatSafeAuthPath(authPath)
     );
     const pairingState = { requested: false, enabled: pairingEnabled, failed: false, timer: null, latestQr: null };
-    const pollMessageStore = new Map();
-    const getStoredMessage = async (key) => pollMessageStore.get(String(key?.remoteJid || '') + ':' + String(key?.id || ''));
+    const recentMessageStore = new Map();
+    const getStoredMessage = async (key) => recentMessageStore.get(String(key?.remoteJid || '') + ':' + String(key?.id || ''));
     const cacheStoredMessage = (message) => {
       const key = message?.key;
-      if (!key?.remoteJid || !key?.id || !message?.message) return false;
-      const hasPoll = message.message.pollCreationMessage || message.message.pollCreationMessageV2 || message.message.pollCreationMessageV3;
-      if (!hasPoll) return false;
+      const content = message?.message;
+      if (!key?.remoteJid || !key?.id || !content) return false;
+      const hasPoll = content.pollCreationMessage || content.pollCreationMessageV2 || content.pollCreationMessageV3;
+      const hasSticker = Boolean(
+        content.stickerMessage || content.audioStickerMessage
+        || content.ephemeralMessage?.message?.stickerMessage
+        || content.ephemeralMessage?.message?.audioStickerMessage
+        || content.viewOnceMessage?.message?.stickerMessage
+        || content.viewOnceMessageV2?.message?.stickerMessage,
+      );
+      if (!hasPoll && !hasSticker) return false;
       const cacheKey = String(key.remoteJid) + ':' + String(key.id);
-      pollMessageStore.delete(cacheKey);
-      pollMessageStore.set(cacheKey, message.message);
-      while (pollMessageStore.size > 500) pollMessageStore.delete(pollMessageStore.keys().next().value);
+      recentMessageStore.delete(cacheKey);
+      recentMessageStore.set(cacheKey, content);
+      while (recentMessageStore.size > 500) recentMessageStore.delete(recentMessageStore.keys().next().value);
       return true;
     };
 
