@@ -178,8 +178,9 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
       return;
     }
 
-    const shouldResetSession = statusCode === DisconnectReason.loggedOut
-      || (DisconnectReason.badSession !== undefined && statusCode === DisconnectReason.badSession);
+    // 401 means the linked device was explicitly logged out. A 500/badSession
+    // is transient in Baileys and must retain auth state for a backoff reconnect.
+    const shouldResetSession = statusCode === DisconnectReason.loggedOut;
 
     if (shouldResetSession) {
       logger.warn('Sesi WhatsApp tidak valid/logout. Menghapus sesi lama agar QR baru dapat dibuat...');
