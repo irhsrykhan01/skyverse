@@ -53,6 +53,35 @@ assert.ok(replies.some((item) => item.index === 99 && /synthetic media failure/.
 assert.ok(reactions.some((item) => item.index === 99 && item.emoji === '❌'),
   'Failed background media jobs must receive a failure reaction.');
 
+
+const presenceEvents = [];
+const slowContext = {
+  ...context(100),
+  sendPresence: async (type) => { presenceEvents.push(type); },
+};
+assert.equal(enqueueMediaJob(slowContext, async () => { await sleep(520); }), true);
+for (let attempt = 0; attempt < 2_000; attempt += 1) {
+  const stats = getMediaJobQueueStats();
+  if (stats.activeWorkers === 0 && stats.pendingMessages === 0) break;
+  await sleep(2);
+}
+await sleep(10);
+assert.ok(presenceEvents.includes('composing'), 'Slow media jobs must show composing presence.');
+assert.equal(presenceEvents.at(-1), 'paused', 'Composing presence must stop after the media job completes.');
+
+const fastPresenceEvents = [];
+const fastContext = {
+  ...context(101),
+  sendPresence: async (type) => { fastPresenceEvents.push(type); },
+};
+assert.equal(enqueueMediaJob(fastContext, async () => { await sleep(40); }), true);
+for (let attempt = 0; attempt < 2_000; attempt += 1) {
+  const stats = getMediaJobQueueStats();
+  if (stats.activeWorkers === 0 && stats.pendingMessages === 0) break;
+  await sleep(2);
+}
+assert.deepEqual(fastPresenceEvents, [], 'Fast media jobs must not show a typing indicator.');
+
 console.log(JSON.stringify({
   jobs: completed,
   concurrencyLimit: after.maxActiveWorkers,

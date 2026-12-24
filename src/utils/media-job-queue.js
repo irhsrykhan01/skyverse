@@ -4,6 +4,44 @@ import { createFairMessageQueue } from './message-queue.js';
 const MAX_MEDIA_JOBS = 32;
 const MAX_MEDIA_JOBS_PER_CHAT = 8;
 
+const ADAPTIVE_PRESENCE_DELAY_MS = 450;
+
+// Only show composing when a media job is genuinely taking time. Fast jobs
+// finish without a typing indicator; presence failures never fail the job.
+async function runWithAdaptivePresence(ctx, task) {
+  let finished = false;
+  let state = 'idle';
+  let presencePromise = null;
+  const timer = setTimeout(() => {
+    if (finished || typeof ctx?.sendPresence !== 'function') return;
+    presencePromise = Promise.resolve()
+      .then(() => ctx.sendPresence('composing'))
+      .then(() => {
+        state = 'composing';
+        if (finished) {
+          state = 'paused';
+          return ctx.sendPresence('paused');
+        }
+      })
+      .catch(() => {});
+  }, ADAPTIVE_PRESENCE_DELAY_MS);
+  timer.unref?.();
+
+  try {
+    return await task();
+  } finally {
+    finished = true;
+    clearTimeout(timer);
+    if (state === 'composing') {
+      state = 'paused';
+      void Promise.resolve(ctx.sendPresence('paused')).catch(() => {});
+    }
+    // If composing is still being sent, its continuation sends paused after it
+    // settles. Do not await a presence network round-trip on the media path.
+    void presencePromise;
+  }
+}
+
 async function refundLimit(ctx) {
   const receipt = ctx?.limitReceipt;
   if (!receipt?.ok || typeof ctx?.economy?.refundLimit !== 'function') return false;
@@ -45,7 +83,7 @@ const mediaQueue = createFairMessageQueue({
   run: async (job) => {
     const { ctx, task } = job;
     try {
-      await task();
+      await runWithAdaptivePresence(ctx, task);
       if (ctx.limitReceipt?.ok && typeof ctx.economy?.commitLimit === 'function') {
         const committed = ctx.economy.commitLimit(ctx.senderJid, ctx.limitReceipt);
         if (!committed) throw new Error('Limit reservation could not be committed after media delivery.');
