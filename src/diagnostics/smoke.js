@@ -851,14 +851,14 @@ await nodeAssert.rejects(
   unsupportedNativeSoundContext.media.sendSoundSticker(nativeStickerBuffer, nativeSoundBuffer),
   /tidak mendukung Sound Sticker di Channel, Status, atau chat bot/i,
 );
-assert.equal(unsupportedNativeSoundSendAttempted, false, 'Unsupported destinations must be rejected before calling Baileys.');
+nodeAssert.equal(unsupportedNativeSoundSendAttempted, false, 'Unsupported destinations must be rejected before calling Baileys.');
 const statusContext = createMessageContext({
   socket: { user: { id: 'bot@s.whatsapp.net' } },
   message: { key: { remoteJid: 'status@broadcast', id: 'STATUS-CHAT-TYPE-SMOKE' } },
   command: {}, registry, identity: { isOwner: () => false }, config, parsed: {}, providers,
   repositories: { users: { get: () => null } },
 });
-assert.equal(statusContext.chatType, 'status', 'Status JID must be classified before the generic broadcast suffix.');
+nodeAssert.equal(statusContext.chatType, 'status', 'Status JID must be classified before the generic broadcast suffix.');
 assert(registry.resolve('tt')?.name === 'tiktok', 'TikTok command alias regression.');
 assert(registry.resolve('tiktok')?.name === 'tiktok', 'TikTok command name regression.');
 assert(registry.resolve('ig')?.name === 'instagram', 'Instagram command alias regression.');
