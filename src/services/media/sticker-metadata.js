@@ -130,11 +130,13 @@ export async function addExif(buffer, {
       'sticker-pack-publisher': publisher,
     };
 
-    // Sound-sticker callers provide the hash of the exact final OGG/Opus
-    // attachment. Write it even when the source sticker had no hash yet;
-    // otherwise the visual WebP and its audio can become unlinked.
+    // A sound hash is valid only for the exact final OGG/Opus attachment.
+    // Never carry a stale source hash through a metadata rewrite; callers that
+    // have the matching final audio must explicitly provide its new hash.
     if (typeof soundSha256 === 'string' && soundSha256) {
       metadata['sound-sha256'] = soundSha256;
+    } else {
+      delete metadata['sound-sha256'];
     }
 
     image.exif = buildStickerExif(metadata);
