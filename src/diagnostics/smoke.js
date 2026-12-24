@@ -919,16 +919,18 @@ assert(typeof encodeSoundStickerWebp === 'function', 'Probe-encode WebP helper i
 assert(typeof injectStickerExif === 'function', 'In-memory sticker EXIF helper is missing.');
 assert(DEFAULT_STICKER_PACK_NAME === 'SkyVerse', 'Generated sticker pack name must be SkyVerse.');
 assert(DEFAULT_STICKER_PACK_AUTHOR === 'SkyVerse Bot\nhttps://whatsapp.com/channel/0029VbDvKHfKGGGO3vvGMg0w', 'Generated sticker author must include the SkyVerse WhatsApp Channel URL on a new line.');
-const shortSoundProfiles = soundStickerProfiles(6, { audioDuration: 6 });
-assert(shortSoundProfiles[0].fps === 30, 'A six-second visual should use 30 FPS when the source supports it.');
-assert(shortSoundProfiles[0].size === 512, 'Sound Sticker must start at 512px.');
-assert(shortSoundProfiles.slice(0, 11).every((profile) => profile.size === 512 && profile.fps === 30),
-  'WebP quality must be reduced before FPS or resolution.');
-assert(shortSoundProfiles.slice(0, 11).every((profile, index, profiles) => index === 0 || profile.quality < profiles[index - 1].quality),
-  'Initial Sound Sticker profiles must progressively reduce quality.');
-const tenSecondSoundProfiles = soundStickerProfiles(10, { audioDuration: 30 });
-assert(tenSecondSoundProfiles[0].fps === 18, 'A ten-second visual must obey the 180-frame budget.');
-assert(tenSecondSoundProfiles.some((profile) => profile.economy), 'Long audio needs adaptive economy profiles.');
+const shortSoundProfiles = soundStickerProfiles(6, { sourceFps: 30 });
+assert(shortSoundProfiles.length === 3, 'Sound Sticker should use a bounded fast profile set.');
+assert(shortSoundProfiles[0].fps === 12, 'A six-second visual should start at the speed-first 12 FPS profile.');
+assert(shortSoundProfiles[0].size === 320, 'Sound Sticker should start at 320px rather than 512px.');
+assert(shortSoundProfiles[0].compressionLevel === 0, 'The default WebP profile should use the fastest compression effort.');
+assert(shortSoundProfiles[1].size === 256 && shortSoundProfiles[1].fps <= 9,
+  'The first fallback must lower both resolution and FPS.');
+assert(shortSoundProfiles[2].size === 224 && shortSoundProfiles[2].fps <= 7,
+  'The emergency fallback must lower resolution and FPS again.');
+const tenSecondSoundProfiles = soundStickerProfiles(10, { sourceFps: 30 });
+assert(tenSecondSoundProfiles[0].fps === 12 && tenSecondSoundProfiles[0].size === 320,
+  'A ten-second visual must begin with the fast 320px/12 FPS profile.');
 const groupAudioPolicy = soundStickerAudioSettings({ sourceDuration: 50, chatType: 'group' });
 assert(groupAudioPolicy.maxDuration === 30 && groupAudioPolicy.duration === 30,
   'Inline group Sound Sticker audio must cap at 30 seconds.');

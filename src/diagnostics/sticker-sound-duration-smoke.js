@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { toChannelSoundStickerFromBuffers } from '../services/media/channel-sound-sticker.js';
+import { toChannelSoundSticker, toChannelSoundStickerFromBuffers } from '../services/media/channel-sound-sticker.js';
 import { runProcess, soundStickerProfiles } from '../services/media/ffmpeg.js';
 
 const directory = await mkdtemp(join(tmpdir(), 'skyverse-sound-duration-'));
 const imagePath = join(directory, 'visual.png');
 const audioPath = join(directory, 'source-audio.ogg');
+const videoPath = join(directory, 'source-video.mp4');
 
 try {
   const fastProfiles = soundStickerProfiles(10, { sourceFps: 30 });
@@ -52,6 +53,42 @@ try {
 
   const image = await readFile(imagePath);
   const audio = await readFile(audioPath);
+
+  await runProcess('ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+    '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=10',
+    '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000:duration=10',
+    '-map', '0:v:0', '-map', '1:a:0',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28',
+    '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-b:a', '64k',
+    '-shortest', '-movflags', '+faststart',
+    videoPath,
+  ], { timeoutMs: 30_000, queueWaitTimeoutMs: 15_000 });
+
+  const video = await readFile(videoPath);
+  const directVideoOutput = await toChannelSoundSticker(video, {
+    chatType: 'group',
+    separateAudio: true,
+  });
+  assert.ok(directVideoOutput.sticker.length > 16 && directVideoOutput.sticker.length <= 500 * 1024,
+    'A ten-second video must produce a WhatsApp-sized animated WebP.');
+  assert.ok(directVideoOutput.audio.length > 100 && directVideoOutput.audio.length <= 256 * 1024,
+    'A ten-second video must retain its Opus audio.');
+  assert.ok(directVideoOutput.audioSeconds >= 9.5 && directVideoOutput.audioSeconds <= 10.5,
+    'A ten-second video must preserve its audio duration.');
+  assert.ok(directVideoOutput.resolution <= 320 && directVideoOutput.fps <= 12,
+    'Direct video input must use the reduced-resolution, reduced-FPS preset.');
+  assert.ok(directVideoOutput.fullRenderAttempts >= 1 && directVideoOutput.fullRenderAttempts <= 2,
+    'Direct video input must use at most two full visual renders.');
+  const directProcesses = directVideoOutput.performance?.processes ?? [];
+  const directAudioIndex = directProcesses.findIndex((item) => item.label === 'sound-sticker-audio-encode');
+  const directVisualSampleIndex = directProcesses.findIndex((item) => item.label === 'sound-sticker-visual-sample');
+  assert.ok(directAudioIndex >= 0 && directVisualSampleIndex > directAudioIndex,
+    'Direct video input must encode audio before visual WebP to avoid CPU contention.');
+  assert.ok(Number.isFinite(directVideoOutput.performance?.ffmpegQueueWaitMs),
+    'Direct video timing must include FFmpeg process-slot wait time.');
+
   const groupOutput = await toChannelSoundStickerFromBuffers(image, audio, { chatType: 'group' });
   assert.ok(groupOutput.sticker.length > 16 && groupOutput.sticker.length <= 500 * 1024);
   assert.ok(groupOutput.audio.length > 100 && groupOutput.audio.length <= 256 * 1024);
