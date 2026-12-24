@@ -920,27 +920,29 @@ assert(typeof injectStickerExif === 'function', 'In-memory sticker EXIF helper i
 assert(DEFAULT_STICKER_PACK_NAME === 'SkyVerse', 'Generated sticker pack name must be SkyVerse.');
 assert(DEFAULT_STICKER_PACK_AUTHOR === 'SkyVerse Bot\nhttps://whatsapp.com/channel/0029VbDvKHfKGGGO3vvGMg0w', 'Generated sticker author must include the SkyVerse WhatsApp Channel URL on a new line.');
 const shortSoundProfiles = soundStickerProfiles(6, { audioDuration: 6 });
-assert.equal(shortSoundProfiles[0].fps, 30);
-assert.equal(shortSoundProfiles[0].size, 512);
-assert.ok(shortSoundProfiles.slice(0, 11).every((profile) => profile.size === 512 && profile.fps === 30));
-assert.ok(shortSoundProfiles.slice(0, 11).every((profile, index, profiles) => index === 0 || profile.quality < profiles[index - 1].quality));
+assert(shortSoundProfiles[0].fps === 30, 'A six-second visual should use 30 FPS when the source supports it.');
+assert(shortSoundProfiles[0].size === 512, 'Sound Sticker must start at 512px.');
+assert(shortSoundProfiles.slice(0, 11).every((profile) => profile.size === 512 && profile.fps === 30),
+  'WebP quality must be reduced before FPS or resolution.');
+assert(shortSoundProfiles.slice(0, 11).every((profile, index, profiles) => index === 0 || profile.quality < profiles[index - 1].quality),
+  'Initial Sound Sticker profiles must progressively reduce quality.');
 const tenSecondSoundProfiles = soundStickerProfiles(10, { audioDuration: 30 });
-assert.equal(tenSecondSoundProfiles[0].fps, 18);
-assert.ok(tenSecondSoundProfiles.some((profile) => profile.economy));
+assert(tenSecondSoundProfiles[0].fps === 18, 'A ten-second visual must obey the 180-frame budget.');
+assert(tenSecondSoundProfiles.some((profile) => profile.economy), 'Long audio needs adaptive economy profiles.');
 const groupAudioPolicy = soundStickerAudioSettings({ sourceDuration: 50, chatType: 'group' });
-assert.equal(groupAudioPolicy.maxDuration, 30);
-assert.equal(groupAudioPolicy.duration, 30);
-assert.equal(groupAudioPolicy.bitrate, '32k');
+assert(groupAudioPolicy.maxDuration === 30 && groupAudioPolicy.duration === 30,
+  'Inline group Sound Sticker audio must cap at 30 seconds.');
+assert(groupAudioPolicy.bitrate === '32k', '16–30 second audio must use 32 kbps.');
 const privateAudioPolicy = soundStickerAudioSettings({ sourceDuration: 50, chatType: 'private' });
-assert.equal(privateAudioPolicy.maxDuration, 30);
+assert(privateAudioPolicy.maxDuration === 30, 'Inline private Sound Sticker audio must cap at 30 seconds.');
 const separateAudioPolicy = soundStickerAudioSettings({ sourceDuration: 50, chatType: 'group', mode: 'separate' });
-assert.equal(separateAudioPolicy.maxDuration, 45);
-assert.equal(separateAudioPolicy.duration, 45);
-assert.equal(separateAudioPolicy.bitrate, '24k');
+assert(separateAudioPolicy.maxDuration === 45 && separateAudioPolicy.duration === 45,
+  'Separate visual/audio group mode must allow up to 45 seconds.');
+assert(separateAudioPolicy.bitrate === '24k', '31–45 second audio must use 24 kbps.');
 const channelAudioPolicy = soundStickerAudioSettings({ sourceDuration: 50, chatType: 'channel', mode: 'separate' });
-assert.equal(channelAudioPolicy.maxDuration, 10);
-assert.equal(channelAudioPolicy.duration, 10);
-assert.equal(channelAudioPolicy.maxBytes, 256 * 1024);
+assert(channelAudioPolicy.maxDuration === 10 && channelAudioPolicy.duration === 10,
+  'Newsletter Sound Sticker audio must cap at 10 seconds.');
+assert(channelAudioPolicy.maxBytes === 256 * 1024, 'Opus audio output must respect the 256 KB size cap.');
 const soundStickerFixture = proto.Message.fromObject({
   audioStickerMessage: {
     message: {
