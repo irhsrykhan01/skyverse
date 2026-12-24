@@ -1,3 +1,4 @@
+import { formatCommandError } from './errors.js';
 import { createFairMessageQueue } from './message-queue.js';
 
 const MAX_MEDIA_JOBS = 32;
@@ -61,7 +62,11 @@ const mediaQueue = createFairMessageQueue({
       });
       await ctx.react('❌').catch(() => {});
       try {
-        await ctx.reply('⚠️ Media gagal diproses: ' + String(error?.message ?? error).slice(0, 350));
+        const reason = formatCommandError(error);
+        const failureMessage = ctx.command?.name === 'saudio'
+          ? '❌ Sound Sticker gagal dibuat.\\nPenyebab: ' + reason
+          : '⚠️ Media gagal diproses.\\nPenyebab: ' + reason;
+        await ctx.reply(failureMessage);
       } catch (replyError) {
         console.error('[SkyVerse media queue] Failed to deliver error reply:', replyError);
       }
