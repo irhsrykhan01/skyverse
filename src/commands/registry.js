@@ -46,6 +46,10 @@ function validateCommand(command, file) {
   const permission = String(command.permission ?? 'user').toLowerCase();
   if (!['user', 'admin', 'owner'].includes(permission)) throw new Error(`Invalid permission for ${name}: ${permission}`);
   const access = normalizeAccess(command.access, permission);
+  if ((access === 'owner' && permission !== 'owner')
+    || (access === 'admin' && permission !== 'admin')) {
+    throw new Error('Command access/permission mismatch for ' + name + ': access=' + access + ', permission=' + permission);
+  }
   const minArgs = Number.isInteger(command.minArgs) && command.minArgs >= 0 ? command.minArgs : 0;
   const maxArgs = Number.isInteger(command.maxArgs) && command.maxArgs >= minArgs ? command.maxArgs : null;
   const cooldown = Number.isFinite(command.cooldown) && command.cooldown > 0 ? command.cooldown : 0;
