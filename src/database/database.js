@@ -346,6 +346,12 @@ export async function createDatabase(databasePath, logger) {
   function transaction(callback) {
     if (closed || closing) throw new Error('Database sedang ditutup atau sudah ditutup.');
     if (typeof callback !== 'function') throw new TypeError('Transaction callback harus berupa fungsi.');
+    // Reject native async callbacks before invoking them. Throwing only after an
+    // async callback returns a Promise is too late: its continuation can still
+    // mutate the database after the SQL transaction has already rolled back.
+    if (callback.constructor?.name === 'AsyncFunction') {
+      throw new TypeError('Database transaction hanya menerima callback synchronous; async callback tidak boleh dijalankan.');
+    }
     const startedAt = performance.now();
     transactionDepth += 1;
     let started = false;
