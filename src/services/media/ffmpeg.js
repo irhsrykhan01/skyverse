@@ -748,7 +748,7 @@ export async function toAnimatedSticker(buffer, { maxDuration = MAX_ANIMATED_STI
         '-t', String(duration), '-map', '0:v:0', '-an', '-sn', '-dn',
         '-map_metadata', '-1', '-map_chapters', '-1',
         '-vf', `fps=${profile.fps},${stickerSquareFilter(profile.size)},unsharp=5:5:0.45:5:5:0.0`,
-        '-c:v', 'libwebp', '-lossless', '0', '-quality', String(profile.quality),
+        '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(profile.quality),
         '-compression_level', String(profile.compressionLevel ?? 4), '-preset', 'picture', '-loop', '0', '-f', 'webp', outputPath,
       ];
       addOutputFileLimit(args, outputPath, MAX_ANIMATED_STICKER_BYTES);
@@ -854,7 +854,7 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
       '-map', '0:v:0', '-an', '-sn', '-dn',
       '-map_metadata', '-1', '-map_chapters', '-1',
       '-vf', soundStickerFilter(profile.fps, profile.size),
-      '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(profile.quality),
+      '-c:v', 'libwebp', '-lossless', '0', '-quality', String(profile.quality),
       '-compression_level', String(profile.compressionLevel),
       '-threads', '1',
       // FFmpeg -fs stops muxing at a packet/frame boundary and can leave a
