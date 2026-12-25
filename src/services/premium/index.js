@@ -253,7 +253,10 @@ export function createPremiumService({ database, repositories, logger = console 
 
   function isSocketOpen(socket) {
     if (!socket?.sendMessage) return false;
-    const readyState = socket.ws?.readyState ?? socket.websocket?.readyState;
+    const transport = socket.ws ?? socket.websocket;
+    if (!transport) return true;
+    if (typeof transport.isOpen === 'boolean') return transport.isOpen;
+    const readyState = transport.readyState;
     return readyState === undefined || readyState === 1;
   }
 
