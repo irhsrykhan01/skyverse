@@ -76,11 +76,16 @@ try {
   const secondAuthPath = resolve(temporaryRoot, 'sessions', 'jadibot', secondNumber);
   await mkdir(secondAuthPath, { recursive: true });
   await writeFile(join(secondAuthPath, 'creds.json'), 'child-two', 'utf8');
+  const internationalStalePath = resolve(temporaryRoot, 'sessions', 'jadibot', '447700900123');
+  await mkdir(internationalStalePath, { recursive: true });
+  await writeFile(join(internationalStalePath, 'creds.json'), 'stale-international-session', 'utf8');
   const removedAll = await manager.removeAll();
   assert.deepEqual(removedAll, { ok: true, removed: 1 });
   assert.equal(manager.getStats().active, 0);
   assert.equal(manager.getStats().configured, 0);
   await assert.rejects(readFile(join(secondAuthPath, 'creds.json')), { code: 'ENOENT' });
+  await assert.rejects(readFile(join(internationalStalePath, 'creds.json')), { code: 'ENOENT' },
+    'removeAll must clean validated international session directory names, not only Indonesian 62-prefix numbers.');
   const emptyManifest = JSON.parse(await readFile(join(temporaryRoot, 'sessions', 'jadibot', 'instances.json'), 'utf8'));
   assert.deepEqual(emptyManifest.sessions, []);
   assert.deepEqual(await manager.list(), []);
@@ -89,7 +94,29 @@ try {
   assert.equal(markerContent, 'primary-session-must-remain-untouched');
   await manager.stopAll();
   assert.equal(await readFile(primaryMarker, 'utf8'), 'primary-session-must-remain-untouched');
-  console.log('JadiBot smoke test passed: isolated auth path, private pairing delivery, and primary session preservation.');
+
+  let pairingStartedResolve;
+  const pairingStarted = new Promise((resolvePromise) => { pairingStartedResolve = resolvePromise; });
+  const shutdownManager = createJadibotManager({
+    config: { authPath: './sessions/whatsapp', whatsappLogLevel: 'silent' },
+    logger,
+    createChildEngine: () => ({ attach() {} }),
+    connectionFactory: () => ({
+      start: async () => { pairingStartedResolve(); },
+      stop: async () => {},
+    }),
+  });
+  const pendingAdd = shutdownManager.add('447700900124', '6280000000000@s.whatsapp.net')
+    .then(() => null, (error) => error);
+  await pairingStarted;
+  const shutdown = shutdownManager.stopAll();
+  const shutdownError = await pendingAdd;
+  await shutdown;
+  assert.match(shutdownError?.message ?? '', /dihentikan/i);
+  const shutdownManifest = JSON.parse(await readFile(join(temporaryRoot, 'sessions', 'jadibot', 'instances.json'), 'utf8'));
+  assert.ok(shutdownManifest.sessions.some((item) => item.number === '447700900124'),
+    'Shutdown during pairing must preserve the manifest entry and auth directory for recovery.');
+  console.log('JadiBot smoke test passed: serialized manifest operations, shutdown-safe pairing, international cleanup, and primary session preservation.');
 } finally {
   process.chdir(originalCwd);
   await rm(temporaryRoot, { recursive: true, force: true });
