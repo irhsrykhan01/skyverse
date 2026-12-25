@@ -121,7 +121,7 @@ function installNoiseFilter() {
   console.error = (...args) => {
     const text = args.map(safeString).join(' ');
     if (/Failed to decrypt message with any known session|Bad MAC|Session error:/i.test(text)) {
-      logger.error(\`WhatsApp decryption error = \${text.replace(/\s+/g, ' ').trim()}\`);
+      logger.error(`WhatsApp decryption error = ${text.replace(/\s+/g, ' ').trim()}`);
       return;
     }
     originalConsoleError(...args);
@@ -130,13 +130,13 @@ function installNoiseFilter() {
 
 function handleOutputStreamError(streamName, error) {
   if (error?.code === 'EPIPE') return;
-  reportError(logger, error, { context: \`process.\${streamName}\` });
+  reportError(logger, error, { context: `process.${streamName}` });
 }
 
 function assertRuntime() {
   const major = Number(process.versions.node.split('.')[0]);
   if (major < 20) {
-    throw new Error(\`SkyVerse membutuhkan Node.js 20 atau lebih baru. Versi saat ini: \${process.versions.node}\`);
+    throw new Error(`SkyVerse membutuhkan Node.js 20 atau lebih baru. Versi saat ini: ${process.versions.node}`);
   }
 }
 
@@ -178,7 +178,7 @@ async function main() {
   const attendance = createAttendanceService({ database, economy, repositories });
   const registry = await createCommandRegistry();
   if (shutdownRequested) return;
-  logger.info(\`Memuat \${registry.all().length} command.\`);
+  logger.info(`Memuat ${registry.all().length} command.`);
 
   const ingressCoordinator = createMessageDeduplicator({ ttlMs: 120_000, maxEntries: 20_000 });
   const commandExecutionCoordinator = createMessageDeduplicator({ ttlMs: 5 * 60_000, maxEntries: 20_000 });
