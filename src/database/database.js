@@ -1,5 +1,5 @@
 import { readFile, open, mkdir, rename, rm } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import initSqlJs from 'sql.js';
@@ -9,6 +9,23 @@ const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const WASM_DIR = join(MODULE_DIR, '../../node_modules/sql.js/dist');
 const BACKUP_INTERVAL_MS = 60 * 60 * 1000;
 const SLOW_SYNC_OPERATION_MS = 100;
+
+function getSqlDiagnostic(sql) {
+  const normalizedSql = String(sql).replace(/\s+/g, ' ').trim();
+  const safeSqlPreview = normalizedSql
+    .replace(/'(?:''|[^'])*'/g, "'?'")
+    .replace(/\b\d+(?:\.\d+)?\b/g, '?')
+    .slice(0, 180);
+  const stackLine = new Error().stack?.split('\n')
+    .slice(2)
+    .find((line) => !line.includes('database.js'));
+
+  return {
+    sqlFingerprint: createHash('sha256').update(normalizedSql).digest('hex').slice(0, 16),
+    sqlPreview: safeSqlPreview,
+    caller: stackLine?.trim() ?? null,
+  };
+}
 
 function inspectIntegrity(database) {
   const quickCheck = database.exec('PRAGMA integrity_check;').flatMap((result) => result.values ?? []).map((row) => String(row[0]));
@@ -415,6 +432,7 @@ export async function createDatabase(databasePath, logger) {
         recordSlowSyncOperation('sql-all', startedAt, {
           statementType: getStatementType(sql),
           rowCount,
+          ...getSqlDiagnostic(sql),
         });
       }
     }
