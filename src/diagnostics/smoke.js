@@ -339,16 +339,16 @@ const capabilitySocket = {
 };
 const capabilityEngine = createCapabilityEngine(capabilitySocket, async (jid) => {
   capabilityMetadataLookups += 1;
-  assert.equal(jid, '120363000000000000@g.us');
+  nodeAssert.equal(jid, '120363000000000000@g.us');
   return {
     subject: 'SkyVerse smoke group',
     participants: [{ id: '628123456789@s.whatsapp.net', admin: 'admin' }],
   };
 });
 const capabilityResult = await capabilityEngine.group('120363000000000000@g.us');
-assert.equal(capabilityResult.isAdmin, true);
-assert.equal(capabilityResult.metadata.subject, 'SkyVerse smoke group');
-assert.equal(capabilityMetadataLookups, 1, 'Capability checks must use the shared group metadata resolver exactly once.');
+nodeAssert.equal(capabilityResult.isAdmin, true);
+nodeAssert.equal(capabilityResult.metadata.subject, 'SkyVerse smoke group');
+nodeAssert.equal(capabilityMetadataLookups, 1, 'Capability checks must use the shared group metadata resolver exactly once.');
 
 
 const pinnedLookup = createPinnedLookup('cdn.example', [{ address: '93.184.216.34', family: 4 }]);
