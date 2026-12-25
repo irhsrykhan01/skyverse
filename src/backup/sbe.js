@@ -140,7 +140,7 @@ async function listFiles(auth, prefix) {
   return Array.isArray(result.files) ? result.files : [];
 }
 
-async function uploadObject(auth, fileName, bytes, contentType) {
+async function uploadObject(auth, fileName, bytes, contentType, logger = null) {
   let lastError;
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
@@ -154,7 +154,10 @@ async function uploadObject(auth, fileName, bytes, contentType) {
           'X-Bz-File-Name': encodeURIComponent(fileName),
           'Content-Type': contentType,
           'Content-Length': String(bytes.length),
-          'X-Bz-Content-Sha1': hash(bytes, 'sha1'),
+          'X-Bz-Content-Sha1': measureSbeSyncOperation(logger, 'b2-upload-sha1', () => hash(bytes, 'sha1'), {
+            bytes: bytes.length,
+            fileName: fileName.split('/').pop(),
+          }),
         },
         body: bytes,
         signal: AbortSignal.timeout(120_000),
@@ -311,7 +314,7 @@ export function createSBE({ config, database, logger }) {
         bytes: bytes.length,
       });
       const fileName = BACKUP_PREFIX + 'skyverse-' + Date.now() + '-' + sourceSha256.slice(0, 12) + '.sqlite';
-      await uploadObject(cloud, fileName, bytes, 'application/vnd.sqlite3');
+      await uploadObject(cloud, fileName, bytes, 'application/vnd.sqlite3', logger);
 
       const downloaded = await downloadByName(cloud, fileName);
       const digest = measureSbeSyncOperation(logger, 'backup-download-sha256', () => hash(downloaded, 'sha256'), {
@@ -331,7 +334,7 @@ export function createSBE({ config, database, logger }) {
         sha1: sourceSha1,
         database: 'sqlite',
       };
-      await uploadObject(cloud, LATEST_FILE, Buffer.from(JSON.stringify(manifest, null, 2)), 'application/json');
+      await uploadObject(cloud, LATEST_FILE, Buffer.from(JSON.stringify(manifest, null, 2)), 'application/json', logger);
       lastBackupAt = Date.now();
       lastError = null;
       logger.info('SBE: backup cloud berhasil diunggah dan diverifikasi.', {
