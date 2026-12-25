@@ -748,7 +748,7 @@ export async function toAnimatedSticker(buffer, { maxDuration = MAX_ANIMATED_STI
         '-t', String(duration), '-map', '0:v:0', '-an', '-sn', '-dn',
         '-map_metadata', '-1', '-map_chapters', '-1',
         '-vf', `fps=${profile.fps},${stickerSquareFilter(profile.size)},unsharp=5:5:0.45:5:5:0.0`,
-        '-c:v', 'libwebp', '-lossless', '0', '-q:v', String(profile.quality),
+        '-c:v', 'libwebp', '-lossless', '0', '-quality', String(profile.quality),
         '-compression_level', String(profile.compressionLevel ?? 4), '-preset', 'picture', '-loop', '0', '-f', 'webp', outputPath,
       ];
       addOutputFileLimit(args, outputPath, MAX_ANIMATED_STICKER_BYTES);
@@ -776,8 +776,9 @@ export async function toAnimatedSticker(buffer, { maxDuration = MAX_ANIMATED_STI
 }
 const SOUND_STICKER_MAX_BYTES = 500 * 1024;
 
-// Sound-sticker visuals use a speed-first, size-bounded profile ladder:
-// 320px first, then lower resolution/FPS only if the 500 KB WebP ceiling is exceeded.
+// Keep visual duration independent from audio duration. The bounded ladder
+// reduces frame rate before making the image very small, then lowers quality
+// only as far as needed to fit the WhatsApp 500 KB WebP ceiling.
 export function soundStickerProfiles(duration, { sourceFps = 30 } = {}) {
   const safeDuration = Math.max(0.1, Math.min(
     MAX_ANIMATED_STICKER_SECONDS,
@@ -791,6 +792,11 @@ export function soundStickerProfiles(duration, { sourceFps = 30 } = {}) {
     { size: 320, fps: baseFps, quality: 40, compressionLevel: 0, mode: 'fast' },
     { size: 256, fps: Math.max(1, Math.min(9, baseFps)), quality: 28, compressionLevel: 0, mode: 'fallback' },
     { size: 224, fps: Math.max(1, Math.min(7, baseFps)), quality: 22, compressionLevel: 0, mode: 'emergency' },
+    { size: 224, fps: Math.max(1, Math.min(5, baseFps)), quality: 18, compressionLevel: 0, mode: 'detail' },
+    { size: 192, fps: Math.max(1, Math.min(5, baseFps)), quality: 16, compressionLevel: 0, mode: 'efficient' },
+    { size: 160, fps: Math.max(1, Math.min(4, baseFps)), quality: 14, compressionLevel: 0, mode: 'compact' },
+    { size: 128, fps: Math.max(1, Math.min(3, baseFps)), quality: 11, compressionLevel: 0, mode: 'tiny' },
+    { size: 128, fps: Math.max(1, Math.min(2, baseFps)), quality: 8, compressionLevel: 0, mode: 'minimum' },
   ];
 }
 export function selectSoundStickerProfileIndex({ sampleBytes, estimatedBytes, maxBytes }) {
@@ -800,7 +806,7 @@ export function selectSoundStickerProfileIndex({ sampleBytes, estimatedBytes, ma
 
 // Start with the sample-selected profile, then keep every lower-cost fallback
 // reachable. In particular, a fast-profile selection must still reach emergency.
-export function soundStickerProfileAttemptIndexes(selectedProfileIndex, profileCount = 3) {
+export function soundStickerProfileAttemptIndexes(selectedProfileIndex, profileCount = 8) {
   const count = Number.isInteger(profileCount) ? Math.max(0, profileCount) : 0;
   const requestedStart = Number.isInteger(selectedProfileIndex) ? selectedProfileIndex : 1;
   const start = Math.max(0, Math.min(requestedStart, count));
@@ -834,7 +840,7 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
   let fullRenderAttempts = 0;
   const renderResults = [];
 
-  const render = async (profile, duration, targetPath, byteLimit, metricLabel) => {
+  const render = async (profile, duration, targetPath, byteLimit, metricLabel, { recordResult = true } = {}) => {
     const remainingMs = deadline - Date.now();
     if (remainingMs <= 0) {
       throw new Error('Pemrosesan Sound Sticker melewati batas waktu total 90 detik.');
@@ -868,7 +874,12 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
       const size = await stat(targetPath).then((item) => item.size).catch(() => 0);
       if (size > byteLimit) {
         lastOutputBytes = size;
-        renderResults.push({ mode: profile.mode, bytes: size, capped: size >= byteLimit * 2 });
+        if (recordResult) {
+          renderResults.push({
+            mode: profile.mode, size: profile.size, fps: profile.fps, quality: profile.quality,
+            bytes: size, capped: size >= byteLimit * 2,
+          });
+        }
         return null;
       }
       throw error;
@@ -876,7 +887,12 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
 
     const size = await stat(targetPath).then((item) => item.size).catch(() => 0);
     lastOutputBytes = size;
-    renderResults.push({ mode: profile.mode, bytes: size, capped: size >= byteLimit * 2 });
+    if (recordResult) {
+      renderResults.push({
+        mode: profile.mode, size: profile.size, fps: profile.fps, quality: profile.quality,
+        bytes: size, capped: size >= byteLimit * 2,
+      });
+    }
     if (!size || size > byteLimit) return null;
     const output = await readFileBounded(targetPath, byteLimit, 'Sound sticker');
     if (!isAnimatedWebp(output)) {
@@ -902,6 +918,7 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
         probePath,
         sampleLimit,
         'sound-sticker-visual-sample',
+        { recordResult: false },
       );
       if (sample) {
         probeBytes = sample.length;
@@ -946,11 +963,17 @@ export async function encodeSoundStickerWebp(inputPath, outputPath, seconds, {
   }
 
   throw new Error(
-    'Sound Sticker tidak muat dalam batas 500 KB setelah maksimal tiga render adaptif '
-    + '(' + (renderResults.length
-      ? renderResults.map((item) => item.mode + '=' + Math.ceil(item.bytes / 1024) + ' KB' + (item.capped ? '+' : '')).join(', ')
-      : 'tidak ada hasil render') + '). '
-    + 'Coba video dengan gerakan lebih sederhana atau durasi visual lebih pendek.',
+    'Sound Sticker belum muat dalam batas 500 KB setelah maksimal ' + profiles.length + ' render adaptif '
+    + '('
+    + (probeBytes !== null ? 'sample 750ms=' + Math.ceil(probeBytes / 1024) + ' KB (estimasi saja); ' : '')
+    + (renderResults.length
+      ? 'hasil penuh: ' + renderResults.map((item) =>
+        item.mode + ' ' + item.size + 'px/' + item.fps + 'fps/q' + item.quality
+        + '=' + Math.ceil(item.bytes / 1024) + ' KB' + (item.capped ? '+' : ''),
+      ).join(', ')
+      : 'belum ada hasil render penuh')
+    + '). '
+    + 'Audio tidak diubah. Coba video dengan durasi visual lebih pendek bila profil minimum masih tidak cukup.',
   );
 }
 
