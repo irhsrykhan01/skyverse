@@ -42,12 +42,19 @@ assert.equal(frameRateForStickerDuration(6, 15), 15, 'Source FPS must not be ups
 assert.equal(frameRateForStickerDuration(10, 60), 18);
 assert.equal(animatedStickerProfiles(6, { sourceFps: 30 })[0].fps, 30);
 const fastSoundProfiles = soundStickerProfiles(6, { sourceFps: 24 });
-assert.equal(fastSoundProfiles.length, 3);
+assert.equal(fastSoundProfiles.length, 8, 'Sound Sticker must have a bounded eight-step recovery ladder.');
 assert.equal(fastSoundProfiles[0].fps, 12);
 assert.equal(fastSoundProfiles[0].size, 320);
 assert.equal(fastSoundProfiles[0].compressionLevel, 0);
 assert.ok(fastSoundProfiles[1].fps < fastSoundProfiles[0].fps
   && fastSoundProfiles[1].size < fastSoundProfiles[0].size);
+assert.deepEqual(fastSoundProfiles.map((profile) => profile.mode),
+  ['fast', 'fallback', 'emergency', 'detail', 'efficient', 'compact', 'tiny', 'minimum']);
+assert.ok(fastSoundProfiles.every((profile, index) => index === 0
+  || profile.size <= fastSoundProfiles[index - 1].size
+  && profile.fps <= fastSoundProfiles[index - 1].fps
+  && profile.quality <= fastSoundProfiles[index - 1].quality),
+  'Each Sound Sticker recovery profile must be no more expensive than the previous profile.');
 assert.equal(selectSoundStickerProfileIndex({ sampleBytes: null, estimatedBytes: null, maxBytes: 500 * 1024 }), 1,
   'Failed samples must not bypass the normal quality fallback.');
 assert.equal(MAX_SOUND_STICKER_AUDIO_SECONDS, 30, 'Baileys native sound sticker hard limit must remain 30 seconds.');
