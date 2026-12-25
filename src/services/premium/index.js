@@ -60,7 +60,8 @@ export function createPremiumService({ database, repositories, logger = console 
     database.exec('ALTER TABLE premium_memberships ADD COLUMN expired_notified_at INTEGER');
   }
   database.exec('CREATE INDEX IF NOT EXISTS idx_premium_status_expiry ON premium_memberships(status, expires_at)');
-  database.exec('CREATE INDEX IF NOT EXISTS idx_premium_expired_notifications ON premium_memberships(status, expired_notified_at, jid)');
+  database.exec('DROP INDEX IF EXISTS idx_premium_expired_notifications');
+  database.exec('CREATE INDEX IF NOT EXISTS idx_premium_expired_notifications ON premium_memberships(status, expired_notified_at, updated_at, jid)');
   database.exec(`
     CREATE TABLE IF NOT EXISTS premium_history (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -118,8 +119,8 @@ export function createPremiumService({ database, repositories, logger = console 
   }
 
   function grant(number, durationInput, actor, now = Date.now()) {
-    const target = resolveTarget(number);
     const duration = parsePremiumDuration(durationInput);
+    const target = resolveTarget(number);
     const existing = database.get('SELECT * FROM premium_memberships WHERE jid = ?', [target.jid]);
     if (existing?.status === 'active' && (existing.expires_at == null || Number(existing.expires_at) > now)) {
       return { ok: false, reason: 'already_active', membership: getByJid(target.jid, now) };
@@ -249,6 +250,13 @@ export function createPremiumService({ database, repositories, logger = console 
   }
 
   let notificationRun = null;
+
+  function isSocketOpen(socket) {
+    if (!socket?.sendMessage) return false;
+    const readyState = socket.ws?.readyState ?? socket.websocket?.readyState;
+    return readyState === undefined || readyState === 1;
+  }
+
   async function processNotifications(socket, now = Date.now()) {
     if (!socket?.sendMessage) return { expired: 0, notified: 0 };
     if (notificationRun) return notificationRun;
@@ -257,6 +265,7 @@ export function createPremiumService({ database, repositories, logger = console 
       const due = dueNotifications(now);
       let notified = 0;
       for (const row of due) {
+        if (!isSocketOpen(socket)) break;
         const remaining = row.kind === '1h' ? 'kurang dari 1 jam' : 'kurang dari 24 jam';
         try {
           await socket.sendMessage(row.jid, {
@@ -270,6 +279,7 @@ export function createPremiumService({ database, repositories, logger = console 
           notified += 1;
         } catch (error) {
           logger.warn?.('Premium expiry notification failed.', { jid: row.jid, error: error?.message ?? String(error) });
+          if (!isSocketOpen(socket)) break;
         }
       }
       const expiredPending = database.all(
@@ -278,6 +288,7 @@ export function createPremiumService({ database, repositories, logger = console 
       );
       let expiryNotified = 0;
       for (const row of expiredPending) {
+        if (!isSocketOpen(socket)) break;
         try {
           await socket.sendMessage(row.jid, {
             text: [
@@ -289,15 +300,17 @@ export function createPremiumService({ database, repositories, logger = console 
           expiryNotified += 1;
         } catch (error) {
           logger.warn?.('Premium expiry notice failed.', { jid: row.jid, error: error?.message ?? String(error) });
+          if (!isSocketOpen(socket)) break;
         }
       }
       if (expired.length || notified || expiryNotified) await database.persist();
       return { expired: expired.length, notified, expiryNotified };
     })();
-    notificationRun = run.finally(() => {
+    let wrapped;
+    wrapped = run.finally(() => {
       if (notificationRun === wrapped) notificationRun = null;
     });
-    const wrapped = notificationRun;
+    notificationRun = wrapped;
     return wrapped;
   }
 
