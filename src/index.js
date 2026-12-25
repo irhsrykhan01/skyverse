@@ -22,18 +22,67 @@ import { reportError } from './utils/error-handler.js';
 import { acquireProcessLock } from './utils/process-lock.js';
 import { createEventLoopMonitor } from './diagnostics/event-loop-monitor.js';
 import { getAttpRenderStats } from './platform/whatsapp/attp-canvas.js';
+
 const logger = createLogger(config.logLevel);
 const identity = createIdentity({ config });
 const providers = createProviderManager(config);
 let lifecycle = null;
 let processLockRelease = null;
+let bootstrapPromise = null;
+let cleanupPromise = null;
+let shutdownPromise = null;
+let shutdownRequested = false;
+let fatalShutdownStarted = false;
+
+const runtimeResources = {
+  database: null,
+  sbe: null,
+  jadibotManager: null,
+  whatsapp: null,
+  runtimeMonitor: null,
+};
 
 async function releaseRuntimeLock() {
   if (!processLockRelease) return;
   const release = processLockRelease;
   processLockRelease = null;
-  try { await release(); }
-  catch (error) { reportError(logger, error, { context: 'process-lock-release' }); }
+  try {
+    await release();
+  } catch (error) {
+    reportError(logger, error, { context: 'process-lock-release' });
+  }
+}
+
+async function cleanupRuntime(reason = 'unknown') {
+  if (cleanupPromise) return cleanupPromise;
+
+  cleanupPromise = (async () => {
+    if (lifecycle) {
+      await lifecycle.stop(reason);
+      return;
+    }
+
+    runtimeResources.runtimeMonitor?.stop();
+    try {
+      await runtimeResources.jadibotManager?.stopAll();
+    } finally {
+      try {
+        await runtimeResources.whatsapp?.stop();
+      } finally {
+        try {
+          await runtimeResources.sbe?.stop?.();
+        } finally {
+          await runtimeResources.database?.close?.();
+        }
+      }
+    }
+  })();
+
+  try {
+    await cleanupPromise;
+  } finally {
+    await releaseRuntimeLock();
+  }
 }
 
 const ANSI = Object.freeze({
@@ -42,10 +91,12 @@ const ANSI = Object.freeze({
   magenta: '\x1b[95;1m',
   blue: '\x1b[94m',
 });
+
 function paintBanner(text, color) {
   return process.env.NO_COLOR === undefined && process.env.FORCE_COLOR !== '0'
     ? color + text + ANSI.reset : text;
 }
+
 function printBanner() {
   console.log(paintBanner('  ╭────────────────────────────╮', ANSI.blue));
   console.log(paintBanner('  │      ✦ SKYVERSE BOT ✦      │', ANSI.cyan));
@@ -57,22 +108,35 @@ function clearTerminal() {
   if (process.stdout.isTTY) process.stdout.write('\x1b[2J\x1b[H');
 }
 
+function safeString(value) {
+  try {
+    return typeof value === 'string' ? value : String(value);
+  } catch {
+    return '[unprintable value]';
+  }
+}
+
 function installNoiseFilter() {
   const originalConsoleError = console.error.bind(console);
   console.error = (...args) => {
-    const text = args.map((value) => String(value)).join(' ');
+    const text = args.map(safeString).join(' ');
     if (/Failed to decrypt message with any known session|Bad MAC|Session error:/i.test(text)) {
-      logger.error(`WhatsApp decryption error = ${text.replace(/\s+/g, ' ').trim()}`);
+      logger.error(\`WhatsApp decryption error = \${text.replace(/\s+/g, ' ').trim()}\`);
       return;
     }
     originalConsoleError(...args);
   };
 }
 
+function handleOutputStreamError(streamName, error) {
+  if (error?.code === 'EPIPE') return;
+  reportError(logger, error, { context: \`process.\${streamName}\` });
+}
+
 function assertRuntime() {
   const major = Number(process.versions.node.split('.')[0]);
   if (major < 20) {
-    throw new Error(`SkyVerse membutuhkan Node.js 20 atau lebih baru. Versi saat ini: ${process.versions.node}`);
+    throw new Error(\`SkyVerse membutuhkan Node.js 20 atau lebih baru. Versi saat ini: \${process.versions.node}\`);
   }
 }
 
@@ -85,10 +149,17 @@ async function main() {
   assertRuntime();
   processLockRelease = await acquireProcessLock(resolve(dirname(resolve(config.databasePath)), '.skyverse-instance.lock'));
   logger.info('Single-instance runtime lock acquired.', { pid: process.pid });
+  if (shutdownRequested) return;
 
   await restoreSBEOnBootstrap({ config, logger });
+  if (shutdownRequested) return;
+
   const database = await createDatabase(config.databasePath, logger);
+  runtimeResources.database = database;
+  if (shutdownRequested) return;
+
   const sbe = createSBE({ config, database, logger });
+  runtimeResources.sbe = sbe;
   migrateEconomySchema(database);
   migrateGameSchema(database);
   migrateAttendanceSchema(database);
@@ -102,9 +173,12 @@ async function main() {
     await economy.persist();
     logger.warn('Recovered unfinished Limit reservations from the previous process.', limitRecovery);
   }
+  if (shutdownRequested) return;
+
   const attendance = createAttendanceService({ database, economy, repositories });
   const registry = await createCommandRegistry();
-  logger.info(`Memuat ${registry.all().length} command.`);
+  if (shutdownRequested) return;
+  logger.info(\`Memuat \${registry.all().length} command.\`);
 
   const ingressCoordinator = createMessageDeduplicator({ ttlMs: 120_000, maxEntries: 20_000 });
   const commandExecutionCoordinator = createMessageDeduplicator({ ttlMs: 5 * 60_000, maxEntries: 20_000 });
@@ -134,6 +208,8 @@ async function main() {
     logger,
     createChildEngine: (number) => createEngine(false, number),
   });
+  runtimeResources.jadibotManager = jadibotManager;
+
   const messageEngine = createEngine(true);
   const whatsapp = createWhatsAppConnection({
     config,
@@ -143,6 +219,8 @@ async function main() {
       jadibotManager.setPrimarySocket(socket);
     },
   });
+  runtimeResources.whatsapp = whatsapp;
+
   const runtimeMonitor = createEventLoopMonitor({
     logger,
     getContext: () => {
@@ -176,37 +254,64 @@ async function main() {
       };
     },
   });
+  runtimeResources.runtimeMonitor = runtimeMonitor;
   lifecycle = createLifecycle({ logger, whatsapp, database, jadibotManager, sbe, runtimeMonitor });
 
+  if (shutdownRequested) return;
   logger.info('Menghubungkan ke WhatsApp...');
   await lifecycle.start();
 }
 
-const shutdownSignals = ['SIGINT', 'SIGTERM'];
-for (const signal of shutdownSignals) {
-  process.once(signal, async () => {
+async function shutdownRuntime(signal) {
+  shutdownRequested = true;
+  if (shutdownPromise) return shutdownPromise;
+
+  const forceExit = setTimeout(() => process.exit(1), 15_000);
+  forceExit.unref?.();
+
+  shutdownPromise = (async () => {
     try {
-      await lifecycle?.stop(signal);
+      if (bootstrapPromise) {
+        try {
+          await bootstrapPromise;
+        } catch {
+          // Startup failure is reported by the bootstrap rejection handler.
+        }
+      }
+      await cleanupRuntime(signal);
       logger.info('SkyVerse dihentikan.');
       process.exitCode = 0;
     } catch (error) {
       reportError(logger, error, { context: 'shutdown' });
       process.exitCode = 1;
-    } finally {
       await releaseRuntimeLock();
+    } finally {
+      clearTimeout(forceExit);
     }
+  })();
+
+  return shutdownPromise;
+}
+
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.once(signal, () => {
+    void shutdownRuntime(signal);
   });
 }
 
-let fatalShutdownStarted = false;
+process.stdout.on('error', (error) => handleOutputStreamError('stdout', error));
+process.stderr.on('error', (error) => handleOutputStreamError('stderr', error));
 
 async function shutdownAfterFatal(label, error) {
   if (fatalShutdownStarted) return;
   fatalShutdownStarted = true;
   reportError(logger, error, { context: 'fatal', details: { label } });
+
   const forceExit = setTimeout(() => process.exit(1), 15_000);
+  forceExit.unref?.();
   try {
-    await lifecycle?.stop(label);
+    shutdownRequested = true;
+    await cleanupRuntime(label);
   } catch (shutdownError) {
     reportError(logger, shutdownError, { context: 'fatal-shutdown' });
   } finally {
@@ -221,11 +326,16 @@ process.on('uncaughtException', (error) => {
 });
 
 process.on('unhandledRejection', (reason) => {
-  void shutdownAfterFatal('unhandledRejection', reason);
+  reportError(logger, reason, { context: 'unhandled-rejection' });
 });
 
-main().catch(async (error) => {
+bootstrapPromise = main();
+bootstrapPromise.catch(async (error) => {
   reportError(logger, error, { context: 'startup' });
-  await releaseRuntimeLock();
+  try {
+    await cleanupRuntime('startup-failure');
+  } catch (cleanupError) {
+    reportError(logger, cleanupError, { context: 'startup-cleanup' });
+  }
   process.exitCode = 1;
 });
