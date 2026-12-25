@@ -3,6 +3,21 @@ import { createFairMessageQueue } from '../utils/message-queue.js';
 import { createMessageDeduplicator } from '../utils/idempotency.js';
 import { createIngressDeduplicationKey } from '../message/ingress.js';
 import { withTimeout } from '../utils/with-timeout.js';
+import { resolveSenderJid } from '../message/context.js';
+
+assert.equal(resolveSenderJid({
+  key: { remoteJid: '120363000000000000@g.us', id: 'missing-participant' },
+}, { user: { id: '6280000000000@s.whatsapp.net' } }), null,
+'Group messages without participant or participantAlt must not be assigned the group JID as a sender.');
+assert.equal(resolveSenderJid({
+  key: { remoteJid: '120363000000000000@g.us', participantAlt: '6281111111111@s.whatsapp.net' },
+}, {}), '6281111111111@s.whatsapp.net');
+assert.equal(resolveSenderJid({
+  key: { remoteJid: '6282222222222@s.whatsapp.net' },
+}, {}), '6282222222222@s.whatsapp.net');
+assert.equal(resolveSenderJid({
+  key: { remoteJid: '6282222222222@s.whatsapp.net', fromMe: true },
+}, { user: { id: '6283333333333@s.whatsapp.net' } }), '6283333333333@s.whatsapp.net');
 
 // A metadata request that never settles must not hold a message worker forever.
 assert.equal(await withTimeout(Promise.resolve('metadata'), 100), 'metadata');
