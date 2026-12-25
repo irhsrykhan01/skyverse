@@ -180,10 +180,15 @@ async function getLatestManifest(auth) {
   try {
     const bytes = await downloadByName(auth, LATEST_FILE);
     const manifest = JSON.parse(bytes.toString('utf8'));
+    const fileName = typeof manifest?.fileName === 'string' ? manifest.fileName : '';
+    const backupObjectName = fileName.startsWith(BACKUP_PREFIX)
+      ? fileName.slice(BACKUP_PREFIX.length)
+      : '';
+    const safeBackupObjectName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,180}\.sqlite$/.test(backupObjectName)
+      && !backupObjectName.includes('..');
     if (manifest?.format !== 'skyverse-sbe'
       || manifest?.version !== 1
-      || typeof manifest.fileName !== 'string'
-      || !manifest.fileName.startsWith(BACKUP_PREFIX)
+      || !safeBackupObjectName
       || !/^[a-f0-9]{64}$/.test(manifest.sha256 || '')
       || !Number.isSafeInteger(manifest.size)
       || manifest.size <= 0) {
