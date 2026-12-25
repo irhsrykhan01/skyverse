@@ -14,7 +14,7 @@ export const defaults = Object.freeze({
   tiktokStatusMaxDurationSec: 58,
   tiktokStatusCooldownMs: 300000,
   tiktokStatusCachePath: './data/tiktok-status-cache.json',
-  whatsappLogLevel: 'silent',
+  whatsappLogLevel: 'warn',
   autoRead: true,
   autoOnline: true,
   usePairingCode: false,
