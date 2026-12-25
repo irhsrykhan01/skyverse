@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { constants } from 'node:perf_hooks';
 import { createEventLoopMonitor } from './event-loop-monitor.js';
+import { createLifecycle } from '../core/lifecycle.js';
 
 const calls = [];
 let intervalCallback = null;
@@ -40,7 +41,7 @@ const monitor = createEventLoopMonitor({
       disconnect() { observerDisconnected = true; },
     };
   },
-  getEventLoopUtilization: (previous, current) => previous
+  getEventLoopUtilization: (current, previous) => previous
     ? { idle: 30, active: 10, utilization: 0.25 }
     : { idle: 0, active: 0, utilization: 0 },
   getMemoryUsage: () => ({ rss: 1000, heapUsed: 500, external: 300, arrayBuffers: 200 }),
@@ -90,5 +91,27 @@ assert.ok(clearedTimer);
 assert.equal(disabled, true);
 assert.equal(observerDisconnected, true);
 monitor.stop();
+
+const shutdownOrder = [];
+let releaseMessageDrain;
+const messageDrainGate = new Promise((resolve) => { releaseMessageDrain = resolve; });
+const lifecycle = createLifecycle({
+  logger: { success() {}, info: () => shutdownOrder.push('log') },
+  jadibotManager: { stopAll: async () => { shutdownOrder.push('jadibot'); } },
+  messageEngine: { stop: async () => { shutdownOrder.push('message-engine-start'); await messageDrainGate; shutdownOrder.push('message-engine-drained'); } },
+  whatsapp: { start: async () => {}, stop: async () => { shutdownOrder.push('whatsapp'); } },
+  sbe: { start: async () => {}, stop: async () => { shutdownOrder.push('sbe'); } },
+  database: { path: './data/test.sqlite', close: async () => { shutdownOrder.push('database'); } },
+});
+await lifecycle.start();
+const lifecycleStop = lifecycle.stop('smoke');
+await new Promise((resolve) => setImmediate(resolve));
+assert.deepEqual(shutdownOrder, ['jadibot', 'message-engine-start'],
+  'JadiBot and message work must begin draining before the WhatsApp socket is closed.');
+releaseMessageDrain();
+await lifecycleStop;
+assert.deepEqual(shutdownOrder, [
+  'jadibot', 'message-engine-start', 'message-engine-drained', 'whatsapp', 'sbe', 'database', 'log',
+], 'Database must remain open until message and media work has drained.');
 
 console.log('Event loop monitor smoke tests passed: lifecycle, utilization, GC, memory, delay warning, and cleanup.');

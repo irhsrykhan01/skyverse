@@ -45,13 +45,31 @@ export function createJadibotManager({
   const entries = new Map();
   const sessions = new Map();
   const pendingAdds = new Map();
+  const pendingAddRejectors = new Map();
   const observedPrimarySockets = new WeakSet();
+  let manifestQueue = Promise.resolve();
   let primarySocket = null;
+  let removingAll = false;
   let restorePromise = null;
   let stopped = false;
+  let stopPromise = null;
 
   function authPathFor(number) {
     return resolveJadibotAuthPath(number, config.authPath);
+  }
+
+  function withManifestLock(operation) {
+    const pending = manifestQueue.then(operation, operation);
+    manifestQueue = pending.catch(() => {});
+    return pending;
+  }
+
+  async function stopSessionRuntime(session) {
+    try {
+      await session?.childEngine?.stop?.({ drainMedia: false });
+    } finally {
+      await session?.connection?.stop?.();
+    }
   }
 
   async function persistManifest() {
@@ -70,6 +88,7 @@ export function createJadibotManager({
   }
 
   async function readManifest() {
+    return withManifestLock(async () => {
     let raw;
     try {
       raw = await readFile(manifestPath, 'utf8');
@@ -90,6 +109,7 @@ export function createJadibotManager({
     }
     entries.clear();
     for (const [number, entry] of next) entries.set(number, entry);
+    });
   }
 
   async function startSession(number, { pairing = false, ownerJid = null, onPairingCode = null, onPairingError = null } = {}) {
@@ -154,7 +174,8 @@ export function createJadibotManager({
         });
         return;
       }
-      for (const entry of entries.values()) {
+      const registeredEntries = await withManifestLock(() => [...entries.values()]);
+      for (const entry of registeredEntries) {
         if (stopped || sessions.has(entry.number)) continue;
         try {
           const authPath = authPathFor(entry.number);
@@ -200,17 +221,20 @@ export function createJadibotManager({
     }
     if (pendingAdds.has(number)) return pendingAdds.get(number);
 
-    const existing = entries.get(number);
-    if (existing) {
-      const authPath = authPathFor(number);
-      const { state } = await loadAuthState(authPath);
-      if (state?.creds?.registered) {
-        if (!sessions.has(number)) await startSession(number, { pairing: false });
-        return { ok: true, alreadyLinked: true, number };
-      }
-    }
-
     const task = (async () => {
+      await restoreRegisteredSessions();
+      if (stopped || removingAll) throw new Error('JadiBot manager sedang dihentikan atau menghapus semua session.');
+
+      const existing = await withManifestLock(() => entries.get(number) ?? null);
+      if (existing) {
+        const authPath = authPathFor(number);
+        const { state } = await loadAuthState(authPath);
+        if (state?.creds?.registered) {
+          if (!sessions.has(number)) await startSession(number, { pairing: false });
+          return { ok: true, alreadyLinked: true, number };
+        }
+      }
+
       const authPath = authPathFor(number);
       const primaryNumber = normalizeJadibotNumber(primarySocket?.user?.pn ?? primarySocket?.user?.id);
       if (primaryNumber && primaryNumber === number) {
@@ -223,14 +247,18 @@ export function createJadibotManager({
         resolveCode = resolvePromise;
         rejectCode = rejectPromise;
       });
+      codePromise.catch(() => {});
+      pendingAddRejectors.set(number, rejectCode);
       const timeout = setTimeout(() => rejectCode(new Error('Waktu tunggu pairing code habis. Coba jalankan .jadibot kembali.')), PAIRING_TIMEOUT_MS);
       timeout.unref?.();
 
       try {
-        if (!entries.has(number)) {
-          entries.set(number, { number, createdAt: Date.now() });
-          await persistManifest();
-        }
+        await withManifestLock(async () => {
+          if (!entries.has(number)) {
+            entries.set(number, { number, createdAt: Date.now() });
+            await persistManifest();
+          }
+        });
         const existingSession = sessions.get(number);
         if (existingSession) {
           sessions.delete(number);
@@ -251,20 +279,25 @@ export function createJadibotManager({
           sessions.delete(number);
           await session.connection.stop().catch(() => {});
         }
-        entries.delete(number);
-        await persistManifest().catch((persistError) => {
-          logger.error('Gagal memperbarui manifest setelah pairing gagal.', {
-            error: persistError?.message ?? String(persistError),
+        if (!stopped) {
+          await withManifestLock(async () => {
+            entries.delete(number);
+            await persistManifest().catch((persistError) => {
+              logger.error('Gagal memperbarui manifest setelah pairing gagal.', {
+                error: persistError?.message ?? String(persistError),
+              });
+            });
           });
-        });
-        await rm(authPath, { recursive: true, force: true }).catch((cleanupError) => {
-          logger.warn('Folder autentikasi JadiBot gagal dibersihkan.', {
-            error: cleanupError?.message ?? String(cleanupError),
+          await rm(authPath, { recursive: true, force: true }).catch((cleanupError) => {
+            logger.warn('Folder autentikasi JadiBot gagal dibersihkan.', {
+              error: cleanupError?.message ?? String(cleanupError),
+            });
           });
-        });
+        }
         throw error;
       } finally {
         clearTimeout(timeout);
+        pendingAddRejectors.delete(number);
       }
     })();
 
@@ -280,25 +313,30 @@ export function createJadibotManager({
     const number = normalizeJadibotNumber(numberValue);
     if (!number) throw new Error('Format nomor tidak valid. Gunakan nomor internasional, contoh: 6281234567890.');
     if (pendingAdds.has(number)) throw new Error('Pairing nomor ini masih berlangsung. Tunggu sampai proses selesai sebelum menghapus session.');
-    const entry = entries.get(number);
-    const session = sessions.get(number);
+    const { entry, session } = await withManifestLock(async () => {
+      const currentEntry = entries.get(number);
+      const currentSession = sessions.get(number);
+      if (!currentEntry && !currentSession) return { entry: null, session: null };
+      entries.delete(number);
+      try {
+        await persistManifest();
+      } catch (error) {
+        if (currentEntry) entries.set(number, currentEntry);
+        throw error;
+      }
+      return { entry: currentEntry, session: currentSession };
+    });
     if (!entry && !session) return { ok: true, removed: false, number };
-
-    entries.delete(number);
-    try {
-      await persistManifest();
-    } catch (error) {
-      if (entry) entries.set(number, entry);
-      throw error;
-    }
 
     if (session) {
       sessions.delete(number);
-      await session.connection.stop().catch((error) => {
-        logger.warn('Gagal menghentikan koneksi JadiBot saat penghapusan.', {
+      try {
+        await stopSessionRuntime(session);
+      } catch (error) {
+        logger.warn('Gagal menghentikan runtime JadiBot saat penghapusan.', {
           number, error: error?.message ?? String(error),
         });
-      });
+      }
     }
 
     const authPath = authPathFor(number);
@@ -307,56 +345,78 @@ export function createJadibotManager({
   }
 
   async function removeAll() {
-    if (pendingAdds.size) {
-      throw new Error('Masih ada proses pairing JadiBot yang berlangsung. Tunggu sampai selesai sebelum menghapus semua session.');
-    }
-
-    const previousEntries = [...entries.entries()];
-    const previousSessions = [...sessions.entries()];
-    if (!previousEntries.length && !previousSessions.length) return { ok: true, removed: 0 };
-
-    entries.clear();
+    if (removingAll) throw new Error('Penghapusan semua session JadiBot sedang berlangsung.');
+    removingAll = true;
     try {
-      await persistManifest();
-    } catch (error) {
-      for (const [number, entry] of previousEntries) entries.set(number, entry);
-      throw error;
-    }
+      if (pendingAdds.size) {
+        throw new Error('Masih ada proses pairing JadiBot yang berlangsung. Tunggu sampai selesai sebelum menghapus semua session.');
+      }
 
-    sessions.clear();
-    await Promise.allSettled(previousSessions.map(async ([, session]) => {
-      await session.connection.stop();
-    }));
+      const { previousEntries, previousSessions } = await withManifestLock(async () => {
+        const currentEntries = [...entries.entries()];
+        const currentSessions = [...sessions.entries()];
+        if (!currentEntries.length && !currentSessions.length) {
+          return { previousEntries: currentEntries, previousSessions: currentSessions };
+        }
+        entries.clear();
+        try {
+          await persistManifest();
+        } catch (error) {
+          for (const [number, entry] of currentEntries) entries.set(number, entry);
+          throw error;
+        }
+        sessions.clear();
+        return { previousEntries: currentEntries, previousSessions: currentSessions };
+      });
+      await Promise.allSettled(previousSessions.map(([, session]) => stopSessionRuntime(session)));
 
-    const managedNumbers = new Set([
-      ...previousEntries.map(([number]) => number),
-      ...previousSessions.map(([number]) => number),
-    ]);
-    for (const number of managedNumbers) {
-      await rm(authPathFor(number), { recursive: true, force: true });
-    }
+      const managedNumbers = new Set([
+        ...previousEntries.map(([number]) => number),
+        ...previousSessions.map(([number]) => number),
+      ]);
+      for (const number of managedNumbers) {
+        await rm(authPathFor(number), { recursive: true, force: true });
+      }
 
-    // Remove stale numeric session directories too, but never remove the
-    // manifest/root or any path outside the validated JadiBot directory.
-    const rootEntries = await readdir(root, { withFileTypes: true }).catch((error) => {
-      if (error?.code === 'ENOENT') return [];
-      throw error;
-    });
-    for (const item of rootEntries) {
-      if (!item.isDirectory() || !/^62\d{7,15}$/.test(item.name)) continue;
-      const safePath = authPathFor(item.name);
-      await rm(safePath, { recursive: true, force: true });
+      const rootEntries = await readdir(root, { withFileTypes: true }).catch((error) => {
+        if (error?.code === 'ENOENT') return [];
+        throw error;
+      });
+      for (const item of rootEntries) {
+        if (!item.isDirectory() || normalizeJadibotNumber(item.name) !== item.name) continue;
+        await rm(authPathFor(item.name), { recursive: true, force: true });
+      }
+      return { ok: true, removed: managedNumbers.size };
+    } finally {
+      removingAll = false;
     }
-    return { ok: true, removed: managedNumbers.size };
   }
 
   async function stopAll() {
-    if (stopped) return;
+    if (stopPromise) return stopPromise;
+    if (stopped) {
+      await Promise.allSettled([...pendingAdds.values()]);
+      if (restorePromise) await restorePromise.catch(() => {});
+      return;
+    }
     stopped = true;
-    const current = [...sessions.values()];
-    sessions.clear();
-    await Promise.allSettled(current.map((session) => session.connection.stop()));
-    primarySocket = null;
+    for (const rejectCode of pendingAddRejectors.values()) {
+      rejectCode(new Error('JadiBot manager dihentikan sebelum pairing selesai.'));
+    }
+    const pending = (async () => {
+      const current = [...sessions.values()];
+      sessions.clear();
+      await Promise.allSettled(current.map((session) => stopSessionRuntime(session)));
+      if (restorePromise) await restorePromise.catch(() => {});
+      await Promise.allSettled([...pendingAdds.values()]);
+      primarySocket = null;
+    })();
+    let wrapped;
+    wrapped = pending.finally(() => {
+      if (stopPromise === wrapped) stopPromise = null;
+    });
+    stopPromise = wrapped;
+    return wrapped;
   }
 
   return Object.freeze({
@@ -369,7 +429,8 @@ export function createJadibotManager({
     async list() {
       await restoreRegisteredSessions();
       const result = [];
-      for (const entry of entries.values()) {
+      const registeredEntries = await withManifestLock(() => [...entries.values()]);
+      for (const entry of registeredEntries) {
         const authPath = authPathFor(entry.number);
         let registered = false;
         try {

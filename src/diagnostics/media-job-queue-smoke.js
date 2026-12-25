@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { enqueueMediaJob, getMediaJobQueueStats } from '../utils/media-job-queue.js';
+import { enqueueMediaJob, getMediaJobQueueStats, stopMediaJobQueue } from '../utils/media-job-queue.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const before = getMediaJobQueueStats();
@@ -81,6 +81,26 @@ for (let attempt = 0; attempt < 2_000; attempt += 1) {
   await sleep(2);
 }
 assert.deepEqual(fastPresenceEvents, [], 'Fast media jobs must not show a typing indicator.');
+
+let releaseFinalJob;
+const finalJobGate = new Promise((resolve) => { releaseFinalJob = resolve; });
+let finalJobStarted = false;
+assert.equal(enqueueMediaJob(context(102), async () => {
+  finalJobStarted = true;
+  await finalJobGate;
+}), true);
+for (let attempt = 0; attempt < 1_000 && !finalJobStarted; attempt += 1) await sleep(2);
+assert.equal(finalJobStarted, true, 'Final drain fixture must start before stop is requested.');
+const mediaDrain = stopMediaJobQueue();
+assert.equal(getMediaJobQueueStats().accepting, false, 'Media shutdown must close admission before draining.');
+releaseFinalJob();
+await mediaDrain;
+assert.equal(getMediaJobQueueStats().activeWorkers, 0, 'Media queue stop must wait for active jobs.');
+assert.equal(getMediaJobQueueStats().pendingMessages, 0, 'Media queue stop must drain accepted pending jobs.');
+const postStopReplies = [];
+assert.equal(enqueueMediaJob({ ...context(103), reply: async (message) => postStopReplies.push(message) }, async () => {}),
+  false, 'Media queue must reject work submitted after shutdown begins.');
+assert.deepEqual(postStopReplies, [], 'Shutdown rejection must not attempt a user-facing queue-full message.');
 
 console.log(JSON.stringify({
   jobs: completed,

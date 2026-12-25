@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import initSqlJs from 'sql.js';
 import { performance } from 'node:perf_hooks';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const WASM_DIR = join(MODULE_DIR, '../../node_modules/sql.js/dist');
@@ -50,12 +51,13 @@ export async function createDatabase(databasePath, logger) {
     if (durationMs < SLOW_SYNC_OPERATION_MS) return durationMs;
 
     slowSyncOperationCount += 1;
+    const diagnosticDetails = typeof details === 'function' ? details() : details;
     lastSlowSyncOperation = Object.freeze({
       operation,
       durationMs,
       thresholdMs: SLOW_SYNC_OPERATION_MS,
       occurredAt: Date.now(),
-      ...details,
+      ...diagnosticDetails,
     });
     try {
       logger.warn('SQLite synchronous operation delayed the Node.js event loop.', lastSlowSyncOperation);
@@ -216,6 +218,8 @@ export async function createDatabase(databasePath, logger) {
   let dirty = true;
   let dirtyVersion = 1;
   let closed = false;
+  let closing = false;
+  let closePromise = null;
   let flushPromise = null;
 
   async function writeSnapshotPass() {
@@ -259,7 +263,7 @@ export async function createDatabase(databasePath, logger) {
     if (closed || !dirty) return;
     if (flushPromise) {
       await flushPromise;
-      if (!closed && dirty) return persist();
+      if (!closing && !closed && dirty) return persist();
       return;
     }
 
@@ -268,7 +272,7 @@ export async function createDatabase(databasePath, logger) {
       do {
         await writeSnapshotPass();
         passes += 1;
-      } while (!closed && dirty && passes < 3);
+      } while (!closed && !closing && dirty && passes < 3);
     })();
 
     const wrapped = pending.finally(() => {
@@ -288,6 +292,14 @@ export async function createDatabase(databasePath, logger) {
   let backupPromise = null;
   let lastBackupAt = 0;
   let transactionDepth = 0;
+  const transactionScope = new AsyncLocalStorage();
+
+  function assertTransactionScopeActive() {
+    const scope = transactionScope.getStore();
+    if (scope && !scope.active) {
+      throw new Error('Database operation rejected: asynchronous work escaped a synchronous transaction callback.');
+    }
+  }
 
   function getStatementType(sql) {
     return typeof sql === 'string' ? (sql.trim().match(/^[a-z]+/i)?.[0]?.toUpperCase() ?? 'UNKNOWN') : 'UNKNOWN';
@@ -341,15 +353,31 @@ export async function createDatabase(databasePath, logger) {
   }
 
   function transaction(callback) {
-    if (closed) throw new Error('Database sudah ditutup.');
+    assertTransactionScopeActive();
+    if (closed || closing) throw new Error('Database sedang ditutup atau sudah ditutup.');
     if (typeof callback !== 'function') throw new TypeError('Transaction callback harus berupa fungsi.');
+    // Reject native async callbacks before invoking them. Throwing only after an
+    // async callback returns a Promise is too late: its continuation can still
+    // mutate the database after the SQL transaction has already rolled back.
+    if (callback.constructor?.name === 'AsyncFunction') {
+      throw new TypeError('Database transaction hanya menerima callback synchronous; async callback tidak boleh dijalankan.');
+    }
     const startedAt = performance.now();
     transactionDepth += 1;
     let started = false;
     try {
       database.exec('BEGIN IMMEDIATE');
       started = true;
-      const result = callback();
+      const scope = { active: true };
+      let result;
+      try {
+        result = transactionScope.run(scope, callback);
+      } finally {
+        // AsyncLocalStorage carries this scope into any Promise/timer spawned
+        // by the callback. Mark it inactive before COMMIT/ROLLBACK so escaped
+        // continuations cannot mutate SQLite outside the transaction.
+        scope.active = false;
+      }
       if (result && (typeof result === 'object' || typeof result === 'function')
         && typeof result.then === 'function') {
         Promise.resolve(result).catch(() => {});
@@ -377,12 +405,14 @@ export async function createDatabase(databasePath, logger) {
   }
 
   function exec(sql, params = []) {
+    assertTransactionScopeActive();
+    if (closed || closing) throw new Error('Database sedang ditutup atau sudah ditutup.');
     const startedAt = performance.now();
     try {
       const statement = database.prepare(sql);
       try {
         statement.bind(params);
-        while (statement.step()) statement.getAsObject();
+        while (statement.step()) {}
       } finally {
         statement.free();
       }
@@ -395,6 +425,7 @@ export async function createDatabase(databasePath, logger) {
   }
 
   function get(sql, params = []) {
+    assertTransactionScopeActive();
     const startedAt = performance.now();
     try {
       const statement = database.prepare(sql);
@@ -412,6 +443,7 @@ export async function createDatabase(databasePath, logger) {
   }
 
   function all(sql, params = []) {
+    assertTransactionScopeActive();
     const startedAt = performance.now();
     let rowCount = 0;
     try {
@@ -429,26 +461,44 @@ export async function createDatabase(databasePath, logger) {
       }
     } finally {
       if (transactionDepth === 0) {
-        recordSlowSyncOperation('sql-all', startedAt, {
+        recordSlowSyncOperation('sql-all', startedAt, () => ({
           statementType: getStatementType(sql),
           rowCount,
           ...getSqlDiagnostic(sql),
-        });
+        }));
       }
     }
   }
 
   async function close() {
     if (closed) return;
+    if (closePromise) return closePromise;
+
+    closing = true;
     clearInterval(flushTimer);
     clearInterval(backupTimer);
-    do {
-      await persist();
-    } while (dirty);
-    try { await backup(true); }
-    catch (error) { logger.error('Database final backup failed', { error: error?.message ?? String(error) }); }
-    database.close();
-    closed = true;
+
+    const pending = (async () => {
+      for (let pass = 0; dirty && pass < 3; pass += 1) {
+        await persist();
+      }
+      if (dirty) {
+        throw new Error('Database close dihentikan karena snapshot masih dirty setelah 3 percobaan flush.');
+      }
+      try { await backup(true); }
+      catch (error) {
+        logger.error('Database final backup failed', { error: error?.message ?? String(error) });
+      }
+      database.close();
+      closed = true;
+    })();
+
+    let wrapped;
+    wrapped = pending.finally(() => {
+      if (closePromise === wrapped) closePromise = null;
+    });
+    closePromise = wrapped;
+    return wrapped;
   }
 
   if (migrated) logger.info('SQLite schema migrated.');

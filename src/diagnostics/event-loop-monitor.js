@@ -60,7 +60,7 @@ export function createEventLoopMonitor({
         };
       }
 
-      const delta = getEventLoopUtilization(previousEventLoopUtilization, current);
+      const delta = getEventLoopUtilization(current, previousEventLoopUtilization);
       previousEventLoopUtilization = current;
       return {
         eventLoopUtilizationPct: Number((delta.utilization * 100).toFixed(1)),

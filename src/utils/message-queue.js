@@ -26,6 +26,20 @@ export function createFairMessageQueue({
   let maxExecutionMs = 0;
   let lastQueueWaitMs = 0;
   let lastExecutionMs = 0;
+  let accepting = true;
+  let stopPromise = null;
+  const idleWaiters = new Set();
+
+  function notifyIdle() {
+    if (activeWorkers !== 0 || pending !== 0) return;
+    for (const resolve of idleWaiters) resolve();
+    idleWaiters.clear();
+  }
+
+  function waitForIdle() {
+    if (activeWorkers === 0 && pending === 0) return Promise.resolve();
+    return new Promise((resolve) => idleWaiters.add(resolve));
+  }
 
   function safelyCall(callback, ...args) {
     try { callback(...args); } catch {}
@@ -82,6 +96,7 @@ export function createFairMessageQueue({
             chats.delete(chatId);
           }
           pump();
+          notifyIdle();
         }
       })();
     }
@@ -89,6 +104,15 @@ export function createFairMessageQueue({
 
   function enqueue(chatId, task) {
     if (typeof chatId !== 'string' || !chatId || task === undefined) return { accepted: false, reason: 'invalid' };
+    if (!accepting) {
+      rejected += 1;
+      safelyCall(onReject, task, chatId, Object.freeze({
+        reason: 'queue_stopped',
+        pendingMessages: pending,
+        chatPendingMessages: chats.get(chatId)?.tasks.length ?? 0,
+      }));
+      return { accepted: false, reason: 'queue_stopped' };
+    }
     const state = chats.get(chatId);
     const chatPending = state?.tasks.length ?? 0;
     if (pending >= globalLimit || chatPending >= chatLimit) {
@@ -113,8 +137,16 @@ export function createFairMessageQueue({
     return { accepted: true };
   }
 
+  function stop() {
+    if (stopPromise) return stopPromise;
+    accepting = false;
+    stopPromise = waitForIdle();
+    return stopPromise;
+  }
+
   function getStats() {
     return Object.freeze({
+      accepting,
       activeWorkers,
       maxActiveWorkers: workerLimit,
       pendingMessages: pending,
@@ -136,5 +168,5 @@ export function createFairMessageQueue({
     });
   }
 
-  return Object.freeze({ enqueue, getStats });
+  return Object.freeze({ enqueue, stop, getStats });
 }

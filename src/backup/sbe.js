@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import initSqlJs from 'sql.js';
@@ -180,10 +180,15 @@ async function getLatestManifest(auth) {
   try {
     const bytes = await downloadByName(auth, LATEST_FILE);
     const manifest = JSON.parse(bytes.toString('utf8'));
+    const fileName = typeof manifest?.fileName === 'string' ? manifest.fileName : '';
+    const backupObjectName = fileName.startsWith(BACKUP_PREFIX)
+      ? fileName.slice(BACKUP_PREFIX.length)
+      : '';
+    const safeBackupObjectName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,180}\.sqlite$/.test(backupObjectName)
+      && !backupObjectName.includes('..');
     if (manifest?.format !== 'skyverse-sbe'
       || manifest?.version !== 1
-      || typeof manifest.fileName !== 'string'
-      || !manifest.fileName.startsWith(BACKUP_PREFIX)
+      || !safeBackupObjectName
       || !/^[a-f0-9]{64}$/.test(manifest.sha256 || '')
       || !Number.isSafeInteger(manifest.size)
       || manifest.size <= 0) {
@@ -231,18 +236,38 @@ export async function restoreSBEOnBootstrap({ config, logger }) {
   }
   const databasePath = config.databasePath;
   const localBackupPath = databasePath + '.backup';
-  const [primaryExists, backupExists] = await Promise.all([
-    stat(databasePath).then(() => true).catch((error) => {
-      if (missingFile(error)) return false;
+
+  async function inspectLocalSnapshot(path, reason) {
+    let bytes;
+    try {
+      bytes = await readFile(path);
+    } catch (error) {
+      if (missingFile(error)) return Object.freeze({ path, exists: false, valid: false });
       throw error;
-    }),
-    stat(localBackupPath).then(() => true).catch((error) => {
-      if (missingFile(error)) return false;
-      throw error;
-    }),
+    }
+    try {
+      await validateSnapshot(bytes, logger, reason);
+      return Object.freeze({ path, exists: true, valid: true });
+    } catch (error) {
+      logger.warn('SBE found an invalid local SQLite snapshot; it will be preserved unless a verified cloud restore succeeds.', {
+        path,
+        reason,
+        error: error?.message ?? String(error),
+      });
+      return Object.freeze({ path, exists: true, valid: false, error });
+    }
+  }
+
+  const [primary, localBackup] = await Promise.all([
+    inspectLocalSnapshot(databasePath, 'local-primary'),
+    inspectLocalSnapshot(localBackupPath, 'local-backup'),
   ]);
-  if (primaryExists || backupExists) {
-    return Object.freeze({ restored: false, reason: 'local-data-exists' });
+  if (primary.valid || localBackup.valid) {
+    return Object.freeze({
+      restored: false,
+      reason: 'local-data-exists',
+      validLocalSource: primary.valid ? 'primary' : 'backup',
+    });
   }
 
   assertConfig(config);
@@ -261,7 +286,18 @@ export async function restoreSBEOnBootstrap({ config, logger }) {
   }
   await validateSnapshot(bytes, logger, 'cloud-restore');
   await mkdir(dirname(databasePath), { recursive: true });
-  const temporaryPath = databasePath + '.sbe-restore-' + process.pid + '.tmp';
+  const quarantined = [];
+  for (const local of [primary, localBackup]) {
+    if (!local.exists || local.valid) continue;
+    const quarantinePath = local.path + '.corrupt-' + Date.now() + '-' + randomUUID() + '.sbe';
+    await rename(local.path, quarantinePath);
+    quarantined.push(quarantinePath);
+    logger.warn('SBE preserved an invalid local database before restoring the verified cloud snapshot.', {
+      originalPath: local.path,
+      quarantinedPath: quarantinePath,
+    });
+  }
+  const temporaryPath = databasePath + '.sbe-restore-' + process.pid + '-' + randomUUID() + '.tmp';
   try {
     await writeFile(temporaryPath, bytes, { flag: 'wx' });
     await rename(temporaryPath, databasePath);
@@ -272,8 +308,9 @@ export async function restoreSBEOnBootstrap({ config, logger }) {
   logger.info('SBE: database cloud diverifikasi dan dipulihkan sebelum database dibuka.', {
     createdAt: manifest.createdAt,
     size: bytes.length,
+    quarantinedLocalFiles: quarantined.length,
   });
-  return Object.freeze({ restored: true, createdAt: manifest.createdAt, size: bytes.length });
+  return Object.freeze({ restored: true, createdAt: manifest.createdAt, size: bytes.length, quarantined });
 }
 
 export function createSBE({ config, database, logger }) {

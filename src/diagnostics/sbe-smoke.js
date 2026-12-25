@@ -98,16 +98,59 @@ try {
   assert.equal(restored.restored, true, 'An empty new VPS should restore the cloud snapshot.');
   assert.deepEqual(await readFile(restorePath), snapshot, 'Restored SQLite bytes must match the uploaded snapshot.');
 
+  const validManifest = Buffer.from(objects.get('skyverse/latest.json'));
+  const maliciousManifest = JSON.parse(validManifest.toString('utf8'));
+  maliciousManifest.fileName = 'skyverse/backups/../../outside.sqlite';
+  objects.set('skyverse/latest.json', Buffer.from(JSON.stringify(maliciousManifest)));
+  const invalidManifestConfig = loadConfig({
+    SBE_ENABLED: 'true',
+    SBE_AUTO_RESTORE: 'true',
+    B2_KEY_ID: 'mock-key-id',
+    B2_APPLICATION_KEY: 'mock-application-key',
+    B2_BUCKET: 'skyverse-backups',
+    DATABASE_PATH: join(directory, 'malicious', 'skyverse.sqlite'),
+  });
+  await assert.rejects(
+    restoreSBEOnBootstrap({ config: invalidManifestConfig, logger }),
+    /manifest backup skyverse tidak valid/i,
+    'Cloud manifest must not be allowed to reference an object path outside the backup prefix.',
+  );
+  objects.set('skyverse/latest.json', validManifest);
+
   const localGuardPath = join(directory, 'existing.sqlite');
-  await import('node:fs/promises').then(({ writeFile }) => writeFile(localGuardPath, 'keep-local-data'));
+  await import('node:fs/promises').then(({ writeFile }) => writeFile(localGuardPath, snapshot));
   const guardedConfig = loadConfig({
     SBE_ENABLED: 'true',
     DATABASE_PATH: localGuardPath,
   });
   const guarded = await restoreSBEOnBootstrap({ config: guardedConfig, logger });
-  assert.equal(guarded.reason, 'local-data-exists', 'Cloud restore must not overwrite existing local data.');
-  assert.equal((await readFile(localGuardPath)).toString(), 'keep-local-data');
-  console.log('SBE end-to-end smoke passed.');
+  assert.equal(guarded.reason, 'local-data-exists', 'Cloud restore must not overwrite a valid existing local database.');
+  assert.deepEqual(await readFile(localGuardPath), snapshot, 'A valid local database must remain untouched without cloud credentials.');
+
+  const corruptLocalPath = join(directory, 'corrupt-local', 'skyverse.sqlite');
+  const { mkdir, writeFile, readdir } = await import('node:fs/promises');
+  await mkdir(dirname(corruptLocalPath), { recursive: true });
+  await writeFile(corruptLocalPath, 'corrupt-primary');
+  await writeFile(corruptLocalPath + '.backup', 'corrupt-backup');
+  const corruptConfig = loadConfig({
+    SBE_ENABLED: 'true',
+    SBE_AUTO_RESTORE: 'true',
+    B2_KEY_ID: 'mock-key-id',
+    B2_APPLICATION_KEY: 'mock-application-key',
+    B2_BUCKET: 'skyverse-backups',
+    DATABASE_PATH: corruptLocalPath,
+  });
+  const recoveredCorrupt = await restoreSBEOnBootstrap({ config: corruptConfig, logger });
+  assert.equal(recoveredCorrupt.restored, true,
+    'SBE must recover from cloud when both local database snapshots exist but fail integrity validation.');
+  assert.equal(recoveredCorrupt.quarantined.length, 2,
+    'Both corrupt local database files must be preserved before cloud restore.');
+  assert.deepEqual(await readFile(corruptLocalPath), snapshot,
+    'Verified cloud snapshot must replace the invalid primary database.');
+  const preserved = await readdir(dirname(corruptLocalPath));
+  assert.equal(preserved.filter((name) => name.includes('.corrupt-') && name.endsWith('.sbe')).length, 2,
+    'Corrupt primary and backup files must remain available for forensic recovery.');
+  console.log('SBE end-to-end smoke passed: cloud restore, valid-local protection, and corrupt-local recovery.');
 } finally {
   await service?.stop?.().catch(() => {});
   globalThis.fetch = originalFetch;

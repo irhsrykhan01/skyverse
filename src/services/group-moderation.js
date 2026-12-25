@@ -20,7 +20,7 @@ const DEFAULT_BADWORDS = Object.freeze([
 ]);
 const DEFAULT_BADWORD_SET = new Set(DEFAULT_BADWORDS);
 const LEET_MAP = Object.freeze({ '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '8': 'b', '@': 'a', '$': 's' });
-const LINK_PATTERN = /(?:https?:\/\/|www\.|(?:chat\.)?whatsapp\.com\/|wa\.me\/|(?:t\.me|telegram\.me)\/|discord\.gg\/|(?:[a-z0-9-]+\.)+(?:com|net|org|id|co|io|me|gg|xyz|info|biz|app|dev|site|online|store|top|link|tv)(?:[/:?#]|\b))/i;
+const LINK_PATTERN = /(?:https?:\/\/|www\.|(?:chat\.)?whatsapp\.com\/|wa\.me\/|(?:t\.me|telegram\.me)\/|discord\.gg\/|(?:[a-z0-9-]{1,63}\.){1,10}[a-z]{2,63}(?:[/:?#]|\b))/i;
 
 function normalizeWord(value) {
   return String(value ?? '').normalize('NFKC').trim().toLocaleLowerCase('id-ID').replace(/\s+/g, ' ');
@@ -62,6 +62,30 @@ function normalizeForBadwordMatch(value) {
     .replace(/[0-9@$]/g, (char) => LEET_MAP[char] ?? char);
 }
 
+const DEFAULT_BADWORD_PATTERNS = new Map(
+  DEFAULT_BADWORDS.map((word) => [word, buildBadwordPattern(word)]),
+);
+const CUSTOM_BADWORD_PATTERN_CACHE_LIMIT = 512;
+const customBadwordPatternCache = new Map();
+
+function getBadwordPattern(word) {
+  const normalized = normalizeWord(word);
+  if (DEFAULT_BADWORD_PATTERNS.has(normalized)) return DEFAULT_BADWORD_PATTERNS.get(normalized);
+  const cached = customBadwordPatternCache.get(normalized);
+  if (cached) {
+    customBadwordPatternCache.delete(normalized);
+    customBadwordPatternCache.set(normalized, cached);
+    return cached;
+  }
+  const pattern = buildBadwordPattern(normalized);
+  if (!pattern) return null;
+  customBadwordPatternCache.set(normalized, pattern);
+  if (customBadwordPatternCache.size > CUSTOM_BADWORD_PATTERN_CACHE_LIMIT) {
+    customBadwordPatternCache.delete(customBadwordPatternCache.keys().next().value);
+  }
+  return pattern;
+}
+
 function getLetterStats(value) {
   const letters = String(value ?? '').match(/\p{L}/gu) ?? [];
   if (letters.length < CAPS_MIN_LETTERS) return { count: letters.length, ratio: 0 };
@@ -76,6 +100,21 @@ export function createGroupModerationService(repositories, { now = () => Date.no
   const settingsCache = new Map();
   const SETTINGS_CACHE_TTL_MS = 15_000;
   const MAX_SETTINGS_CACHE = 1_000;
+  const TRACKER_PRUNE_INTERVAL_MS = 30_000;
+  let lastTrackerPruneAt = 0;
+
+  function pruneTrackers(timestamp) {
+    if (timestamp - lastTrackerPruneAt < TRACKER_PRUNE_INTERVAL_MS) return;
+    lastTrackerPruneAt = timestamp;
+    for (const [key, timestamps] of spamTrackers) {
+      if (!timestamps.length || timestamp - timestamps[timestamps.length - 1] > SPAM_WINDOW_MS) {
+        spamTrackers.delete(key);
+      }
+    }
+    for (const [key, entry] of duplicateTrackers) {
+      if (timestamp - entry.lastAt > DUPLICATE_WINDOW_MS) duplicateTrackers.delete(key);
+    }
+  }
 
   function getStored(groupJid) {
     if (!groupJid?.endsWith('@g.us')) return normalizeSettings(null);
@@ -134,21 +173,31 @@ export function createGroupModerationService(repositories, { now = () => Date.no
     return { removed, settings: removed ? save(groupJid, settings) : get(groupJid) };
   }
 
-  function checkBadword(groupJid, text) {
-    const settings = get(groupJid);
+  function checkBadwordWithSettings(settings, text) {
     if (!settings.antibadword) return null;
     const body = normalizeForBadwordMatch(text);
     if (!body.trim()) return null;
-    const matched = settings.badwords.find((word) => buildBadwordPattern(word)?.test(body) ?? false);
-    return matched ? { reason: 'badword', matched } : null;
+    for (const word of DEFAULT_BADWORDS) {
+      if (DEFAULT_BADWORD_PATTERNS.get(word)?.test(body)) return { reason: 'badword', matched: word };
+    }
+    for (const word of settings.badwords) {
+      if (getBadwordPattern(word)?.test(body)) return { reason: 'badword', matched: word };
+    }
+    return null;
+  }
+
+  function checkBadword(groupJid, text) {
+    return checkBadwordWithSettings(getStored(groupJid), text);
   }
 
   function checkMessage(groupJid, senderJid, text, { mentions = [] } = {}) {
-    const settings = get(groupJid);
+    const settings = getStored(groupJid);
     const body = String(text ?? '').trim();
     if (!body) return null;
+    const timestamp = now();
+    pruneTrackers(timestamp);
     if (settings.antilink && LINK_PATTERN.test(body)) return { reason: 'link' };
-    const badword = checkBadword(groupJid, body);
+    const badword = checkBadwordWithSettings(settings, body);
     if (badword) return badword;
 
     const uniqueMentions = new Set(mentions.map(String));
@@ -165,7 +214,6 @@ export function createGroupModerationService(repositories, { now = () => Date.no
 
     if (settings.antiduplicate && senderJid && body.length >= 8) {
       const key = groupJid + ':' + senderJid;
-      const timestamp = now();
       const normalized = normalizeWord(body);
       const previous = duplicateTrackers.get(key);
       const recent = previous?.text === normalized && timestamp - previous.lastAt <= DUPLICATE_WINDOW_MS
@@ -185,7 +233,6 @@ export function createGroupModerationService(repositories, { now = () => Date.no
 
     if (settings.antispam && senderJid) {
       const key = groupJid + ':' + senderJid;
-      const timestamp = now();
       const recent = (spamTrackers.get(key) ?? []).filter((entry) => timestamp - entry < SPAM_WINDOW_MS);
       recent.push(timestamp);
       if (spamTrackers.size >= MAX_SPAM_TRACKERS && !spamTrackers.has(key)) {

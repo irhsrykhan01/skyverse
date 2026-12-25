@@ -16,6 +16,8 @@ let database;
 
 try {
   database = await createDatabase(databasePath, logger);
+  assert.equal(database.get("SELECT COUNT(*) AS count FROM schema_migrations WHERE migration_id='core.schema.v1'").count, 1,
+    'Parameterized sql.js Database.exec must register the core schema migration exactly once.');
 
   const diagnosticSnapshot = database.exportSnapshot();
   assert.ok(Buffer.isBuffer(diagnosticSnapshot), 'Database snapshot export must return a Buffer.');
@@ -35,11 +37,31 @@ try {
   assert.equal(database.get('SELECT COUNT(*) AS count FROM transaction_probe').count, 0,
     'A failed transaction must roll back every write.');
 
+  let asyncCallbackInvoked = false;
   assert.throws(() => database.transaction(async () => {
+    asyncCallbackInvoked = true;
+    await Promise.resolve();
     database.exec('INSERT INTO transaction_probe (value) VALUES (?)', ['async-write']);
   }), /synchronous/);
+  await Promise.resolve();
+  assert.equal(asyncCallbackInvoked, false,
+    'Native async transaction callbacks must be rejected before their body can schedule out-of-transaction writes.');
   assert.equal(database.get('SELECT COUNT(*) AS count FROM transaction_probe').count, 0,
     'An asynchronous callback must not be accepted as a completed transaction.');
+
+  let escapedContinuationStarted = false;
+  assert.throws(() => database.transaction(() => {
+    escapedContinuationStarted = true;
+    return Promise.resolve().then(() => {
+      database.exec('INSERT INTO transaction_probe (value) VALUES (?)', ['escaped-async-write']);
+    });
+  }), /synchronous/);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(escapedContinuationStarted, true,
+    'A Promise-returning synchronous wrapper should be invoked and then rejected as an invalid transaction callback.');
+  assert.equal(database.get('SELECT COUNT(*) AS count FROM transaction_probe').count, 0,
+    'AsyncLocalStorage transaction scope must prevent escaped Promise continuations from writing after rollback.');
 
   const failingMigration = [{
     id: 'diagnostics.atomic-failure.v1',
@@ -84,7 +106,14 @@ try {
   }
   assert.equal(database.integrityCheck().ok, true, 'Schema migrations must preserve SQLite integrity.');
 
-  console.log('Database transaction/migration smoke passed: rollback atomicity, async callback rejection, failed DDL rollback, idempotency for all feature schemas, and duplicate-ID validation.');
+  const firstClose = database.close();
+  const concurrentClose = database.close();
+  await Promise.all([firstClose, concurrentClose]);
+  assert.equal(database.getStatus().closed, true, 'Concurrent close calls must await the same completed cleanup.');
+  assert.throws(() => database.exec('INSERT INTO transaction_probe (value) VALUES (?)', ['after-close']), /ditutup/,
+    'Writes must be rejected after shutdown begins.');
+
+  console.log('Database transaction/migration smoke passed: rollback atomicity, async callback rejection, failed DDL rollback, idempotency, parameterized core migration, and concurrent close.');
 } finally {
   if (database) await database.close().catch(() => {});
   await rm(root, { recursive: true, force: true });

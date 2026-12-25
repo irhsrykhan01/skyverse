@@ -24,9 +24,21 @@ assert.equal(shouldBlockGroupMessage({ antispam: true }, { metadataAvailable: tr
 assert.equal(shouldBlockGroupMessage({ antibadword: true }, { metadataAvailable: true, botIsAdmin: true }), false, 'Verified metadata and bot-admin permission must allow normal moderation processing.');
 assert.equal(shouldBlockGroupMessage({ antilink: false, antispam: false, antibadword: false }, { metadataAvailable: false, botIsAdmin: false }), false, 'Metadata failure must not block groups with moderation disabled.');
 service.setFeature(group, 'antilink', true);
-for (const link of ['cek https://example.com', 'www.example.com', 'join chat.whatsapp.com/abc123', 'wa.me/628123456789', 'discord.gg/example']) {
+for (const link of [
+  'cek https://example.com',
+  'www.example.com',
+  'join chat.whatsapp.com/abc123',
+  'wa.me/628123456789',
+  'discord.gg/example',
+  'example.co.uk',
+  'example.ai',
+  'example.tech',
+  'example.de',
+]) {
   assert.equal(service.checkMessage(group, sender, link).reason, 'link', 'Anti-link missed: ' + link);
 }
+assert.equal(service.checkMessage(group, sender, '.'.repeat(20_000) + ' example.com').reason, 'link',
+  'Anti-link must remain effective on long dot-heavy messages without unbounded regex backtracking.');
 service.setFeature(group, 'antilink', false);
 assert.equal(service.checkMessage(group, sender, 'cek https://example.com'), null);
 
