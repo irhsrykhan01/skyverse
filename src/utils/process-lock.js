@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const CORRUPT_LOCK_RETRY_MS = 60;
+const CORRUPT_LOCK_STALE_AFTER_MS = 30_000;
 
 function isProcessAlive(pid) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
@@ -110,8 +111,11 @@ export async function acquireProcessLock(lockPath, {
           const unchanged = retrySnapshot.content === snapshot.content
             && retrySnapshot.metadata.ino === snapshot.metadata.ino
             && retrySnapshot.metadata.mtimeMs === snapshot.metadata.mtimeMs;
-          const oldEnough = Date.now() - retrySnapshot.metadata.mtimeMs >= CORRUPT_LOCK_RETRY_MS;
-          if (!unchanged || !oldEnough) continue;
+          const oldEnough = Date.now() - retrySnapshot.metadata.mtimeMs >= CORRUPT_LOCK_STALE_AFTER_MS;
+          if (!unchanged) continue;
+          if (!oldEnough) {
+            throw new Error('SkyVerse process lock is empty or incomplete and too recent to classify as stale. Wait for the lock writer to finish, then retry startup.');
+          }
           try {
             await unlink(lockPath);
           } catch (unlinkError) {
