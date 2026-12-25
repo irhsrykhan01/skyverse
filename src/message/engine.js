@@ -127,8 +127,9 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const messageProcessingNoticeAt = new Map();
   // Short-lived metadata cache avoids a WhatsApp network lookup on every group message.
   const GROUP_METADATA_TTL = 15_000;
-  const GROUP_METADATA_LOOKUP_TIMEOUT_MS = 12_000;
-  const GROUP_METADATA_FAILURE_TTL_MS = 5_000;
+  const GROUP_METADATA_LOOKUP_TIMEOUT_MS = 8_000;
+  const GROUP_METADATA_FAILURE_TTL_MS = 15_000;
+  const MODERATION_OUTAGE_NOTICE_TIMEOUT_MS = 3_000;
   const MAX_GROUP_METADATA_CACHE = 500;
   const groupMetadataCache = new Map();
 
@@ -367,13 +368,25 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         logger.warn('Group moderation fail-closed: metadata unavailable; message processing is blocked.', {
           chatId, error: error?.message ?? String(error),
         });
-        try {
-          await socket.sendMessage(chatId, {
+        // A failed metadata lookup must fail closed, but a disconnected or
+        // stalled socket must never hold the per-chat message worker hostage.
+        // Deliver the outage notice in the background with a strict wait bound.
+        void withTimeout(
+          Promise.resolve().then(() => socket.sendMessage(chatId, {
             text: '⚠️ *SKYVERSE GROUP SECURITY*\nModerasi sementara tidak dapat memverifikasi metadata grup. Pemrosesan pesan bot dihentikan sementara demi keamanan. Coba lagi sebentar.',
+          })),
+          MODERATION_OUTAGE_NOTICE_TIMEOUT_MS,
+          {
+            message: 'Group moderation outage notice timed out.',
+            code: 'MODERATION_NOTICE_TIMEOUT',
+          },
+        ).catch((noticeError) => {
+          logger.warn('Group moderation outage notice failed.', {
+            chatId,
+            code: noticeError?.code ?? null,
+            error: noticeError?.message ?? String(noticeError),
           });
-        } catch (noticeError) {
-          logger.warn('Group moderation outage notice failed.', { chatId, error: noticeError?.message ?? String(noticeError) });
-        }
+        });
       }
       return shouldBlockGroupMessage(settings, { metadataAvailable: false, botIsAdmin: false });
     }
