@@ -27,7 +27,7 @@ service.setFeature(group, 'antilink', true);
 for (const link of ['cek https://example.com', 'www.example.com', 'join chat.whatsapp.com/abc123', 'wa.me/628123456789', 'discord.gg/example']) {
   assert.equal(service.checkMessage(group, sender, link).reason, 'link', 'Anti-link missed: ' + link);
 }
-assert.equal(service.checkMessage(group, sender, '.'.repeat(20_000) + ' https://example.com').reason, 'link',
+assert.equal(service.checkMessage(group, sender, '.'.repeat(20_000) + ' example.com').reason, 'link',
   'Anti-link must remain effective on long dot-heavy messages without unbounded regex backtracking.');
 service.setFeature(group, 'antilink', false);
 assert.equal(service.checkMessage(group, sender, 'cek https://example.com'), null);
