@@ -120,19 +120,30 @@ export function createMessageContext({ socket, message, command, registry, ident
   const isPremium = Boolean(isOwner || premium?.isActive?.(senderJid)
     || (userNumber && premium?.getByNumber?.(userNumber)?.active));
   let groupMetadataPromise = null;
-  const capabilities = createCapabilityEngine(socket);
+  const capabilities = createCapabilityEngine(socket, async (groupJid) => {
+    if (groupJid === chatId) return getGroupMetadata();
+    if (typeof resolveGroupMetadata === 'function') return resolveGroupMetadata(groupJid);
+    return withTimeout(
+      Promise.resolve().then(() => socket.groupMetadata(groupJid)),
+      8_000,
+      {
+        message: 'Group metadata lookup timed out after 8000ms.',
+        code: 'GROUP_METADATA_TIMEOUT',
+      },
+    );
+  });
   const group = createGroupService();
   const newsletter = createNewsletterService();
 
   async function getGroupMetadata() {
     if (!isGroup) return null;
     groupMetadataPromise ??= typeof resolveGroupMetadata === 'function'
-      ? resolveGroupMetadata()
+      ? resolveGroupMetadata(chatId)
       : withTimeout(
         Promise.resolve().then(() => socket.groupMetadata(chatId)),
-        12_000,
+        8_000,
         {
-          message: 'Group metadata lookup timed out after 12000ms.',
+          message: 'Group metadata lookup timed out after 8000ms.',
           code: 'GROUP_METADATA_TIMEOUT',
         },
       );
