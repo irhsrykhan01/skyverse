@@ -713,7 +713,14 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const messageId = message.key?.id;
     const senderJid = resolveSenderJid(message, socket);
     if (!chatId || !messageId || STATUS_JIDS.has(chatId) || (message.key?.fromMe && !isChannelChat)) return;
-    const dedupKey = `${chatId}:${messageId}`;
+    const dedupKey = createIngressDeduplicationKey({
+      primaryRuntime,
+      instanceNumber,
+      chatId,
+      messageId,
+      participantId: message.key?.participant ?? message.key?.participantAlt ?? null,
+      messageTimestamp: message.messageTimestamp ?? null,
+    });
     if (!seen.claim(dedupKey)) return;
 
     const senderPhoneJid = resolveSenderPhoneJid(message, senderJid, (jid) => lidToPn.get(jid) ?? null);
@@ -944,12 +951,21 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       return;
     }
     const executionKey = JSON.stringify([
-      createIngressDeduplicationKey({ primaryRuntime, instanceNumber, chatId, messageId }),
+      createIngressDeduplicationKey({
+        primaryRuntime,
+        instanceNumber,
+        chatId,
+        messageId,
+        participantId: message.key?.participant ?? message.key?.participantAlt ?? null,
+        messageTimestamp: message.messageTimestamp ?? null,
+      }),
       command.name,
     ]);
     if (!commandExecutionSeen.claim(executionKey)) {
       logger.warn('Duplicate command execution blocked by engine guard.', {
         pid: process.pid, chatId, messageId, command: command.name,
+        participantId: message.key?.participant ?? message.key?.participantAlt ?? null,
+        messageTimestamp: message.messageTimestamp?.toString?.() ?? message.messageTimestamp ?? null,
         runtime: primaryRuntime ? 'primary' : 'jadibot',
         instanceNumber,
       });
@@ -1227,10 +1243,14 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
           instanceNumber,
           chatId: incomingChatId,
           messageId: incomingMessageId,
+          participantId: message.key?.participant ?? message.key?.participantAlt ?? null,
+          messageTimestamp: message.messageTimestamp ?? null,
         }))) {
           logger.debug('Duplicate WhatsApp message delivery ignored at ingress.', {
             chatId: incomingChatId,
             messageId: incomingMessageId,
+            participantId: message.key?.participant ?? message.key?.participantAlt ?? null,
+            messageTimestamp: message.messageTimestamp?.toString?.() ?? message.messageTimestamp ?? null,
             pid: process.pid,
           });
           continue;
