@@ -71,6 +71,12 @@ assert.equal(createIngressDeduplicationKey({
   participantId: '6281111111111@s.whatsapp.net',
   messageTimestamp: 1_800_000_000,
 }), reusedIdAtFirstTimestamp, 'Redelivery of the same message must keep a stable idempotency key.');
+assert.equal(sharedIngress.claim(reusedIdAtFirstTimestamp), true,
+  'The first Sound Sticker request must be accepted.');
+assert.equal(sharedIngress.claim(reusedIdAtSecondTimestamp), true,
+  'A second new Sound Sticker request must not be mistaken for the first request.');
+assert.equal(sharedIngress.claim(reusedIdAtSecondTimestamp), false,
+  'Redelivery of the second request must still be deduplicated.');
 assert.equal(sharedIngress.claim(primaryKey), true, 'Primary must accept its first delivery.');
 assert.equal(sharedIngress.claim(primaryKey), false, 'Primary duplicate delivery must be suppressed.');
 assert.equal(sharedIngress.claim(childOneKey), true, 'JadiBot one must accept the same message ID independently.');
