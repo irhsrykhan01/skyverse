@@ -357,7 +357,6 @@ export function createJadibotManager({
         sessions.clear();
         return { previousEntries: currentEntries, previousSessions: currentSessions };
       });
-      if (!previousEntries.length && !previousSessions.length) return { ok: true, removed: 0 };
       await Promise.allSettled(previousSessions.map(async ([, session]) => {
         await session.connection.stop();
       }));
