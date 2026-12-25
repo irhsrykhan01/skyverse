@@ -121,6 +121,7 @@ export function enqueueMediaJob(ctx, task) {
   const result = mediaQueue.enqueue(ctx.chatId, { ctx, task });
   if (!result.accepted) {
     void refundLimit(ctx);
+    if (result.reason === 'queue_stopped') return false;
     void ctx.react('❌').catch(() => {});
     void ctx.reply('⚠️ Antrean media sedang penuh. Permintaan belum diterima; coba lagi sebentar.').catch(() => {});
     return false;
@@ -128,6 +129,10 @@ export function enqueueMediaJob(ctx, task) {
 
   void ctx.react('⏳').catch(() => {});
   return true;
+}
+
+export function stopMediaJobQueue() {
+  return mediaQueue.stop();
 }
 
 export function getMediaJobQueueStats() {
