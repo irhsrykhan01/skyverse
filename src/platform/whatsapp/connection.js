@@ -13,8 +13,11 @@ import { getReconnectDelay } from './retry.js';
 import { createRecentMessageCache } from './message-cache.js';
 
 export const WHATSAPP_KEEP_ALIVE_INTERVAL_MS = 30_000;
+// Baileys 7.2.3 closes the transport when a keep-alive ping is unanswered
+// for keepAliveIntervalMs + 5 seconds. This is diagnostic, not a SocketConfig option.
 export const WHATSAPP_KEEP_ALIVE_TIMEOUT_MS = WHATSAPP_KEEP_ALIVE_INTERVAL_MS + 5_000;
 const BAILEYS_VERSION_FETCH_TIMEOUT_MS = 8_000;
+const BAILEYS_VERSION_RETRY_COOLDOWN_MS = 60_000;
 
 export function normalizePairingNumber(value) {
   const rawDigits = String(value ?? '').replace(/\D/g, '');
@@ -29,10 +32,18 @@ function formatPairingCode(value) {
 
 function getDisconnectStatus(error) {
   if (!error) return null;
+
+  const directStatus = error?.output?.statusCode ?? error?.statusCode ?? error?.status;
+  if (directStatus !== null && directStatus !== undefined) {
+    const numericStatus = Number(directStatus);
+    if (Number.isFinite(numericStatus)) return numericStatus;
+  }
+
   try {
-    return new Boom(error).output?.statusCode ?? error?.statusCode ?? error?.status ?? null;
+    const boomStatus = new Boom(error).output?.statusCode;
+    return Number.isFinite(Number(boomStatus)) ? Number(boomStatus) : null;
   } catch {
-    return error?.statusCode ?? error?.status ?? null;
+    return null;
   }
 }
 
@@ -58,8 +69,11 @@ function describeDisconnect(error, statusCode) {
   const name = typeof error?.name === 'string' ? error.name.slice(0, 48) : 'Error';
   const rawMessage = error?.output?.payload?.message ?? error?.message;
   const message = typeof rawMessage === 'string'
-    ? rawMessage.replace(/\b\d{8,15}\b/g, '[nomor disamarkan]')
-      .replace(/\b[A-Z0-9]{6,12}\b/gi, '[kode disamarkan]').slice(0, 160)
+    ? rawMessage
+      .replace(/\b\d{8,15}\b/g, '[nomor disamarkan]')
+      .replace(/\b((?:pairing\s*)?code\s*[:=]\s*)[A-Z0-9-]{4,16}\b/gi, '$1[kode disamarkan]')
+      .replace(/\b(?=[A-Z0-9]{6,16}\b)(?=[A-Z0-9]*\d)[A-Z0-9]+\b/gi, '[kode disamarkan]')
+      .slice(0, 160)
     : 'tidak tersedia';
   return 'name=' + name + ', status=' + (statusCode ?? 'unknown') + ', message=' + message;
 }
@@ -72,8 +86,9 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
   let connectPromise = null;
   let authSavePromise = Promise.resolve();
   let socketGeneration = 0;
-  let versionResolutionAttempted = false;
+  let versionResolutionRetryAt = 0;
   let versionResolutionPromise = null;
+  let reconnectBlocked = false;
   let resolvedWhatsAppVersion;
   const socketDiagnostics = new WeakMap();
   const baileysLogLevel = config.whatsappLogLevel ?? 'warn';
@@ -89,7 +104,8 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
   }
 
   async function resolveWhatsAppVersion() {
-    if (versionResolutionAttempted) return resolvedWhatsAppVersion;
+    if (resolvedWhatsAppVersion) return resolvedWhatsAppVersion;
+    if (Date.now() < versionResolutionRetryAt) return undefined;
     if (versionResolutionPromise) return versionResolutionPromise;
 
     const pending = (async () => {
@@ -104,6 +120,7 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
 
         if (Array.isArray(result?.version) && result.version.length === 3) {
           resolvedWhatsAppVersion = result.version;
+          versionResolutionRetryAt = 0;
           if (result.error) {
             logger.warn('Versi terbaru WhatsApp Web tidak dapat diambil; memakai versi bawaan Baileys: '
               + result.version.join('.') + '. Detail: ' + (result.error?.message ?? String(result.error)));
@@ -111,16 +128,15 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
             logger.info('Menggunakan versi WhatsApp Web: ' + result.version.join('.'));
           }
         } else {
-          logger.warn('Respons versi WhatsApp Web tidak valid; memakai versi bawaan Baileys.');
+          versionResolutionRetryAt = Date.now() + BAILEYS_VERSION_RETRY_COOLDOWN_MS;
+          logger.warn('Respons versi WhatsApp Web tidak valid; memakai versi bawaan Baileys. Percobaan ulang setelah cooldown.');
         }
       } catch (error) {
+        versionResolutionRetryAt = Date.now() + BAILEYS_VERSION_RETRY_COOLDOWN_MS;
         logger.warn('Pengambilan versi WhatsApp Web gagal/timeout; memakai versi bawaan Baileys. '
           + (error?.message ?? String(error)));
       } finally {
         if (timeout) clearTimeout(timeout);
-        // Resolve only once per process. Reconnect must not depend on a new
-        // external GitHub fetch every time the WhatsApp socket is recreated.
-        versionResolutionAttempted = true;
       }
 
       return resolvedWhatsAppVersion;
@@ -179,17 +195,17 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
           logger.info('Masukkan kode tersebut dari WhatsApp → Perangkat tertaut → Tautkan perangkat → Tautkan dengan nomor telepon.');
         }
       } catch (error) {
+        if (!isCurrentSocket(currentSocket)) return;
         pairingState.requested = false;
         pairingState.failed = true;
         if (typeof onPairingError === 'function') {
           try { await onPairingError(error); } catch {}
         }
-        if (!stopping) {
-          logger.error('Gagal meminta pairing code = ' + (error?.message ?? String(error)));
-          if (typeof onPairingCode !== 'function' && pairingState.latestQr && isCurrentSocket(currentSocket)) {
-            logger.warn('Pairing Code gagal; beralih ke QR Code sebagai fallback.');
-            renderQr(pairingState.latestQr);
-          }
+        if (!isCurrentSocket(currentSocket)) return;
+        logger.error('Gagal meminta pairing code = ' + (error?.message ?? String(error)));
+        if (typeof onPairingCode !== 'function' && pairingState.latestQr) {
+          logger.warn('Pairing Code gagal; beralih ke QR Code sebagai fallback.');
+          renderQr(pairingState.latestQr);
         }
       }
     }, 2500);
@@ -254,6 +270,20 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
     const statusSuffix = statusCode ? ' (kode ' + statusCode + ')' : '';
     socket = null;
 
+    const nonRecoverableReasons = [
+      DisconnectReason.connectionReplaced,
+      DisconnectReason.forbidden,
+      DisconnectReason.multideviceMismatch,
+    ].filter((code) => Number.isFinite(code));
+    if (nonRecoverableReasons.includes(statusCode)) {
+      reconnectBlocked = true;
+      logger.error(
+        'Reconnect otomatis dihentikan karena sesi WhatsApp mengalami konflik atau penolakan permanen '
+        + '(kode ' + statusCode + '). Periksa perangkat tertaut dan autentikasi, lalu restart SkyVerse setelah masalah diselesaikan.'
+      );
+      return;
+    }
+
     if (statusCode === DisconnectReason.restartRequired) {
       reconnectAttempt = 0;
       // The final creds.update is emitted as part of the pairing handshake.
@@ -272,7 +302,9 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
     if (shouldResetSession) {
       logger.warn('Sesi WhatsApp tidak valid/logout. Menghapus sesi lama agar QR baru dapat dibuat...');
       try {
-        const authPath = resolveSafeAuthPath(config.authPath);
+        await authSavePromise;
+        if (stopping) return;
+        const authPath = resolveSafeAuthPath(config.authPath, process.cwd(), 'session deletion');
         await rm(authPath, { recursive: true, force: true });
         if (stopping) return;
         const pairingCanResume = isPairingCodeEnabled(config, { registered: false });
@@ -372,9 +404,9 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
     }
 
     currentSocket.ev.on('creds.update', async () => {
-      // Status 515 can invalidate the socket before the final credential update
-      // arrives. Do not discard that update merely because this socket is stale.
-      if (stopping) return;
+      // Accept the final 515 credential write after socket=null, but never let an
+      // older generation overwrite credentials after a newer socket was created.
+      if (stopping || diagnostics.generation !== socketGeneration) return;
 
       // Serialize writes so rapid credential updates cannot overwrite newer state.
       authSavePromise = authSavePromise.then(() => saveCreds()).catch((error) => {
@@ -405,7 +437,7 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
   }
 
   async function connect() {
-    if (stopping || socket) return socket;
+    if (stopping || reconnectBlocked || socket) return socket;
     if (connectPromise) return connectPromise;
 
     const pending = createSocket();
@@ -418,7 +450,7 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
   }
 
   function scheduleReconnect(statusCode, immediateDelay = null) {
-    if (reconnectTimer || stopping) return;
+    if (reconnectTimer || stopping || reconnectBlocked) return;
 
     if (immediateDelay === null) reconnectAttempt += 1;
     const delay = immediateDelay ?? getReconnectDelay(reconnectAttempt);
@@ -447,6 +479,10 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
   }
 
   async function start() {
+    if (reconnectBlocked) {
+      logger.error('Koneksi WhatsApp tidak akan dimulai ulang otomatis karena status disconnect sebelumnya bersifat non-recoverable. Restart proses setelah autentikasi diperiksa.');
+      return;
+    }
     if (stopping) stopping = false;
     if (socket || reconnectTimer) return;
 
