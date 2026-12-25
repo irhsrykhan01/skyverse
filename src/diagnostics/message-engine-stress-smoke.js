@@ -205,4 +205,30 @@ assert.ok(telemetryStats.maxQueueWaitMs >= 0);
 assert.ok(telemetryStats.totalExecutionMs >= 0);
 assert.ok(telemetryStats.averageExecutionMs >= 0);
 
+let releaseDrain;
+const drainGate = new Promise((resolve) => { releaseDrain = resolve; });
+const drainStarted = [];
+const drainQueue = createFairMessageQueue({
+  concurrency: 1,
+  maxPending: 4,
+  maxPendingPerChat: 4,
+  run: async (task) => {
+    drainStarted.push(task.id);
+    if (task.id === 'active') await drainGate;
+  },
+});
+assert.equal(drainQueue.enqueue('drain@g.us', { id: 'active' }).accepted, true);
+assert.equal(drainQueue.enqueue('drain@g.us', { id: 'pending' }).accepted, true);
+const drainPromise = drainQueue.stop();
+assert.equal(drainQueue.getStats().accepting, false, 'Queue stop must close admission before draining.');
+assert.deepEqual(drainQueue.enqueue('drain@g.us', { id: 'late' }), { accepted: false, reason: 'queue_stopped' },
+  'A stopped queue must reject new work instead of racing database shutdown.');
+await new Promise((resolve) => setTimeout(resolve, 5));
+assert.deepEqual(drainStarted, ['active'], 'Queued work must wait behind the active worker.');
+releaseDrain();
+await drainPromise;
+assert.deepEqual(drainStarted, ['active', 'pending'], 'Graceful queue stop must drain already accepted work in FIFO order.');
+assert.equal(drainQueue.getStats().activeWorkers, 0);
+assert.equal(drainQueue.getStats().pendingMessages, 0);
+
 console.log(`Message engine stress tests passed: ${accepted} accepted, ${rejected} rejected at capacity, max concurrency ${maxActive}/4; per-chat FIFO, ingress + command-boundary duplicate guards, queue telemetry and overload reporting verified.`);
