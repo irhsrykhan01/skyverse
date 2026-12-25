@@ -76,7 +76,13 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
   let versionResolutionPromise = null;
   let resolvedWhatsAppVersion;
   const socketDiagnostics = new WeakMap();
-  const baileysLogger = createWhatsAppLogger(config.whatsappLogLevel);
+  const baileysLogLevel = config.whatsappLogLevel ?? 'warn';
+  const baileysLogger = createWhatsAppLogger(baileysLogLevel);
+  if (baileysLogLevel === 'silent') {
+    logger.warn('Baileys internal diagnostics are disabled by WHATSAPP_LOG_LEVEL=silent; keep-alive transport failures may be hidden.');
+  } else {
+    logger.info('Baileys internal logger configured.', { level: baileysLogLevel });
+  }
 
   function isCurrentSocket(candidate) {
     return !stopping && socket === candidate;
