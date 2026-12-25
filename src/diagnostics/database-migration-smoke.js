@@ -49,6 +49,20 @@ try {
   assert.equal(database.get('SELECT COUNT(*) AS count FROM transaction_probe').count, 0,
     'An asynchronous callback must not be accepted as a completed transaction.');
 
+  let escapedContinuationStarted = false;
+  assert.throws(() => database.transaction(() => {
+    escapedContinuationStarted = true;
+    return Promise.resolve().then(() => {
+      database.exec('INSERT INTO transaction_probe (value) VALUES (?)', ['escaped-async-write']);
+    });
+  }), /synchronous/);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(escapedContinuationStarted, true,
+    'A Promise-returning synchronous wrapper should be invoked and then rejected as an invalid transaction callback.');
+  assert.equal(database.get('SELECT COUNT(*) AS count FROM transaction_probe').count, 0,
+    'AsyncLocalStorage transaction scope must prevent escaped Promise continuations from writing after rollback.');
+
   const failingMigration = [{
     id: 'diagnostics.atomic-failure.v1',
     up(db) {
