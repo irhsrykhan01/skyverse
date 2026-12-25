@@ -27,7 +27,7 @@ import { getReminderDeliveryTarget } from '../services/reminders.js';
 import { markBotInitiatedDelete, clearBotInitiatedDelete, isBotInitiatedDelete } from '../utils/bot-delete-tracker.js';
 import { createSkyVerseAssistant } from '../assistant/index.js';
 import { getMediaProcessStats } from '../services/media/ffmpeg.js';
-import { getMediaJobQueueStats } from '../utils/media-job-queue.js';
+import { getMediaJobQueueStats, stopMediaJobQueue } from '../utils/media-job-queue.js';
 import { getBombSessionStats } from '../games/bomb.js';
 import { getMathQuizSessionStats } from '../games/mathquiz.js';
 import { getTicTacToeSessionStats } from '../games/tictactoe.js';
@@ -116,6 +116,9 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   let lastCachePruneAt = 0;
   let activeSocket = null;
   let premiumTimer = null;
+  let engineStopped = false;
+  let stopPromise = null;
+  const backgroundTasks = new Set();
   const attachedSockets = new WeakSet();
   const slowCommandDelay = 900;
   const afk = createAfkService(repositories);
@@ -180,6 +183,20 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const attendanceTimers = new Map();
   const reminderTimers = new Map();
   const ticTacToeTimers = new Map();
+
+  function trackBackgroundTask(task, context) {
+    const pending = Promise.resolve().then(task);
+    backgroundTasks.add(pending);
+    pending.catch((error) => reportError(logger, error, { context }))
+      .finally(() => backgroundTasks.delete(pending));
+    return pending;
+  }
+
+  async function drainBackgroundTasks() {
+    while (backgroundTasks.size) {
+      await Promise.allSettled([...backgroundTasks]);
+    }
+  }
 
   // Bounded fair scheduling: one worker per chat, with cross-chat concurrency.
   let staleSocketMessages = 0;
@@ -254,7 +271,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   });
 
   function enqueueMessage(socket, message) {
-    if (socket !== activeSocket || !shouldQueueIncomingMessage(message)) return;
+    if (engineStopped || socket !== activeSocket || !shouldQueueIncomingMessage(message)) return;
     const result = messageQueue.enqueue(message.key.remoteJid, { socket, message });
 
   }
@@ -541,7 +558,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const existing = attendanceTimers.get(sessionId);
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
-      void closeAttendance(sessionId).catch((error) => reportError(logger, error, { context: 'attendance-close', details: { sessionId } }));
+      trackBackgroundTask(() => closeAttendance(sessionId), 'attendance-close');
     }, Math.max(0, session.ends_at - Date.now()));
     timer.unref?.();
     attendanceTimers.set(sessionId, timer);
@@ -591,7 +608,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       if (reminderTimers.get(reminderId) !== timer) return;
       reminderTimers.delete(reminderId);
       if (reminder.due_at > Date.now()) scheduleReminder(reminderId);
-      else void deliverReminder(reminderId).catch((error) => reportError(logger, error, { context: 'reminder-delivery', details: { reminderId } }));
+      else trackBackgroundTask(() => deliverReminder(reminderId), 'reminder-delivery');
     }, Math.min(delay, 2_147_000_000));
     timer.unref?.();
     reminderTimers.set(reminderId, timer);
@@ -669,17 +686,19 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   function scheduleTicTacToeTimeout(chatId, expectedLastActionAt) {
     const previous = ticTacToeTimers.get(chatId);
     if (previous) clearTimeout(previous);
-    const timer = setTimeout(async () => {
+    const timer = setTimeout(() => {
       ticTacToeTimers.delete(chatId);
-      const expired = expireTicTacToe(chatId, expectedLastActionAt);
-      if (!expired) return;
-      try {
-        await activeSocket?.sendMessage(chatId, {
-          text: '⏰ *SESI TIC-TAC-TOE DIHENTIKAN*\nTidak ada langkah selama 5 menit. Game berakhir otomatis karena tidak ada aktivitas.',
-        });
-      } catch (error) {
-        logger.warn('Tic-Tac-Toe timeout notice failed.', { chatId, error: error?.message ?? String(error) });
-      }
+      trackBackgroundTask(async () => {
+        const expired = expireTicTacToe(chatId, expectedLastActionAt);
+        if (!expired) return;
+        try {
+          await activeSocket?.sendMessage(chatId, {
+            text: '⏰ *SESI TIC-TAC-TOE DIHENTIKAN*\nTidak ada langkah selama 5 menit. Game berakhir otomatis karena tidak ada aktivitas.',
+          });
+        } catch (error) {
+          logger.warn('Tic-Tac-Toe timeout notice failed.', { chatId, error: error?.message ?? String(error) });
+        }
+      }, 'tictactoe-timeout');
     }, 5 * 60 * 1000);
     timer.unref?.();
     ticTacToeTimers.set(chatId, timer);
@@ -1210,6 +1229,10 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   }
 
   function attach(socket) {
+    if (engineStopped) {
+      logger.warn('WhatsApp socket listener attachment skipped: message engine is stopping.');
+      return;
+    }
     if (!socket || attachedSockets.has(socket)) {
       if (socket) logger.warn('WhatsApp socket listener attachment skipped: socket already attached.');
       return;
@@ -1218,17 +1241,17 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     activeSocket = socket;
     if (premiumTimer) clearInterval(premiumTimer);
     if (primaryRuntime && premium?.processNotifications) {
-      void premium.processNotifications(socket).catch((error) => reportError(logger, error, { context: 'premium-expiry-monitor' }));
+      trackBackgroundTask(() => premium.processNotifications(socket), 'premium-expiry-monitor');
       premiumTimer = setInterval(() => {
-        if (socket !== activeSocket) return;
-        void premium.processNotifications(socket).catch((error) => reportError(logger, error, { context: 'premium-expiry-monitor' }));
+        if (socket !== activeSocket || engineStopped) return;
+        trackBackgroundTask(() => premium.processNotifications(socket), 'premium-expiry-monitor');
       }, 60_000);
       premiumTimer.unref?.();
     }
     if (primaryRuntime) {
       for (const reminder of reminders.getPending()) scheduleReminder(reminder.id);
       for (const pending of attendance.getPendingSessions()) {
-        void closeAttendance(pending.id, true).catch((error) => reportError(logger, error, { context: 'attendance-recovery', details: { sessionId: pending.id } }));
+        trackBackgroundTask(() => closeAttendance(pending.id, true), 'attendance-recovery');
       }
     }
 
@@ -1268,7 +1291,9 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
           });
           continue;
         }
-        if (message?.message?.pollUpdateMessage) void handleAttendancePollUpdate(socket, message).catch((error) => reportError(logger, error, { context: 'attendance-vote' }));
+        if (message?.message?.pollUpdateMessage) {
+          trackBackgroundTask(() => handleAttendancePollUpdate(socket, message), 'attendance-vote');
+        }
         socket.skyverseCacheMessage?.(message);
         // Cache group messages synchronously on receipt, before command queue work.
         // This closes the race where a fast revoke arrives before handleMessage runs.
@@ -1277,20 +1302,25 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }
     });
 
-    socket.ev.on('messages.delete', async (event) => {
+    socket.ev.on('messages.delete', (event) => {
       if (socket !== activeSocket) return;
-      try { await handleDeletedMessages(socket, Array.isArray(event?.keys) ? event.keys : []); }
-      catch (error) { logger.error('Error anti-delete = ' + (error?.message ?? String(error))); }
+      trackBackgroundTask(async () => {
+        try { await handleDeletedMessages(socket, Array.isArray(event?.keys) ? event.keys : []); }
+        catch (error) { logger.error('Error anti-delete = ' + (error?.message ?? String(error))); }
+      }, 'anti-delete');
     });
 
-    socket.ev.on('group-participants.update', async (event) => {
+    socket.ev.on('group-participants.update', (event) => {
       if (socket !== activeSocket) return;
-      try { await handleParticipantsUpdate(socket, event); }
-      catch (error) { logger.error('Error group participants = ' + (error?.message ?? String(error))); }
+      trackBackgroundTask(async () => {
+        try { await handleParticipantsUpdate(socket, event); }
+        catch (error) { logger.error('Error group participants = ' + (error?.message ?? String(error))); }
+      }, 'group-participants-update');
     });
 
-    socket.ev.on('messages.update', async (updates = []) => {
+    socket.ev.on('messages.update', (updates = []) => {
       if (socket !== activeSocket) return;
+      trackBackgroundTask(async () => {
       try {
         const keys = [];
         for (const item of updates) {
@@ -1322,6 +1352,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         }
         if (keys.length) await handleDeletedMessages(socket, keys);
       } catch (error) { logger.error('Error processing message updates = ' + (error?.message ?? String(error))); }
+      }, 'message-updates');
     });
     socket.ev.on('messages.reaction', () => {});
     socket.ev.on('message-receipt.update', () => {});
@@ -1347,5 +1378,30 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     });
   }
 
-  return Object.freeze({ attach, handleMessage, getRuntimeStats });
+  function stop({ drainMedia = primaryRuntime } = {}) {
+    if (stopPromise) return stopPromise;
+    engineStopped = true;
+    activeSocket = null;
+    if (premiumTimer) clearInterval(premiumTimer);
+    premiumTimer = null;
+    for (const timer of attendanceTimers.values()) clearTimeout(timer);
+    for (const timer of reminderTimers.values()) clearTimeout(timer);
+    for (const timer of ticTacToeTimers.values()) clearTimeout(timer);
+    attendanceTimers.clear();
+    reminderTimers.clear();
+    ticTacToeTimers.clear();
+
+    stopPromise = (async () => {
+      // No new socket events can enter after activeSocket is cleared. Finish
+      // accepted message work and tracked DB-backed event/timer callbacks first.
+      await messageQueue.stop();
+      await drainBackgroundTasks();
+      // The global media queue is shared by the primary and JadiBot engines.
+      // Only the primary engine drains/closes it, after child engines have stopped.
+      if (drainMedia) await stopMediaJobQueue();
+    })();
+    return stopPromise;
+  }
+
+  return Object.freeze({ attach, stop, handleMessage, getRuntimeStats });
 }
