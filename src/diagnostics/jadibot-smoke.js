@@ -90,6 +90,14 @@ try {
   assert.deepEqual(emptyManifest.sessions, []);
   assert.deepEqual(await manager.list(), []);
 
+  const staleOnlyPath = resolve(temporaryRoot, 'sessions', 'jadibot', '447700900125');
+  await mkdir(staleOnlyPath, { recursive: true });
+  await writeFile(join(staleOnlyPath, 'creds.json'), 'stale-only', 'utf8');
+  const staleOnlyResult = await manager.removeAll();
+  assert.deepEqual(staleOnlyResult, { ok: true, removed: 0 });
+  await assert.rejects(readFile(join(staleOnlyPath, 'creds.json')), { code: 'ENOENT' },
+    'removeAll must clean stale auth directories when the manifest is already empty.');
+
   const markerContent = await readFile(primaryMarker, 'utf8');
   assert.equal(markerContent, 'primary-session-must-remain-untouched');
   await manager.stopAll();
