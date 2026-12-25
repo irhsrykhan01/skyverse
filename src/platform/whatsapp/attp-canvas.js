@@ -1,4 +1,5 @@
 import { createCanvas } from 'canvas';
+import { performance } from 'node:perf_hooks';
 
 export const ATTP_MAX_TEXT_LENGTH = 120;
 export const ATTP_FRAME_COUNT = 12;
@@ -22,7 +23,21 @@ export function attpFrameCount() {
   return ATTP_FRAME_COUNT;
 }
 
+let lastAttpRenderStats = Object.freeze({
+  renderCount: 0,
+  durationMs: null,
+  frameCount: 0,
+  outputBytes: 0,
+  inputLength: 0,
+  completedAt: null,
+});
+
+export function getAttpRenderStats() {
+  return lastAttpRenderStats;
+}
+
 export function renderAttpFrames(value) {
+  const startedAt = performance.now();
   const text = String(value ?? '').trim().replace(/\s+/g, ' ');
   if (!text) throw new Error('Masukkan teks untuk membuat stiker animasi.');
   if (text.length > ATTP_MAX_TEXT_LENGTH) throw new Error(`Teks ATTP maksimal ${ATTP_MAX_TEXT_LENGTH} karakter.`);
@@ -69,5 +84,13 @@ export function renderAttpFrames(value) {
     ctx.restore();
     frames.push(canvas.toBuffer('image/png'));
   }
+  lastAttpRenderStats = Object.freeze({
+    renderCount: lastAttpRenderStats.renderCount + 1,
+    durationMs: Number((performance.now() - startedAt).toFixed(1)),
+    frameCount: frames.length,
+    outputBytes: frames.reduce((total, frame) => total + frame.length, 0),
+    inputLength: text.length,
+    completedAt: Date.now(),
+  });
   return frames;
 }
