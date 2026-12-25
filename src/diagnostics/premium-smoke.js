@@ -67,7 +67,7 @@ try {
   assert.equal(premium.dueNotifications(now + DAY - 30 * 60 * 1000)
     .some((item) => item.number === '6281111111113' && item.kind === '1h'), true);
 
-  const bulkNow = now + 20 * DAY;
+  const bulkNow = now;
   database.exec('BEGIN');
   for (let index = 0; index < 125; index += 1) {
     const jid = `bulk-expired-${index}@s.whatsapp.net`;
