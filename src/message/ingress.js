@@ -10,6 +10,8 @@ export function createIngressDeduplicationKey({
   instanceNumber = null,
   chatId,
   messageId,
+  participantId = null,
+  messageTimestamp = null,
 } = {}) {
   if (typeof chatId !== 'string' || !chatId || typeof messageId !== 'string' || !messageId) {
     throw new TypeError('Ingress deduplication requires a chat ID and message ID.');
@@ -19,5 +21,15 @@ export function createIngressDeduplicationKey({
     ? 'primary'
     : 'jadibot:' + (String(instanceNumber ?? '').trim() || 'unassigned');
 
-  return JSON.stringify([runtimeScope, chatId, messageId]);
+  // Message IDs are expected to be unique, but include the sender and
+  // WhatsApp timestamp as collision guards. A reused ID must not suppress a
+  // genuinely new command from the same chat.
+  const senderScope = typeof participantId === 'string' && participantId
+    ? participantId
+    : null;
+  const timestampScope = messageTimestamp === null || messageTimestamp === undefined
+    ? null
+    : String(messageTimestamp?.toString?.() ?? messageTimestamp);
+
+  return JSON.stringify([runtimeScope, chatId, messageId, senderScope, timestampScope]);
 }
