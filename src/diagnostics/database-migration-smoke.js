@@ -16,6 +16,8 @@ let database;
 
 try {
   database = await createDatabase(databasePath, logger);
+  assert.equal(database.get("SELECT COUNT(*) AS count FROM schema_migrations WHERE migration_id='core.schema.v1'").count, 1,
+    'Parameterized sql.js Database.exec must register the core schema migration exactly once.');
 
   const diagnosticSnapshot = database.exportSnapshot();
   assert.ok(Buffer.isBuffer(diagnosticSnapshot), 'Database snapshot export must return a Buffer.');
@@ -84,7 +86,14 @@ try {
   }
   assert.equal(database.integrityCheck().ok, true, 'Schema migrations must preserve SQLite integrity.');
 
-  console.log('Database transaction/migration smoke passed: rollback atomicity, async callback rejection, failed DDL rollback, idempotency for all feature schemas, and duplicate-ID validation.');
+  const firstClose = database.close();
+  const concurrentClose = database.close();
+  await Promise.all([firstClose, concurrentClose]);
+  assert.equal(database.getStatus().closed, true, 'Concurrent close calls must await the same completed cleanup.');
+  assert.throws(() => database.exec('INSERT INTO transaction_probe (value) VALUES (?)', ['after-close']), /ditutup/,
+    'Writes must be rejected after shutdown begins.');
+
+  console.log('Database transaction/migration smoke passed: rollback atomicity, async callback rejection, failed DDL rollback, idempotency, parameterized core migration, and concurrent close.');
 } finally {
   if (database) await database.close().catch(() => {});
   await rm(root, { recursive: true, force: true });
