@@ -12,9 +12,12 @@ import {
   useMultiFileAuthState,
 } from '@whiskeysockets/baileys';
 import {
+  getWebSocketTransportState,
   isPairingCodeEnabled,
   isPairingModeRequested,
   normalizePairingNumber,
+  WHATSAPP_KEEP_ALIVE_INTERVAL_MS,
+  WHATSAPP_KEEP_ALIVE_TIMEOUT_MS,
 } from '../platform/whatsapp/connection.js';
 import { loadAuthState } from '../platform/whatsapp/auth.js';
 import { sendA2UITest } from '../platform/whatsapp/a2ui.js';
@@ -51,6 +54,15 @@ assert.equal(isPairingCodeEnabled(
 ), true);
 assert.equal(isPairingModeRequested({ usePairingCode: true }, { registered: true }), false);
 assert.equal(typeof DisconnectReason.restartRequired, 'number');
+assert.equal(WHATSAPP_KEEP_ALIVE_INTERVAL_MS, 30_000,
+  'SkyVerse must use the verified Baileys 7.2.3 keep-alive interval explicitly.');
+assert.equal(WHATSAPP_KEEP_ALIVE_TIMEOUT_MS, 35_000,
+  'Keep-alive timeout must preserve Baileys interval plus its 5-second response window.');
+assert.equal(getWebSocketTransportState({ isOpen: true }), 'open');
+assert.equal(getWebSocketTransportState({ isConnecting: true }), 'connecting');
+assert.equal(getWebSocketTransportState({ isClosed: true, isClosing: true }), 'closed');
+assert.equal(getWebSocketTransportState({ isClosing: true }), 'closing');
+assert.equal(getWebSocketTransportState(null), 'unavailable');
 
 const authDirectory = await mkdtemp(join(tmpdir(), 'skyverse-baileys-compat-'));
 try {
