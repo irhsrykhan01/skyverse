@@ -17,6 +17,10 @@ const database = await createDatabase(join(directory, 'premium.sqlite'), {
 try {
   const repositories = createRepositories(database);
   const premium = createPremiumService({ database, repositories, logger: { warn() {} } });
+  const notificationIndex = database.all('PRAGMA index_info(idx_premium_expired_notifications_v2)')
+    .map((column) => column.name);
+  assert.deepEqual(notificationIndex, ['status', 'expired_notified_at', 'updated_at', 'jid'],
+    'Expired notification index must match its filter and ORDER BY columns.');
 
   assert.equal(parsePremiumDuration('1d').milliseconds, DAY);
   assert.equal(parsePremiumDuration('3d').milliseconds, 3 * DAY);
