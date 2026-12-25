@@ -60,8 +60,8 @@ export function createPremiumService({ database, repositories, logger = console 
     database.exec('ALTER TABLE premium_memberships ADD COLUMN expired_notified_at INTEGER');
   }
   database.exec('CREATE INDEX IF NOT EXISTS idx_premium_status_expiry ON premium_memberships(status, expires_at)');
+  database.exec('CREATE INDEX IF NOT EXISTS idx_premium_expired_notifications_v2 ON premium_memberships(status, expired_notified_at, updated_at, jid)');
   database.exec('DROP INDEX IF EXISTS idx_premium_expired_notifications');
-  database.exec('CREATE INDEX IF NOT EXISTS idx_premium_expired_notifications ON premium_memberships(status, expired_notified_at, updated_at, jid)');
   database.exec(`
     CREATE TABLE IF NOT EXISTS premium_history (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
