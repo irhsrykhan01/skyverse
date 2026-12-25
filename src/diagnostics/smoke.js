@@ -13,6 +13,7 @@ import { getIncomingChatKind, isSupportedIncomingChat, shouldQueueIncomingMessag
 import { createMessageContext, resolveSenderJid, resolveSenderPhoneJid, isGroupAdminParticipant, canSendSoundStickerToChat } from '../message/context.js';
 import { loadConfig } from '../config/env.js';
 import { createProviderManager } from '../services/providers/manager.js';
+import { createCapabilityEngine } from '../services/capabilities.js';
 import { createMakerProvider } from '../services/providers/makers.js';
 import { normalizeYouTubeUrl, normalizeDouyinResponse } from '../services/providers/public-downloader.js';
 import { getMenuCategoryLabel, resolveMenuCategory } from '../core/menu-categories.js';
@@ -331,6 +332,24 @@ assert(!isGroupAdminParticipant(
   [{ id: '100000@lid', pn: '628123456789@s.whatsapp.net', admin: 'admin' }],
   '628000000000@s.whatsapp.net',
 ), 'Group admin detection must not match an unrelated account.');
+let capabilityMetadataLookups = 0;
+const capabilitySocket = {
+  user: { id: '628123456789@s.whatsapp.net' },
+  groupMetadata: async () => { throw new Error('Capability checks must use the injected metadata resolver.'); },
+};
+const capabilityEngine = createCapabilityEngine(capabilitySocket, async (jid) => {
+  capabilityMetadataLookups += 1;
+  assert.equal(jid, '120363000000000000@g.us');
+  return {
+    subject: 'SkyVerse smoke group',
+    participants: [{ id: '628123456789@s.whatsapp.net', admin: 'admin' }],
+  };
+});
+const capabilityResult = await capabilityEngine.group('120363000000000000@g.us');
+assert.equal(capabilityResult.isAdmin, true);
+assert.equal(capabilityResult.metadata.subject, 'SkyVerse smoke group');
+assert.equal(capabilityMetadataLookups, 1, 'Capability checks must use the shared group metadata resolver exactly once.');
+
 
 const pinnedLookup = createPinnedLookup('cdn.example', [{ address: '93.184.216.34', family: 4 }]);
 let pinnedSingle = null;
