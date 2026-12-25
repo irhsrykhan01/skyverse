@@ -44,7 +44,7 @@ import { createGroupWarningService } from '../services/group-warnings.js';
 import { readBoundedResponseBody } from '../games/providers.js';
 import { migrateEconomySchema } from '../economy/schema.js';
 import { migrateGameSchema } from '../games/schema.js';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { getReconnectDelay } from '../platform/whatsapp/retry.js';
@@ -289,6 +289,22 @@ for (const unsafePath of ['.', '..', '../outside', './sessions', './data', './sr
   let rejected = false;
   try { resolveSafeAuthPath(unsafePath, process.cwd()); } catch { rejected = true; }
   assert(rejected, `Unsafe AUTH_PATH was accepted: ${unsafePath}`);
+}
+
+const authPathTestRoot = await mkdtemp(join(tmpdir(), 'skyverse-auth-path-'));
+try {
+  await mkdir(join(authPathTestRoot, 'sessions'), { recursive: true });
+  await mkdir(join(authPathTestRoot, 'outside'), { recursive: true });
+  await symlink(join(authPathTestRoot, 'outside'), join(authPathTestRoot, 'sessions', 'escape'), 'dir');
+  let symlinkRejected = false;
+  try {
+    resolveSafeAuthPath('./sessions/escape/whatsapp', authPathTestRoot, 'session deletion');
+  } catch (error) {
+    symlinkRejected = /symbolic link/i.test(error?.message ?? '');
+  }
+  assert(symlinkRejected, 'AUTH_PATH must reject symlink traversal outside ./sessions.');
+} finally {
+  await rm(authPathTestRoot, { recursive: true, force: true });
 }
 let privateMediaRejected = false;
 try { await fetchPublicMedia('http://127.0.0.1/'); }
