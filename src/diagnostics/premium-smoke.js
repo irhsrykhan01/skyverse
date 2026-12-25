@@ -30,7 +30,7 @@ try {
   assert.throws(() => parsePremiumDuration('11y'), /maksimal 10 tahun/);
 
   assert.throws(() => premium.grant('6287777777777', 'invalid-duration', 'owner@s.whatsapp.net', Date.now()), /Durasi tidak valid/);
-  assert.equal(repositories.users.findByNumber('6287777777777'), null,
+  assert.equal(repositories.users.findByNumber('6287777777777'), undefined,
     'An invalid premium duration must not create a user record.');
 
   const now = Date.now();
