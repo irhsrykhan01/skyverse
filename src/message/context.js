@@ -8,10 +8,12 @@ import { enqueueMediaJob } from '../utils/media-job-queue.js';
 
 export function resolveSenderJid(message, socket) {
   const key = message?.key ?? {};
-  // Keep the primary address as the account key; *_Alt fields are aliases.
-  return key.participant || key.participantAlt
-    || (key.fromMe ? socket?.user?.id : null)
-    || key.remoteJid || key.remoteJidAlt || null;
+  // Group messages must carry a participant identity. Falling back to the
+  // group JID would create a fake "user" account and weaken moderation context.
+  if (key.participant || key.participantAlt) return key.participant || key.participantAlt;
+  if (key.fromMe) return socket?.user?.id ?? socket?.user?.pn ?? null;
+  if (key.remoteJid?.endsWith('@g.us') || key.remoteJidAlt?.endsWith('@g.us')) return null;
+  return key.remoteJid || key.remoteJidAlt || null;
 }
 
 export function resolveSenderPhoneJid(message, senderJid, resolveLidPhoneJid) {
