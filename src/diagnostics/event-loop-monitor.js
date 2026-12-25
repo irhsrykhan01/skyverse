@@ -135,7 +135,8 @@ export function createEventLoopMonitor({
     histogram = createHistogram({ resolution: resolutionMs });
     histogram.enable();
 
-    previousEventLoopUtilization = null;
+    try { previousEventLoopUtilization = getEventLoopUtilization(); }
+    catch { previousEventLoopUtilization = null; }
     gcEvents = 0;
     gcMajorEvents = 0;
     gcDurationMs = 0;
