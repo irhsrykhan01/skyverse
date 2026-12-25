@@ -112,10 +112,10 @@ try {
 
   const closedSocketSends = [];
   const closedSocketResult = await premium.processNotifications({
-    ws: { readyState: 3 },
+    ws: { isOpen: false },
     sendMessage: async (...args) => { closedSocketSends.push(args); },
   }, now + DAY + 1);
-  assert.equal(closedSocketSends.length, 0, 'A closed socket must not receive premium notifications.');
+  assert.equal(closedSocketSends.length, 0, 'A closed Baileys WebSocketClient must not receive premium notifications.');
   assert.equal(closedSocketResult.expiryNotified, 0, 'Closed-socket notifications must remain pending.');
 
   assert.equal(resolveMenuCategory('premium'), 'premium');
