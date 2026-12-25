@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import initSqlJs from 'sql.js';
 import { performance } from 'node:perf_hooks';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const WASM_DIR = join(MODULE_DIR, '../../node_modules/sql.js/dist');
@@ -291,6 +292,14 @@ export async function createDatabase(databasePath, logger) {
   let backupPromise = null;
   let lastBackupAt = 0;
   let transactionDepth = 0;
+  const transactionScope = new AsyncLocalStorage();
+
+  function assertTransactionScopeActive() {
+    const scope = transactionScope.getStore();
+    if (scope && !scope.active) {
+      throw new Error('Database operation rejected: asynchronous work escaped a synchronous transaction callback.');
+    }
+  }
 
   function getStatementType(sql) {
     return typeof sql === 'string' ? (sql.trim().match(/^[a-z]+/i)?.[0]?.toUpperCase() ?? 'UNKNOWN') : 'UNKNOWN';
@@ -344,6 +353,7 @@ export async function createDatabase(databasePath, logger) {
   }
 
   function transaction(callback) {
+    assertTransactionScopeActive();
     if (closed || closing) throw new Error('Database sedang ditutup atau sudah ditutup.');
     if (typeof callback !== 'function') throw new TypeError('Transaction callback harus berupa fungsi.');
     // Reject native async callbacks before invoking them. Throwing only after an
@@ -358,7 +368,16 @@ export async function createDatabase(databasePath, logger) {
     try {
       database.exec('BEGIN IMMEDIATE');
       started = true;
-      const result = callback();
+      const scope = { active: true };
+      let result;
+      try {
+        result = transactionScope.run(scope, callback);
+      } finally {
+        // AsyncLocalStorage carries this scope into any Promise/timer spawned
+        // by the callback. Mark it inactive before COMMIT/ROLLBACK so escaped
+        // continuations cannot mutate SQLite outside the transaction.
+        scope.active = false;
+      }
       if (result && (typeof result === 'object' || typeof result === 'function')
         && typeof result.then === 'function') {
         Promise.resolve(result).catch(() => {});
@@ -386,6 +405,7 @@ export async function createDatabase(databasePath, logger) {
   }
 
   function exec(sql, params = []) {
+    assertTransactionScopeActive();
     if (closed || closing) throw new Error('Database sedang ditutup atau sudah ditutup.');
     const startedAt = performance.now();
     try {
@@ -405,6 +425,7 @@ export async function createDatabase(databasePath, logger) {
   }
 
   function get(sql, params = []) {
+    assertTransactionScopeActive();
     const startedAt = performance.now();
     try {
       const statement = database.prepare(sql);
@@ -422,6 +443,7 @@ export async function createDatabase(databasePath, logger) {
   }
 
   function all(sql, params = []) {
+    assertTransactionScopeActive();
     const startedAt = performance.now();
     let rowCount = 0;
     try {
