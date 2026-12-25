@@ -3,10 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import initSqlJs from 'sql.js';
+import { performance } from 'node:perf_hooks';
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const WASM_DIR = join(MODULE_DIR, '../../node_modules/sql.js/dist');
 const BACKUP_INTERVAL_MS = 60 * 60 * 1000;
+const SLOW_SYNC_OPERATION_MS = 100;
 
 function inspectIntegrity(database) {
   const quickCheck = database.exec('PRAGMA integrity_check;').flatMap((result) => result.values ?? []).map((row) => String(row[0]));
@@ -21,11 +23,60 @@ export async function createDatabase(databasePath, logger) {
 
   const backupPath = databasePath + '.backup';
   let database;
+  let slowSyncOperationCount = 0;
+  let lastSlowSyncOperation = null;
+  let lastSnapshotExportMs = null;
+  let lastSnapshotBytes = null;
+
+  function recordSlowSyncOperation(operation, startedAt, details = {}) {
+    const durationMs = Number((performance.now() - startedAt).toFixed(1));
+    if (durationMs < SLOW_SYNC_OPERATION_MS) return durationMs;
+
+    slowSyncOperationCount += 1;
+    lastSlowSyncOperation = Object.freeze({
+      operation,
+      durationMs,
+      thresholdMs: SLOW_SYNC_OPERATION_MS,
+      occurredAt: Date.now(),
+      ...details,
+    });
+    try {
+      logger.warn('SQLite synchronous operation delayed the Node.js event loop.', lastSlowSyncOperation);
+    } catch {}
+    return durationMs;
+  }
+
+  function runIntegrityCheck(candidate, reason) {
+    const startedAt = performance.now();
+    try {
+      return inspectIntegrity(candidate);
+    } finally {
+      recordSlowSyncOperation('integrity-check', startedAt, { reason });
+    }
+  }
+
+  function exportSnapshotBuffer(reason) {
+    const startedAt = performance.now();
+    let exported = null;
+    try {
+      exported = Buffer.from(database.export());
+      return exported;
+    } finally {
+      const durationMs = Number((performance.now() - startedAt).toFixed(1));
+      lastSnapshotExportMs = durationMs;
+      lastSnapshotBytes = exported?.byteLength ?? null;
+      recordSlowSyncOperation('database-export', startedAt, {
+        reason,
+        bytes: lastSnapshotBytes,
+      });
+    }
+  }
+
   let primaryCandidate = null;
   let recoveredFromBackup = false;
   try {
     primaryCandidate = new SQL.Database(await readFile(databasePath));
-    const integrity = inspectIntegrity(primaryCandidate);
+    const integrity = runIntegrityCheck(primaryCandidate, 'startup-primary');
     if (!integrity.ok) throw new Error('Primary SQLite integrity check failed: ' + JSON.stringify(integrity));
     database = primaryCandidate;
     primaryCandidate = null;
@@ -36,7 +87,7 @@ export async function createDatabase(databasePath, logger) {
     let backupCandidate = null;
     try {
       backupCandidate = new SQL.Database(await readFile(backupPath));
-      const integrity = inspectIntegrity(backupCandidate);
+      const integrity = runIntegrityCheck(backupCandidate, 'startup-backup');
       if (!integrity.ok) throw new Error('Backup SQLite integrity check failed: ' + JSON.stringify(integrity));
       if (primaryMissing) {
         logger.warn('Primary SQLite database is missing; recovered from the verified backup snapshot.', { backupPath });
@@ -152,7 +203,7 @@ export async function createDatabase(databasePath, logger) {
 
   async function writeSnapshotPass() {
     const writeVersion = dirtyVersion;
-    const exported = Buffer.from(database.export());
+    const exported = exportSnapshotBuffer('auto-save');
     const temporaryPath = databasePath + '.' + process.pid + '.' + randomUUID() + '.tmp';
     let fileHandle = null;
 
@@ -219,11 +270,16 @@ export async function createDatabase(databasePath, logger) {
 
   let backupPromise = null;
   let lastBackupAt = 0;
+  let transactionDepth = 0;
+
+  function getStatementType(sql) {
+    return typeof sql === 'string' ? (sql.trim().match(/^[a-z]+/i)?.[0]?.toUpperCase() ?? 'UNKNOWN') : 'UNKNOWN';
+  }
 
   async function writeBackupSnapshot() {
-    const integrity = inspectIntegrity(database);
+    const integrity = runIntegrityCheck(database, 'backup');
     if (!integrity.ok) throw new Error('Refusing to write an invalid SQLite backup: ' + JSON.stringify(integrity));
-    const exported = Buffer.from(database.export());
+    const exported = exportSnapshotBuffer('backup');
     const temporaryPath = backupPath + '.' + process.pid + '.' + randomUUID() + '.tmp';
     let fileHandle = null;
     try {
@@ -270,6 +326,8 @@ export async function createDatabase(databasePath, logger) {
   function transaction(callback) {
     if (closed) throw new Error('Database sudah ditutup.');
     if (typeof callback !== 'function') throw new TypeError('Transaction callback harus berupa fungsi.');
+    const startedAt = performance.now();
+    transactionDepth += 1;
     let started = false;
     try {
       database.exec('BEGIN IMMEDIATE');
@@ -293,39 +351,72 @@ export async function createDatabase(databasePath, logger) {
         }
       }
       throw error;
+    } finally {
+      transactionDepth = Math.max(0, transactionDepth - 1);
+      recordSlowSyncOperation('transaction', startedAt, {
+        callback: callback.name || 'anonymous',
+      });
     }
   }
 
   function exec(sql, params = []) {
-    const statement = database.prepare(sql);
+    const startedAt = performance.now();
     try {
-      statement.bind(params);
-      while (statement.step()) statement.getAsObject();
+      const statement = database.prepare(sql);
+      try {
+        statement.bind(params);
+        while (statement.step()) statement.getAsObject();
+      } finally {
+        statement.free();
+      }
+      markDirty();
     } finally {
-      statement.free();
+      if (transactionDepth === 0) {
+        recordSlowSyncOperation('sql-exec', startedAt, { statementType: getStatementType(sql) });
+      }
     }
-    markDirty();
   }
 
   function get(sql, params = []) {
-    const statement = database.prepare(sql);
+    const startedAt = performance.now();
     try {
-      statement.bind(params);
-      return statement.step() ? statement.getAsObject() : undefined;
+      const statement = database.prepare(sql);
+      try {
+        statement.bind(params);
+        return statement.step() ? statement.getAsObject() : undefined;
+      } finally {
+        statement.free();
+      }
     } finally {
-      statement.free();
+      if (transactionDepth === 0) {
+        recordSlowSyncOperation('sql-get', startedAt, { statementType: getStatementType(sql) });
+      }
     }
   }
 
   function all(sql, params = []) {
-    const statement = database.prepare(sql);
-    const rows = [];
+    const startedAt = performance.now();
+    let rowCount = 0;
     try {
-      statement.bind(params);
-      while (statement.step()) rows.push(statement.getAsObject());
-      return rows;
+      const statement = database.prepare(sql);
+      const rows = [];
+      try {
+        statement.bind(params);
+        while (statement.step()) {
+          rows.push(statement.getAsObject());
+          rowCount += 1;
+        }
+        return rows;
+      } finally {
+        statement.free();
+      }
     } finally {
-      statement.free();
+      if (transactionDepth === 0) {
+        recordSlowSyncOperation('sql-all', startedAt, {
+          statementType: getStatementType(sql),
+          rowCount,
+        });
+      }
     }
   }
 
@@ -358,6 +449,10 @@ export async function createDatabase(databasePath, logger) {
       closed,
       autoSaveIntervalMs: 10_000,
       backupIntervalMs: BACKUP_INTERVAL_MS,
+      slowSyncOperationCount,
+      lastSlowSyncOperation,
+      lastSnapshotExportMs,
+      lastSnapshotBytes,
     });
   }
 
@@ -368,7 +463,7 @@ export async function createDatabase(databasePath, logger) {
     all,
     persist,
     backup,
-    exportSnapshot: () => Buffer.from(database.export()),
+    exportSnapshot: () => exportSnapshotBuffer('manual'),
     getStatus,
     integrityCheck: () => inspectIntegrity(database),
     close,
