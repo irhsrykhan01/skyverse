@@ -118,14 +118,14 @@ try {
   objects.set('skyverse/latest.json', validManifest);
 
   const localGuardPath = join(directory, 'existing.sqlite');
-  await import('node:fs/promises').then(({ writeFile }) => writeFile(localGuardPath, 'keep-local-data'));
+  await import('node:fs/promises').then(({ writeFile }) => writeFile(localGuardPath, snapshot));
   const guardedConfig = loadConfig({
     SBE_ENABLED: 'true',
     DATABASE_PATH: localGuardPath,
   });
   const guarded = await restoreSBEOnBootstrap({ config: guardedConfig, logger });
-  assert.equal(guarded.reason, 'local-data-exists', 'Cloud restore must not overwrite existing local data.');
-  assert.equal((await readFile(localGuardPath)).toString(), 'keep-local-data');
+  assert.equal(guarded.reason, 'local-data-exists', 'Cloud restore must not overwrite a valid existing local database.');
+  assert.deepEqual(await readFile(localGuardPath), snapshot, 'A valid local database must remain untouched without cloud credentials.');
 
   const corruptLocalPath = join(directory, 'corrupt-local', 'skyverse.sqlite');
   const { mkdir, writeFile, readdir } = await import('node:fs/promises');
