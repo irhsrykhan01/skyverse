@@ -28,11 +28,11 @@ function roleFromParticipant(participant) {
   return 'member';
 }
 
-export function createCapabilityEngine(socket) {
+export function createCapabilityEngine(socket, resolveGroupMetadata = (jid) => socket.groupMetadata(jid)) {
   async function group(jid) {
     if (!jid?.endsWith('@g.us')) return Object.freeze({ type: 'unknown', role: null, isAdmin: false, known: false });
 
-    const metadata = await socket.groupMetadata(jid);
+    const metadata = await resolveGroupMetadata(jid);
     const participant = (metadata?.participants ?? []).find((item) => sameAccount(socket, item));
     const role = roleFromParticipant(participant);
 
