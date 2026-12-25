@@ -17,6 +17,16 @@ let database;
 try {
   database = await createDatabase(databasePath, logger);
 
+  const diagnosticSnapshot = database.exportSnapshot();
+  assert.ok(Buffer.isBuffer(diagnosticSnapshot), 'Database snapshot export must return a Buffer.');
+  const initialDatabaseStatus = database.getStatus();
+  assert.equal(initialDatabaseStatus.lastSnapshotBytes, diagnosticSnapshot.byteLength,
+    'Database status must expose the last exported snapshot size.');
+  assert.ok(Number.isFinite(initialDatabaseStatus.lastSnapshotExportMs),
+    'Database status must expose snapshot export duration.');
+  assert.equal(typeof initialDatabaseStatus.slowSyncOperationCount, 'number',
+    'Database status must expose the slow synchronous operation counter.');
+
   database.exec('CREATE TABLE transaction_probe (value TEXT PRIMARY KEY)');
   assert.throws(() => database.transaction(() => {
     database.exec('INSERT INTO transaction_probe (value) VALUES (?)', ['rollback-me']);
