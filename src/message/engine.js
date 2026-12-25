@@ -314,7 +314,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (!message || typeof message !== 'object' || rememberedGroupMessages.has(message)) return;
     const chatId = message.key?.remoteJid;
     const messageId = message.key?.id;
-    if (!chatId?.endsWith('@g.us') || !messageId || message.key?.fromMe || !message.message) return;
+    const senderJid = message.key?.participant ?? message.key?.participantAlt ?? null;
+    if (!chatId?.endsWith('@g.us') || !messageId || !senderJid || message.key?.fromMe || !message.message) return;
     rememberedGroupMessages.add(message);
     const settings = antidelete.get(chatId);
     if (!settings.enabled) return;
@@ -327,7 +328,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       groupMessages.delete(chatId);
       groupMessages.set(chatId, cache);
     }
-    cache.set(messageId, { message, senderJid: message.key?.participant ?? chatId, pushName: getPushName(message, message.key?.participant ?? chatId), createdAt: Date.now(), expiresAt: Date.now() + settings.ttl });
+    cache.set(messageId, { message, senderJid, pushName: getPushName(message, senderJid), createdAt: Date.now(), expiresAt: Date.now() + settings.ttl });
     while (cache.size > MAX_GROUP_CACHED_MESSAGES) cache.delete(cache.keys().next().value);
   }
   function resolveGroupMessage(key) {
