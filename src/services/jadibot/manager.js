@@ -45,13 +45,21 @@ export function createJadibotManager({
   const entries = new Map();
   const sessions = new Map();
   const pendingAdds = new Map();
+  const pendingAddRejectors = new Map();
   const observedPrimarySockets = new WeakSet();
+  let manifestQueue = Promise.resolve();
   let primarySocket = null;
   let restorePromise = null;
   let stopped = false;
 
   function authPathFor(number) {
     return resolveJadibotAuthPath(number, config.authPath);
+  }
+
+  function withManifestLock(operation) {
+    const pending = manifestQueue.then(operation, operation);
+    manifestQueue = pending.catch(() => {});
+    return pending;
   }
 
   async function persistManifest() {
@@ -70,6 +78,7 @@ export function createJadibotManager({
   }
 
   async function readManifest() {
+    return withManifestLock(async () => {
     let raw;
     try {
       raw = await readFile(manifestPath, 'utf8');
@@ -90,6 +99,7 @@ export function createJadibotManager({
     }
     entries.clear();
     for (const [number, entry] of next) entries.set(number, entry);
+    });
   }
 
   async function startSession(number, { pairing = false, ownerJid = null, onPairingCode = null, onPairingError = null } = {}) {
@@ -198,6 +208,8 @@ export function createJadibotManager({
     if (!ownerJid || typeof ownerJid !== 'string' || !ownerJid.includes('@')) {
       throw new Error('Pairing code hanya dapat dikirim ke chat pribadi Owner.');
     }
+    await restoreRegisteredSessions();
+    if (stopped) throw new Error('JadiBot manager sedang dihentikan.');
     if (pendingAdds.has(number)) return pendingAdds.get(number);
 
     const existing = entries.get(number);
@@ -223,14 +235,21 @@ export function createJadibotManager({
         resolveCode = resolvePromise;
         rejectCode = rejectPromise;
       });
+      // The connection can reject pairing before startSession() returns. Attach
+      // a rejection observer immediately; awaiting codePromise remains the
+      // authoritative result for the add operation.
+      codePromise.catch(() => {});
+      pendingAddRejectors.set(number, rejectCode);
       const timeout = setTimeout(() => rejectCode(new Error('Waktu tunggu pairing code habis. Coba jalankan .jadibot kembali.')), PAIRING_TIMEOUT_MS);
       timeout.unref?.();
 
       try {
-        if (!entries.has(number)) {
-          entries.set(number, { number, createdAt: Date.now() });
-          await persistManifest();
-        }
+        await withManifestLock(async () => {
+          if (!entries.has(number)) {
+            entries.set(number, { number, createdAt: Date.now() });
+            await persistManifest();
+          }
+        });
         const existingSession = sessions.get(number);
         if (existingSession) {
           sessions.delete(number);
@@ -251,20 +270,25 @@ export function createJadibotManager({
           sessions.delete(number);
           await session.connection.stop().catch(() => {});
         }
-        entries.delete(number);
-        await persistManifest().catch((persistError) => {
-          logger.error('Gagal memperbarui manifest setelah pairing gagal.', {
-            error: persistError?.message ?? String(persistError),
+        if (!stopped) {
+          await withManifestLock(async () => {
+            entries.delete(number);
+            await persistManifest().catch((persistError) => {
+              logger.error('Gagal memperbarui manifest setelah pairing gagal.', {
+                error: persistError?.message ?? String(persistError),
+              });
+            });
           });
-        });
-        await rm(authPath, { recursive: true, force: true }).catch((cleanupError) => {
-          logger.warn('Folder autentikasi JadiBot gagal dibersihkan.', {
-            error: cleanupError?.message ?? String(cleanupError),
+          await rm(authPath, { recursive: true, force: true }).catch((cleanupError) => {
+            logger.warn('Folder autentikasi JadiBot gagal dibersihkan.', {
+              error: cleanupError?.message ?? String(cleanupError),
+            });
           });
-        });
+        }
         throw error;
       } finally {
         clearTimeout(timeout);
+        pendingAddRejectors.delete(number);
       }
     })();
 
@@ -280,17 +304,20 @@ export function createJadibotManager({
     const number = normalizeJadibotNumber(numberValue);
     if (!number) throw new Error('Format nomor tidak valid. Gunakan nomor internasional, contoh: 6281234567890.');
     if (pendingAdds.has(number)) throw new Error('Pairing nomor ini masih berlangsung. Tunggu sampai proses selesai sebelum menghapus session.');
-    const entry = entries.get(number);
-    const session = sessions.get(number);
+    const { entry, session } = await withManifestLock(async () => {
+      const currentEntry = entries.get(number);
+      const currentSession = sessions.get(number);
+      if (!currentEntry && !currentSession) return { entry: null, session: null };
+      entries.delete(number);
+      try {
+        await persistManifest();
+      } catch (error) {
+        if (currentEntry) entries.set(number, currentEntry);
+        throw error;
+      }
+      return { entry: currentEntry, session: currentSession };
+    });
     if (!entry && !session) return { ok: true, removed: false, number };
-
-    entries.delete(number);
-    try {
-      await persistManifest();
-    } catch (error) {
-      if (entry) entries.set(number, entry);
-      throw error;
-    }
 
     if (session) {
       sessions.delete(number);
@@ -311,19 +338,23 @@ export function createJadibotManager({
       throw new Error('Masih ada proses pairing JadiBot yang berlangsung. Tunggu sampai selesai sebelum menghapus semua session.');
     }
 
-    const previousEntries = [...entries.entries()];
-    const previousSessions = [...sessions.entries()];
+    const { previousEntries, previousSessions } = await withManifestLock(async () => {
+      const currentEntries = [...entries.entries()];
+      const currentSessions = [...sessions.entries()];
+      if (!currentEntries.length && !currentSessions.length) {
+        return { previousEntries: currentEntries, previousSessions: currentSessions };
+      }
+      entries.clear();
+      try {
+        await persistManifest();
+      } catch (error) {
+        for (const [number, entry] of currentEntries) entries.set(number, entry);
+        throw error;
+      }
+      sessions.clear();
+      return { previousEntries: currentEntries, previousSessions: currentSessions };
+    });
     if (!previousEntries.length && !previousSessions.length) return { ok: true, removed: 0 };
-
-    entries.clear();
-    try {
-      await persistManifest();
-    } catch (error) {
-      for (const [number, entry] of previousEntries) entries.set(number, entry);
-      throw error;
-    }
-
-    sessions.clear();
     await Promise.allSettled(previousSessions.map(async ([, session]) => {
       await session.connection.stop();
     }));
@@ -343,7 +374,7 @@ export function createJadibotManager({
       throw error;
     });
     for (const item of rootEntries) {
-      if (!item.isDirectory() || !/^62\d{7,15}$/.test(item.name)) continue;
+      if (!item.isDirectory() || normalizeJadibotNumber(item.name) !== item.name) continue;
       const safePath = authPathFor(item.name);
       await rm(safePath, { recursive: true, force: true });
     }
@@ -351,11 +382,20 @@ export function createJadibotManager({
   }
 
   async function stopAll() {
-    if (stopped) return;
+    if (stopped) {
+      await Promise.allSettled([...pendingAdds.values()]);
+      if (restorePromise) await restorePromise.catch(() => {});
+      return;
+    }
     stopped = true;
+    for (const rejectCode of pendingAddRejectors.values()) {
+      rejectCode(new Error('JadiBot manager dihentikan sebelum pairing selesai.'));
+    }
     const current = [...sessions.values()];
     sessions.clear();
     await Promise.allSettled(current.map((session) => session.connection.stop()));
+    if (restorePromise) await restorePromise.catch(() => {});
+    await Promise.allSettled([...pendingAdds.values()]);
     primarySocket = null;
   }
 
