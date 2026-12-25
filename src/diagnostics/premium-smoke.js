@@ -29,6 +29,10 @@ try {
   assert.throws(() => parsePremiumDuration('1m'), /Durasi tidak valid/);
   assert.throws(() => parsePremiumDuration('11y'), /maksimal 10 tahun/);
 
+  assert.throws(() => premium.grant('6287777777777', 'invalid-duration', 'owner@s.whatsapp.net', Date.now()), /Durasi tidak valid/);
+  assert.equal(repositories.users.findByNumber('6287777777777'), null,
+    'An invalid premium duration must not create a user record.');
+
   const now = Date.now();
   const granted = premium.grant('6281234567890', '7d', 'owner@s.whatsapp.net', now);
   assert.equal(granted.ok, true);
@@ -105,6 +109,14 @@ try {
   assert.equal(sentNotices.some((item) => item.payload.text.includes('telah berakhir')), true);
   assert.equal(premium.isActive('6281111111111@s.whatsapp.net', now + DAY + 1), false);
   assert.equal(repositories.users.get('6281111111111@s.whatsapp.net').is_premium, 0);
+
+  const closedSocketSends = [];
+  const closedSocketResult = await premium.processNotifications({
+    ws: { readyState: 3 },
+    sendMessage: async (...args) => { closedSocketSends.push(args); },
+  }, now + DAY + 1);
+  assert.equal(closedSocketSends.length, 0, 'A closed socket must not receive premium notifications.');
+  assert.equal(closedSocketResult.expiryNotified, 0, 'Closed-socket notifications must remain pending.');
 
   assert.equal(resolveMenuCategory('premium'), 'premium');
   assert.equal(resolveMenuCategory('Premium'), 'premium');
