@@ -6,6 +6,15 @@ const memberCommands = registry.availableForChat('group', 'user');
 const adminCommands = registry.availableForChat('group', 'admin');
 const ownerCommands = registry.availableForChat('group', 'owner');
 
+for (const command of registry.all()) {
+  if (command.access === 'owner') {
+    assert.equal(command.permission, 'owner', command.name + ' must not expose owner access with a weaker permission.');
+  }
+  if (command.access === 'admin') {
+    assert.equal(command.permission, 'admin', command.name + ' must not expose admin access with a weaker permission.');
+  }
+}
+
 assert(memberCommands.every((command) => command.permission === 'user'));
 assert(adminCommands.every((command) => command.permission !== 'owner'));
 assert(ownerCommands.some((command) => command.category === 'owner'));
