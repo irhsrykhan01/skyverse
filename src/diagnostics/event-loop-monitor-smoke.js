@@ -105,7 +105,7 @@ const lifecycle = createLifecycle({
 });
 await lifecycle.start();
 const lifecycleStop = lifecycle.stop('smoke');
-await Promise.resolve();
+await new Promise((resolve) => setImmediate(resolve));
 assert.deepEqual(shutdownOrder, ['jadibot', 'message-engine-start'],
   'JadiBot and message work must begin draining before the WhatsApp socket is closed.');
 releaseMessageDrain();
