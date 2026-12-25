@@ -66,6 +66,9 @@ try {
     .some((item) => item.number === '6281111111112' && item.kind === '24h'), true);
   assert.equal(premium.dueNotifications(now + DAY - 30 * 60 * 1000)
     .some((item) => item.number === '6281111111113' && item.kind === '1h'), true);
+  // Keep boundary fixtures out of the later notification-delivery assertions.
+  assert.equal(premium.revoke('6281111111112', 'owner@s.whatsapp.net', now + 1).ok, true);
+  assert.equal(premium.revoke('6281111111113', 'owner@s.whatsapp.net', now + 1).ok, true);
 
   const bulkNow = now;
   database.exec('BEGIN');
@@ -82,6 +85,8 @@ try {
   assert.equal(premium.expire(bulkNow).length, 50, 'expire must process a bounded batch');
   assert.equal(premium.expire(bulkNow).length, 50, 'expire must continue in the next batch');
   assert.equal(premium.expire(bulkNow).length, 25, 'expire must finish the remaining batch');
+  // Bulk fixtures validate expiry batching only; do not let them pollute delivery assertions.
+  database.exec("UPDATE premium_memberships SET status='revoked' WHERE jid LIKE 'bulk-expired-%@s.whatsapp.net'");
 
   const expiring = premium.grant('6281111111111', '1d', 'owner@s.whatsapp.net', now);
   assert.equal(expiring.ok, true);
