@@ -50,12 +50,13 @@ export async function createDatabase(databasePath, logger) {
     if (durationMs < SLOW_SYNC_OPERATION_MS) return durationMs;
 
     slowSyncOperationCount += 1;
+    const diagnosticDetails = typeof details === 'function' ? details() : details;
     lastSlowSyncOperation = Object.freeze({
       operation,
       durationMs,
       thresholdMs: SLOW_SYNC_OPERATION_MS,
       occurredAt: Date.now(),
-      ...details,
+      ...diagnosticDetails,
     });
     try {
       logger.warn('SQLite synchronous operation delayed the Node.js event loop.', lastSlowSyncOperation);
@@ -216,6 +217,8 @@ export async function createDatabase(databasePath, logger) {
   let dirty = true;
   let dirtyVersion = 1;
   let closed = false;
+  let closing = false;
+  let closePromise = null;
   let flushPromise = null;
 
   async function writeSnapshotPass() {
@@ -259,7 +262,7 @@ export async function createDatabase(databasePath, logger) {
     if (closed || !dirty) return;
     if (flushPromise) {
       await flushPromise;
-      if (!closed && dirty) return persist();
+      if (!closing && !closed && dirty) return persist();
       return;
     }
 
@@ -268,7 +271,7 @@ export async function createDatabase(databasePath, logger) {
       do {
         await writeSnapshotPass();
         passes += 1;
-      } while (!closed && dirty && passes < 3);
+      } while (!closed && !closing && dirty && passes < 3);
     })();
 
     const wrapped = pending.finally(() => {
@@ -341,7 +344,7 @@ export async function createDatabase(databasePath, logger) {
   }
 
   function transaction(callback) {
-    if (closed) throw new Error('Database sudah ditutup.');
+    if (closed || closing) throw new Error('Database sedang ditutup atau sudah ditutup.');
     if (typeof callback !== 'function') throw new TypeError('Transaction callback harus berupa fungsi.');
     const startedAt = performance.now();
     transactionDepth += 1;
@@ -377,12 +380,13 @@ export async function createDatabase(databasePath, logger) {
   }
 
   function exec(sql, params = []) {
+    if (closed || closing) throw new Error('Database sedang ditutup atau sudah ditutup.');
     const startedAt = performance.now();
     try {
       const statement = database.prepare(sql);
       try {
         statement.bind(params);
-        while (statement.step()) statement.getAsObject();
+        while (statement.step()) {}
       } finally {
         statement.free();
       }
@@ -429,26 +433,44 @@ export async function createDatabase(databasePath, logger) {
       }
     } finally {
       if (transactionDepth === 0) {
-        recordSlowSyncOperation('sql-all', startedAt, {
+        recordSlowSyncOperation('sql-all', startedAt, () => ({
           statementType: getStatementType(sql),
           rowCount,
           ...getSqlDiagnostic(sql),
-        });
+        }));
       }
     }
   }
 
   async function close() {
     if (closed) return;
+    if (closePromise) return closePromise;
+
+    closing = true;
     clearInterval(flushTimer);
     clearInterval(backupTimer);
-    do {
-      await persist();
-    } while (dirty);
-    try { await backup(true); }
-    catch (error) { logger.error('Database final backup failed', { error: error?.message ?? String(error) }); }
-    database.close();
-    closed = true;
+
+    const pending = (async () => {
+      for (let pass = 0; dirty && pass < 3; pass += 1) {
+        await persist();
+      }
+      if (dirty) {
+        throw new Error('Database close dihentikan karena snapshot masih dirty setelah 3 percobaan flush.');
+      }
+      try { await backup(true); }
+      catch (error) {
+        logger.error('Database final backup failed', { error: error?.message ?? String(error) });
+      }
+      database.close();
+      closed = true;
+    })();
+
+    let wrapped;
+    wrapped = pending.finally(() => {
+      if (closePromise === wrapped) closePromise = null;
+    });
+    closePromise = wrapped;
+    return wrapped;
   }
 
   if (migrated) logger.info('SQLite schema migrated.');
