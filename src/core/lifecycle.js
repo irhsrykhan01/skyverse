@@ -47,10 +47,13 @@ export function createLifecycle({ logger, whatsapp, database, jadibotManager, me
         await jadibotManager?.stopAll();
       } finally {
         try {
-          await whatsapp.stop();
+          await messageEngine?.stop?.();
         } finally {
           try {
-            await sbe?.stop?.();
+            await whatsapp.stop();
+          } finally {
+            try {
+              await sbe?.stop?.();
             } finally {
               try {
                 await database?.close?.();
