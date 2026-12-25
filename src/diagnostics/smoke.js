@@ -1373,14 +1373,14 @@ assert(playTicTacToe('smoke-ttt-invite', p1, 2).reason === 'not_your_turn', 'Tic
 assert(playTicTacToe('smoke-ttt-invite', p2, 5).ok, 'Tic-Tac-Toe second move contract failed.');
 const attpRenderCountBefore = getAttpRenderStats().renderCount;
 const attpFrames = renderAttpFrames('SkyVerse performance test');
-assert.equal(attpFrames.length, 12, 'ATTP must continue rendering all animation frames.');
-assert.ok(attpFrames.every((frame) => Buffer.isBuffer(frame) && frame.length > 0),
+nodeAssert.equal(attpFrames.length, 12, 'ATTP must continue rendering all animation frames.');
+nodeAssert.ok(attpFrames.every((frame) => Buffer.isBuffer(frame) && frame.length > 0),
   'ATTP frames must remain valid non-empty PNG buffers.');
 const attpRenderStats = getAttpRenderStats();
-assert.equal(attpRenderStats.renderCount, attpRenderCountBefore + 1);
-assert.equal(attpRenderStats.frameCount, 12);
-assert.ok(Number.isFinite(attpRenderStats.durationMs) && attpRenderStats.durationMs >= 0);
-assert.equal(attpRenderStats.outputBytes, attpFrames.reduce((total, frame) => total + frame.length, 0));
+nodeAssert.equal(attpRenderStats.renderCount, attpRenderCountBefore + 1);
+nodeAssert.equal(attpRenderStats.frameCount, 12);
+nodeAssert.ok(Number.isFinite(attpRenderStats.durationMs) && attpRenderStats.durationMs >= 0);
+nodeAssert.equal(attpRenderStats.outputBytes, attpFrames.reduce((total, frame) => total + frame.length, 0));
 
 assert(renderTicTacToe(['X', null, null, null, 'O', null, null, null, null]).length > 100, 'Tic-Tac-Toe Canvas render contract failed.');
 assert(surrenderTicTacToe('smoke-ttt-invite', p1).result === 'surrender', 'Tic-Tac-Toe surrender contract failed.');
