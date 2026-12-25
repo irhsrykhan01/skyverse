@@ -3,6 +3,7 @@ import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import initSqlJs from 'sql.js';
+import { performance } from 'node:perf_hooks';
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const WASM_DIR = join(MODULE_DIR, '../../node_modules/sql.js/dist');
@@ -10,6 +11,30 @@ const API_VERSION = 'v4';
 const BACKUP_PREFIX = 'skyverse/backups/';
 const LATEST_FILE = 'skyverse/latest.json';
 const AUTH_CACHE_MS = 20 * 60 * 60 * 1000;
+const SLOW_SBE_SYNC_OPERATION_MS = 100;
+
+function recordSbeSyncOperation(logger, operation, startedAt, details = {}) {
+  const durationMs = Number((performance.now() - startedAt).toFixed(1));
+  if (durationMs < SLOW_SBE_SYNC_OPERATION_MS) return durationMs;
+  try {
+    logger.warn('SBE synchronous operation delayed the Node.js event loop.', {
+      operation,
+      durationMs,
+      thresholdMs: SLOW_SBE_SYNC_OPERATION_MS,
+      ...details,
+    });
+  } catch {}
+  return durationMs;
+}
+
+function measureSbeSyncOperation(logger, operation, callback, details = {}) {
+  const startedAt = performance.now();
+  try {
+    return callback();
+  } finally {
+    recordSbeSyncOperation(logger, operation, startedAt, details);
+  }
+}
 
 function hash(buffer, algorithm) {
   return createHash(algorithm).update(buffer).digest('hex');
@@ -168,17 +193,27 @@ async function getLatestManifest(auth) {
   }
 }
 
-async function validateSnapshot(bytes) {
+async function validateSnapshot(bytes, logger, reason = 'unknown') {
   const SQL = await initSqlJs({ locateFile: (file) => join(WASM_DIR, file) });
-  const candidate = new SQL.Database(bytes);
+  const candidate = measureSbeSyncOperation(logger, 'sqlite-snapshot-open', () => new SQL.Database(bytes), {
+    reason,
+    bytes: bytes.byteLength,
+  });
   try {
-    const checks = candidate.exec('PRAGMA integrity_check;')
+    const checks = measureSbeSyncOperation(logger, 'sqlite-snapshot-integrity-check', () => candidate.exec('PRAGMA integrity_check;')
       .flatMap((result) => result.values || [])
-      .map((row) => String(row[0]));
+      .map((row) => String(row[0])), {
+      reason,
+      bytes: bytes.byteLength,
+    });
     if (!checks.length || checks.some((value) => value !== 'ok')) {
       throw new Error('Pemeriksaan integritas SQLite gagal.');
     }
-    const users = candidate.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='users';");
+    const users = measureSbeSyncOperation(logger, 'sqlite-snapshot-schema-check', () =>
+      candidate.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='users';"), {
+      reason,
+      bytes: bytes.byteLength,
+    });
     if (!users.length || !users[0].values?.length) {
       throw new Error('Snapshot tidak dikenali sebagai database SkyVerse (tabel users tidak ditemukan).');
     }
@@ -215,10 +250,13 @@ export async function restoreSBEOnBootstrap({ config, logger }) {
     return Object.freeze({ restored: false, reason: 'no-cloud-backup' });
   }
   const bytes = await downloadByName(auth, manifest.fileName);
-  if (bytes.length !== manifest.size || hash(bytes, 'sha256') !== manifest.sha256) {
+  const restoreDigest = measureSbeSyncOperation(logger, 'restore-sha256', () => hash(bytes, 'sha256'), {
+    bytes: bytes.length,
+  });
+  if (bytes.length !== manifest.size || restoreDigest !== manifest.sha256) {
     throw new Error('SBE menolak restore: ukuran atau SHA-256 snapshot tidak cocok.');
   }
-  await validateSnapshot(bytes);
+  await validateSnapshot(bytes, logger, 'cloud-restore');
   await mkdir(dirname(databasePath), { recursive: true });
   const temporaryPath = databasePath + '.sbe-restore-' + process.pid + '.tmp';
   try {
@@ -263,15 +301,23 @@ export function createSBE({ config, database, logger }) {
     const pending = (async () => {
       await database.persist();
       const bytes = database.exportSnapshot();
-      await validateSnapshot(bytes);
+      await validateSnapshot(bytes, logger, 'cloud-backup');
       const cloud = await getAuth();
       const createdAt = new Date().toISOString();
-      const fileName = BACKUP_PREFIX + 'skyverse-' + Date.now() + '-' + hash(bytes, 'sha256').slice(0, 12) + '.sqlite';
+      const sourceSha256 = measureSbeSyncOperation(logger, 'backup-source-sha256', () => hash(bytes, 'sha256'), {
+        bytes: bytes.length,
+      });
+      const sourceSha1 = measureSbeSyncOperation(logger, 'backup-source-sha1', () => hash(bytes, 'sha1'), {
+        bytes: bytes.length,
+      });
+      const fileName = BACKUP_PREFIX + 'skyverse-' + Date.now() + '-' + sourceSha256.slice(0, 12) + '.sqlite';
       await uploadObject(cloud, fileName, bytes, 'application/vnd.sqlite3');
 
       const downloaded = await downloadByName(cloud, fileName);
-      const digest = hash(downloaded, 'sha256');
-      if (downloaded.length !== bytes.length || digest !== hash(bytes, 'sha256')) {
+      const digest = measureSbeSyncOperation(logger, 'backup-download-sha256', () => hash(downloaded, 'sha256'), {
+        bytes: downloaded.length,
+      });
+      if (downloaded.length !== bytes.length || digest !== sourceSha256) {
         throw new Error('Verifikasi unduhan backup dari Backblaze gagal.');
       }
 
@@ -282,7 +328,7 @@ export function createSBE({ config, database, logger }) {
         fileName,
         size: bytes.length,
         sha256: digest,
-        sha1: hash(bytes, 'sha1'),
+        sha1: sourceSha1,
         database: 'sqlite',
       };
       await uploadObject(cloud, LATEST_FILE, Buffer.from(JSON.stringify(manifest, null, 2)), 'application/json');
