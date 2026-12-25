@@ -39,6 +39,7 @@ const runtimeResources = {
   sbe: null,
   jadibotManager: null,
   whatsapp: null,
+  messageEngine: null,
   runtimeMonitor: null,
 };
 
@@ -67,12 +68,16 @@ async function cleanupRuntime(reason = 'unknown') {
       await runtimeResources.jadibotManager?.stopAll();
     } finally {
       try {
-        await runtimeResources.whatsapp?.stop();
+        await runtimeResources.messageEngine?.stop?.();
       } finally {
         try {
-          await runtimeResources.sbe?.stop?.();
+          await runtimeResources.whatsapp?.stop();
         } finally {
-          await runtimeResources.database?.close?.();
+          try {
+            await runtimeResources.sbe?.stop?.();
+          } finally {
+            await runtimeResources.database?.close?.();
+          }
         }
       }
     }
@@ -211,6 +216,7 @@ async function main() {
   runtimeResources.jadibotManager = jadibotManager;
 
   const messageEngine = createEngine(true);
+  runtimeResources.messageEngine = messageEngine;
   const whatsapp = createWhatsAppConnection({
     config,
     logger,
@@ -255,7 +261,7 @@ async function main() {
     },
   });
   runtimeResources.runtimeMonitor = runtimeMonitor;
-  lifecycle = createLifecycle({ logger, whatsapp, database, jadibotManager, sbe, runtimeMonitor });
+  lifecycle = createLifecycle({ logger, whatsapp, database, jadibotManager, messageEngine, sbe, runtimeMonitor });
 
   if (shutdownRequested) return;
   logger.info('Menghubungkan ke WhatsApp...');
