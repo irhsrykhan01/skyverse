@@ -236,9 +236,15 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
         statusCode,
         socketAgeMs: Math.max(0, now - diagnostics.createdAt),
         connectedDurationMs: diagnostics.openedAt ? Math.max(0, now - diagnostics.openedAt) : null,
-        lastInboundFrameAgoMs: diagnostics.lastInboundFrameAt
+        lastInboundMessageAgoMs: diagnostics.lastInboundFrameAt
           ? Math.max(0, now - diagnostics.lastInboundFrameAt) : null,
-        inboundFrameCount: diagnostics.inboundFrameCount,
+        inboundMessageCount: diagnostics.inboundFrameCount,
+        lastPongAgoMs: diagnostics.lastPongAt
+          ? Math.max(0, now - diagnostics.lastPongAt) : null,
+        pongFrameCount: diagnostics.pongFrameCount,
+        lastInboundPingAgoMs: diagnostics.lastInboundPingAt
+          ? Math.max(0, now - diagnostics.lastInboundPingAt) : null,
+        inboundPingFrameCount: diagnostics.inboundPingFrameCount,
         webSocketState: getWebSocketTransportState(currentSocket.ws),
         webSocketCloseCode: diagnostics.webSocketCloseCode,
         reconnectAttempt,
@@ -336,6 +342,10 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
       openedAt: null,
       lastInboundFrameAt: null,
       inboundFrameCount: 0,
+      lastPongAt: null,
+      pongFrameCount: 0,
+      lastInboundPingAt: null,
+      inboundPingFrameCount: 0,
       webSocketCloseCode: null,
     };
     socketDiagnostics.set(currentSocket, diagnostics);
@@ -344,6 +354,16 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
       transport.on('message', () => {
         diagnostics.lastInboundFrameAt = Date.now();
         diagnostics.inboundFrameCount += 1;
+      });
+      // WebSocket control frames (ping/pong) are not emitted as "message".
+      // Track them separately so an idle chat is not mistaken for a dead socket.
+      transport.on('pong', () => {
+        diagnostics.lastPongAt = Date.now();
+        diagnostics.pongFrameCount += 1;
+      });
+      transport.on('ping', () => {
+        diagnostics.lastInboundPingAt = Date.now();
+        diagnostics.inboundPingFrameCount += 1;
       });
       transport.on('close', (code) => {
         const parsedCode = Number(code);
