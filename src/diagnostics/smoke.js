@@ -948,7 +948,7 @@ assert(typeof injectStickerExif === 'function', 'In-memory sticker EXIF helper i
 assert(DEFAULT_STICKER_PACK_NAME === 'SkyVerse', 'Generated sticker pack name must be SkyVerse.');
 assert(DEFAULT_STICKER_PACK_AUTHOR === 'SkyVerse Bot\nhttps://whatsapp.com/channel/0029VbDvKHfKGGGO3vvGMg0w', 'Generated sticker author must include the SkyVerse WhatsApp Channel URL on a new line.');
 const shortSoundProfiles = soundStickerProfiles(6, { sourceFps: 30 });
-assert(shortSoundProfiles.length === 3, 'Sound Sticker should use a bounded fast profile set.');
+assert(shortSoundProfiles.length === 8, 'Sound Sticker should use a bounded adaptive profile ladder.');
 assert(shortSoundProfiles[0].fps === 12, 'A six-second visual should start at the speed-first 12 FPS profile.');
 assert(shortSoundProfiles[0].size === 320, 'Sound Sticker should start at 320px rather than 512px.');
 assert(shortSoundProfiles[0].compressionLevel === 0, 'The default WebP profile should use the fastest compression effort.');
@@ -956,6 +956,12 @@ assert(shortSoundProfiles[1].size === 256 && shortSoundProfiles[1].fps <= 9,
   'The first fallback must lower both resolution and FPS.');
 assert(shortSoundProfiles[2].size === 224 && shortSoundProfiles[2].fps <= 7,
   'The emergency fallback must lower resolution and FPS again.');
+assert(shortSoundProfiles[3].size === 224 && shortSoundProfiles[3].fps <= 5,
+  'The detail-preserving fallback must reduce FPS before reducing resolution again.');
+assert(shortSoundProfiles.at(-1).mode === 'minimum'
+  && shortSoundProfiles.at(-1).fps <= 2
+  && shortSoundProfiles.at(-1).size <= 128,
+  'The final fallback must be bounded to a very small 128px/2fps WebP.');
 const tenSecondSoundProfiles = soundStickerProfiles(10, { sourceFps: 30 });
 assert(tenSecondSoundProfiles[0].fps === 12 && tenSecondSoundProfiles[0].size === 320,
   'A ten-second visual must begin with the fast 320px/12 FPS profile.');
