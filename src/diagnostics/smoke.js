@@ -718,6 +718,8 @@ function assert(condition, message) {
 
 
 const config = loadConfig({});
+nodeAssert.equal(config.whatsappLogLevel, 'warn', 'Baileys warning diagnostics must be enabled by default.');
+nodeAssert.equal(loadConfig({ WHATSAPP_LOG_LEVEL: 'silent' }).whatsappLogLevel, 'silent', 'Explicit Baileys log-level overrides must remain supported.');
 const registry = await createCommandRegistry();
 const providers = createProviderManager(config);
 const visibleCommands = registry.all({ includeHidden: false });
