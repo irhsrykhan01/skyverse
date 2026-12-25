@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { toChannelSoundSticker, toChannelSoundStickerFromBuffers } from '../services/media/channel-sound-sticker.js';
 import {
   runProcess,
+  encodeSoundStickerWebp,
   soundStickerProfiles,
   selectSoundStickerProfileIndex,
   soundStickerProfileAttemptIndexes,
@@ -18,6 +19,7 @@ const directory = await mkdtemp(join(tmpdir(), 'skyverse-sound-duration-'));
 const imagePath = join(directory, 'visual.png');
 const audioPath = join(directory, 'source-audio.ogg');
 const videoPath = join(directory, 'source-video.mp4');
+const complexVideoPath = join(directory, 'complex-source-video.mp4');
 
 try {
   const fastProfiles = soundStickerProfiles(10, { sourceFps: 30 });
@@ -90,6 +92,27 @@ try {
     '-shortest', '-movflags', '+faststart',
     videoPath,
   ], { timeoutMs: 30_000, queueWaitTimeoutMs: 15_000 });
+
+  // A deliberately high-detail 15-second source exercises the recovery
+  // profiles that older three-step encoding could not reach.
+  await runProcess('ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+    '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=12:duration=15,noise=alls=55:allf=t+u',
+    '-an', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '24',
+    '-pix_fmt', 'yuv420p', complexVideoPath,
+  ], { timeoutMs: 30_000, queueWaitTimeoutMs: 15_000 });
+  const complexOutput = await encodeSoundStickerWebp(
+    complexVideoPath,
+    join(directory, 'complex-sound-sticker.webp'),
+    15,
+    { sourceFps: 12, maxBytes: 500 * 1024 - 2048 },
+  );
+  assert.ok(complexOutput.sticker.length > 16 && complexOutput.sticker.length <= 500 * 1024 - 2048,
+    'High-detail Sound Sticker video must reach a WebP profile below the reserved 500 KB limit.');
+  assert.ok(complexOutput.attempts >= 1 && complexOutput.attempts <= 8,
+    'High-detail Sound Sticker recovery must remain within the eight-profile bound.');
+  assert.ok(complexOutput.profile.size <= 320 && complexOutput.profile.fps <= 12,
+    'High-detail Sound Sticker must report the actual profile used for its successful render.');
 
   const video = await readFile(videoPath);
   const videoProbe = await runProcess('ffprobe', [
