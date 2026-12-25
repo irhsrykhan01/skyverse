@@ -48,6 +48,29 @@ const childTwoKey = createIngressDeduplicationKey({
 });
 assert.notEqual(primaryKey, childOneKey, 'Primary and JadiBot ingress keys must be isolated.');
 assert.notEqual(childOneKey, childTwoKey, 'Different JadiBot accounts must have independent ingress keys.');
+const reusedIdAtFirstTimestamp = createIngressDeduplicationKey({
+  primaryRuntime: true,
+  chatId: '120363000000000000@g.us',
+  messageId: 'reused-message-id',
+  participantId: '6281111111111@s.whatsapp.net',
+  messageTimestamp: 1_800_000_000,
+});
+const reusedIdAtSecondTimestamp = createIngressDeduplicationKey({
+  primaryRuntime: true,
+  chatId: '120363000000000000@g.us',
+  messageId: 'reused-message-id',
+  participantId: '6281111111111@s.whatsapp.net',
+  messageTimestamp: 1_800_000_001,
+});
+assert.notEqual(reusedIdAtFirstTimestamp, reusedIdAtSecondTimestamp,
+  'A reused message ID at a different WhatsApp timestamp must not suppress a new message.');
+assert.equal(createIngressDeduplicationKey({
+  primaryRuntime: true,
+  chatId: '120363000000000000@g.us',
+  messageId: 'reused-message-id',
+  participantId: '6281111111111@s.whatsapp.net',
+  messageTimestamp: 1_800_000_000,
+}), reusedIdAtFirstTimestamp, 'Redelivery of the same message must keep a stable idempotency key.');
 assert.equal(sharedIngress.claim(primaryKey), true, 'Primary must accept its first delivery.');
 assert.equal(sharedIngress.claim(primaryKey), false, 'Primary duplicate delivery must be suppressed.');
 assert.equal(sharedIngress.claim(childOneKey), true, 'JadiBot one must accept the same message ID independently.');
