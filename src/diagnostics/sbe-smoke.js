@@ -98,6 +98,25 @@ try {
   assert.equal(restored.restored, true, 'An empty new VPS should restore the cloud snapshot.');
   assert.deepEqual(await readFile(restorePath), snapshot, 'Restored SQLite bytes must match the uploaded snapshot.');
 
+  const validManifest = Buffer.from(objects.get('skyverse/latest.json'));
+  const maliciousManifest = JSON.parse(validManifest.toString('utf8'));
+  maliciousManifest.fileName = 'skyverse/backups/../../outside.sqlite';
+  objects.set('skyverse/latest.json', Buffer.from(JSON.stringify(maliciousManifest)));
+  const invalidManifestConfig = loadConfig({
+    SBE_ENABLED: 'true',
+    SBE_AUTO_RESTORE: 'true',
+    B2_KEY_ID: 'mock-key-id',
+    B2_APPLICATION_KEY: 'mock-application-key',
+    B2_BUCKET: 'skyverse-backups',
+    DATABASE_PATH: join(directory, 'malicious', 'skyverse.sqlite'),
+  });
+  await assert.rejects(
+    restoreSBEOnBootstrap({ config: invalidManifestConfig, logger }),
+    /manifest backup skyverse tidak valid/i,
+    'Cloud manifest must not be allowed to reference an object path outside the backup prefix.',
+  );
+  objects.set('skyverse/latest.json', validManifest);
+
   const localGuardPath = join(directory, 'existing.sqlite');
   await import('node:fs/promises').then(({ writeFile }) => writeFile(localGuardPath, 'keep-local-data'));
   const guardedConfig = loadConfig({
