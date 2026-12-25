@@ -12,6 +12,10 @@ import { createWhatsAppLogger } from './logger.js';
 import { getReconnectDelay } from './retry.js';
 import { createRecentMessageCache } from './message-cache.js';
 
+export const WHATSAPP_KEEP_ALIVE_INTERVAL_MS = 30_000;
+export const WHATSAPP_KEEP_ALIVE_TIMEOUT_MS = WHATSAPP_KEEP_ALIVE_INTERVAL_MS + 5_000;
+const BAILEYS_VERSION_FETCH_TIMEOUT_MS = 8_000;
+
 export function normalizePairingNumber(value) {
   const rawDigits = String(value ?? '').replace(/\D/g, '');
   const digits = rawDigits.startsWith('0') ? '62' + rawDigits.slice(1) : rawDigits;
@@ -30,6 +34,15 @@ function getDisconnectStatus(error) {
   } catch {
     return error?.statusCode ?? error?.status ?? null;
   }
+}
+
+export function getWebSocketTransportState(transport) {
+  if (!transport) return 'unavailable';
+  if (transport.isOpen) return 'open';
+  if (transport.isConnecting) return 'connecting';
+  if (transport.isClosed) return 'closed';
+  if (transport.isClosing) return 'closing';
+  return 'unknown';
 }
 
 export function isPairingModeRequested(config, creds) {
@@ -58,6 +71,11 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
   let reconnectAttempt = 0;
   let connectPromise = null;
   let authSavePromise = Promise.resolve();
+  let socketGeneration = 0;
+  let versionResolutionAttempted = false;
+  let versionResolutionPromise = null;
+  let resolvedWhatsAppVersion;
+  const socketDiagnostics = new WeakMap();
   const baileysLogger = createWhatsAppLogger(config.whatsappLogLevel);
 
   function isCurrentSocket(candidate) {
@@ -65,17 +83,49 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
   }
 
   async function resolveWhatsAppVersion() {
-    try {
-      const result = await fetchLatestBaileysVersion();
-      if (Array.isArray(result?.version) && result.version.length === 3) {
-        logger.info('Menggunakan versi Baileys: ' + result.version.join('.'));
-        return result.version;
+    if (versionResolutionAttempted) return resolvedWhatsAppVersion;
+    if (versionResolutionPromise) return versionResolutionPromise;
+
+    const pending = (async () => {
+      let timeout = null;
+      try {
+        const timeoutPromise = new Promise((_, reject) => {
+          timeout = setTimeout(() => {
+            reject(new Error('Pengambilan versi WhatsApp Web melewati batas ' + BAILEYS_VERSION_FETCH_TIMEOUT_MS + ' ms.'));
+          }, BAILEYS_VERSION_FETCH_TIMEOUT_MS);
+        });
+        const result = await Promise.race([fetchLatestBaileysVersion(), timeoutPromise]);
+
+        if (Array.isArray(result?.version) && result.version.length === 3) {
+          resolvedWhatsAppVersion = result.version;
+          if (result.error) {
+            logger.warn('Versi terbaru WhatsApp Web tidak dapat diambil; memakai versi bawaan Baileys: '
+              + result.version.join('.') + '. Detail: ' + (result.error?.message ?? String(result.error)));
+          } else {
+            logger.info('Menggunakan versi WhatsApp Web: ' + result.version.join('.'));
+          }
+        } else {
+          logger.warn('Respons versi WhatsApp Web tidak valid; memakai versi bawaan Baileys.');
+        }
+      } catch (error) {
+        logger.warn('Pengambilan versi WhatsApp Web gagal/timeout; memakai versi bawaan Baileys. '
+          + (error?.message ?? String(error)));
+      } finally {
+        if (timeout) clearTimeout(timeout);
+        // Resolve only once per process. Reconnect must not depend on a new
+        // external GitHub fetch every time the WhatsApp socket is recreated.
+        versionResolutionAttempted = true;
       }
-    } catch (error) {
-      logger.warn('Gagal mengambil versi Baileys = ' + (error?.message ?? String(error)));
+
+      return resolvedWhatsAppVersion;
+    })();
+
+    versionResolutionPromise = pending;
+    try {
+      return await pending;
+    } finally {
+      if (versionResolutionPromise === pending) versionResolutionPromise = null;
     }
-    logger.warn('Versi WhatsApp tidak berhasil diperbarui; Baileys akan menggunakan versi bawaannya.');
-    return undefined;
   }
 
   function renderQr(qr) {
@@ -151,6 +201,15 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
 
     if (connection === 'open') {
       reconnectAttempt = 0;
+      const diagnostics = socketDiagnostics.get(currentSocket);
+      if (diagnostics) {
+        diagnostics.openedAt = Date.now();
+        logger.info('Diagnostik keep-alive WhatsApp aktif.', {
+          socketGeneration: diagnostics.generation,
+          keepAliveIntervalMs: WHATSAPP_KEEP_ALIVE_INTERVAL_MS,
+          keepAliveTimeoutMs: WHATSAPP_KEEP_ALIVE_TIMEOUT_MS,
+        });
+      }
       logger.info('Terhubung, SkyVerse siap digunakan.');
       return;
     }
@@ -163,6 +222,22 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
     }
 
     const statusCode = getDisconnectStatus(lastDisconnect?.error);
+    const diagnostics = socketDiagnostics.get(currentSocket);
+    if (diagnostics) {
+      const now = Date.now();
+      logger.warn('Diagnostik transport WhatsApp saat koneksi ditutup.', {
+        socketGeneration: diagnostics.generation,
+        statusCode,
+        socketAgeMs: Math.max(0, now - diagnostics.createdAt),
+        connectedDurationMs: diagnostics.openedAt ? Math.max(0, now - diagnostics.openedAt) : null,
+        lastInboundFrameAgoMs: diagnostics.lastInboundFrameAt
+          ? Math.max(0, now - diagnostics.lastInboundFrameAt) : null,
+        inboundFrameCount: diagnostics.inboundFrameCount,
+        webSocketState: getWebSocketTransportState(currentSocket.ws),
+        webSocketCloseCode: diagnostics.webSocketCloseCode,
+        reconnectAttempt,
+      });
+    }
     logger.warn('Detail penutupan koneksi WhatsApp: ' + describeDisconnect(lastDisconnect?.error, statusCode));
     const statusSuffix = statusCode ? ' (kode ' + statusCode + ')' : '';
     socket = null;
@@ -234,6 +309,7 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
         keys: makeCacheableSignalKeyStore(state.keys, baileysLogger),
       },
       browser: Browsers.ubuntu('Chrome'),
+      keepAliveIntervalMs: WHATSAPP_KEEP_ALIVE_INTERVAL_MS,
       printQRInTerminal: false,
       logger: baileysLogger,
       markOnlineOnConnect: false,
@@ -247,6 +323,27 @@ export function createWhatsAppConnection({ config, logger, onSocket, onPairingCo
     currentSocket.skyverseCacheMessage = cacheStoredMessage;
     currentSocket.skyverseIsSoundSticker = (key) => recentMessageCache.isSoundSticker(key);
     socket = currentSocket;
+
+    const diagnostics = {
+      generation: ++socketGeneration,
+      createdAt: Date.now(),
+      openedAt: null,
+      lastInboundFrameAt: null,
+      inboundFrameCount: 0,
+      webSocketCloseCode: null,
+    };
+    socketDiagnostics.set(currentSocket, diagnostics);
+    const transport = currentSocket.ws;
+    if (typeof transport?.on === 'function') {
+      transport.on('message', () => {
+        diagnostics.lastInboundFrameAt = Date.now();
+        diagnostics.inboundFrameCount += 1;
+      });
+      transport.on('close', (code) => {
+        const parsedCode = Number(code);
+        diagnostics.webSocketCloseCode = Number.isFinite(parsedCode) ? parsedCode : null;
+      });
+    }
 
     currentSocket.ev.on('creds.update', async () => {
       // Status 515 can invalidate the socket before the final credential update
