@@ -114,6 +114,8 @@ try {
   assert.equal(premium.isActive('6281111111111@s.whatsapp.net', now + DAY + 1), false);
   assert.equal(repositories.users.get('6281111111111@s.whatsapp.net').is_premium, 0);
 
+  const closedSocketMember = premium.grant('6281111111122', '1d', 'owner@s.whatsapp.net', now);
+  assert.equal(closedSocketMember.ok, true);
   const closedSocketSends = [];
   const closedSocketResult = await premium.processNotifications({
     ws: { isOpen: false },
@@ -121,6 +123,8 @@ try {
   }, now + DAY + 1);
   assert.equal(closedSocketSends.length, 0, 'A closed Baileys WebSocketClient must not receive premium notifications.');
   assert.equal(closedSocketResult.expiryNotified, 0, 'Closed-socket notifications must remain pending.');
+  assert.equal(database.get('SELECT expired_notified_at FROM premium_memberships WHERE jid=?', ['6281111111122@s.whatsapp.net']).expired_notified_at, null,
+    'An expired notification must remain pending when Baileys transport is closed.');
 
   assert.equal(resolveMenuCategory('premium'), 'premium');
   assert.equal(resolveMenuCategory('Premium'), 'premium');
