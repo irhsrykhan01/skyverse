@@ -20,7 +20,7 @@ const DEFAULT_BADWORDS = Object.freeze([
 ]);
 const DEFAULT_BADWORD_SET = new Set(DEFAULT_BADWORDS);
 const LEET_MAP = Object.freeze({ '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '8': 'b', '@': 'a', '$': 's' });
-const LINK_PATTERN = /(?:https?:\/\/|www\.|(?:chat\.)?whatsapp\.com\/|wa\.me\/|(?:t\.me|telegram\.me)\/|discord\.gg\/|(?:[a-z0-9-]{1,63}\.){1,10}(?:com|net|org|id|co|io|me|gg|xyz|info|biz|app|dev|site|online|store|top|link|tv)(?:[/:?#]|\b))/i;
+const LINK_PATTERN = /(?:https?:\/\/|www\.|(?:chat\.)?whatsapp\.com\/|wa\.me\/|(?:t\.me|telegram\.me)\/|discord\.gg\/|(?:[a-z0-9-]{1,63}\.){1,10}[a-z]{2,63}(?:[/:?#]|\b))/i;
 
 function normalizeWord(value) {
   return String(value ?? '').normalize('NFKC').trim().toLocaleLowerCase('id-ID').replace(/\s+/g, ' ');
