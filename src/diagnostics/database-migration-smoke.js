@@ -37,9 +37,15 @@ try {
   assert.equal(database.get('SELECT COUNT(*) AS count FROM transaction_probe').count, 0,
     'A failed transaction must roll back every write.');
 
+  let asyncCallbackInvoked = false;
   assert.throws(() => database.transaction(async () => {
+    asyncCallbackInvoked = true;
+    await Promise.resolve();
     database.exec('INSERT INTO transaction_probe (value) VALUES (?)', ['async-write']);
   }), /synchronous/);
+  await Promise.resolve();
+  assert.equal(asyncCallbackInvoked, false,
+    'Native async transaction callbacks must be rejected before their body can schedule out-of-transaction writes.');
   assert.equal(database.get('SELECT COUNT(*) AS count FROM transaction_probe').count, 0,
     'An asynchronous callback must not be accepted as a completed transaction.');
 
