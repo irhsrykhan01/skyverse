@@ -60,6 +60,7 @@ export function createPremiumService({ database, repositories, logger = console 
     database.exec('ALTER TABLE premium_memberships ADD COLUMN expired_notified_at INTEGER');
   }
   database.exec('CREATE INDEX IF NOT EXISTS idx_premium_status_expiry ON premium_memberships(status, expires_at)');
+  database.exec('CREATE INDEX IF NOT EXISTS idx_premium_expired_notifications ON premium_memberships(status, expired_notified_at, jid)');
   database.exec(`
     CREATE TABLE IF NOT EXISTS premium_history (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -173,10 +174,12 @@ export function createPremiumService({ database, repositories, logger = console 
     return { ok: true, membership: getByJid(target.jid, now) };
   }
 
+  const MAINTENANCE_BATCH_SIZE = 50;
+
   function expire(now = Date.now()) {
     const due = database.all(
-      'SELECT jid,number,expires_at FROM premium_memberships WHERE status=\'active\' AND expires_at IS NOT NULL AND expires_at<=?',
-      [now],
+      'SELECT jid,number,expires_at FROM premium_memberships WHERE status=\'active\' AND expires_at IS NOT NULL AND expires_at<=? ORDER BY expires_at ASC LIMIT ?',
+      [now, MAINTENANCE_BATCH_SIZE],
     );
     if (!due.length) return [];
     database.transaction(() => {
@@ -190,13 +193,22 @@ export function createPremiumService({ database, repositories, logger = console 
   }
 
   function dueNotifications(now = Date.now()) {
+    const oneHourFromNow = now + 60 * 60 * 1000;
+    const oneDayFromNow = now + DAY;
     const rows = database.all(
       `SELECT jid,number,expires_at,notified_24h_at,notified_1h_at
        FROM premium_memberships
-       WHERE status='active' AND expires_at IS NOT NULL AND expires_at>?
-         AND ((expires_at-?<=86400000 AND expires_at-?>3600000 AND notified_24h_at IS NULL)
-           OR (expires_at-?<=3600000 AND notified_1h_at IS NULL))`,
-      [now, now, now, now],
+       WHERE status='active'
+         AND expires_at IS NOT NULL
+         AND expires_at>?
+         AND expires_at<=?
+         AND (
+           (expires_at>? AND notified_24h_at IS NULL)
+           OR (expires_at<=? AND notified_1h_at IS NULL)
+         )
+       ORDER BY expires_at ASC
+       LIMIT ?`,
+      [now, oneDayFromNow, oneHourFromNow, oneHourFromNow, MAINTENANCE_BATCH_SIZE],
     );
     return rows.map((row) => {
       const remaining = Number(row.expires_at) - now;
@@ -261,7 +273,8 @@ export function createPremiumService({ database, repositories, logger = console 
         }
       }
       const expiredPending = database.all(
-        "SELECT jid FROM premium_memberships WHERE status='expired' AND expired_notified_at IS NULL",
+        "SELECT jid FROM premium_memberships WHERE status='expired' AND expired_notified_at IS NULL ORDER BY updated_at ASC LIMIT ?",
+        [MAINTENANCE_BATCH_SIZE],
       );
       let expiryNotified = 0;
       for (const row of expiredPending) {
