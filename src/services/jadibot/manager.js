@@ -52,6 +52,7 @@ export function createJadibotManager({
   let removingAll = false;
   let restorePromise = null;
   let stopped = false;
+  let stopPromise = null;
 
   function authPathFor(number) {
     return resolveJadibotAuthPath(number, config.authPath);
@@ -384,6 +385,7 @@ export function createJadibotManager({
   }
 
   async function stopAll() {
+    if (stopPromise) return stopPromise;
     if (stopped) {
       await Promise.allSettled([...pendingAdds.values()]);
       if (restorePromise) await restorePromise.catch(() => {});
@@ -393,12 +395,20 @@ export function createJadibotManager({
     for (const rejectCode of pendingAddRejectors.values()) {
       rejectCode(new Error('JadiBot manager dihentikan sebelum pairing selesai.'));
     }
-    const current = [...sessions.values()];
-    sessions.clear();
-    await Promise.allSettled(current.map((session) => session.connection.stop()));
-    if (restorePromise) await restorePromise.catch(() => {});
-    await Promise.allSettled([...pendingAdds.values()]);
-    primarySocket = null;
+    const pending = (async () => {
+      const current = [...sessions.values()];
+      sessions.clear();
+      await Promise.allSettled(current.map((session) => session.connection.stop()));
+      if (restorePromise) await restorePromise.catch(() => {});
+      await Promise.allSettled([...pendingAdds.values()]);
+      primarySocket = null;
+    })();
+    let wrapped;
+    wrapped = pending.finally(() => {
+      if (stopPromise === wrapped) stopPromise = null;
+    });
+    stopPromise = wrapped;
+    return wrapped;
   }
 
   return Object.freeze({
