@@ -57,6 +57,32 @@ try {
   assert.equal(revoked.ok, true);
   assert.equal(repositories.users.get('6289876543210@s.whatsapp.net').is_premium, 0);
 
+  // Premium maintenance queries must use bounded batches and preserve 24h/1h semantics.
+  const boundary24h = premium.grant('6281111111112', '1d', 'owner@s.whatsapp.net', now);
+  const boundary1h = premium.grant('6281111111113', '1d', 'owner@s.whatsapp.net', now);
+  assert.equal(boundary24h.ok, true);
+  assert.equal(boundary1h.ok, true);
+  assert.equal(premium.dueNotifications(now + DAY - 2 * 60 * 60 * 1000)
+    .some((item) => item.number === '6281111111112' && item.kind === '24h'), true);
+  assert.equal(premium.dueNotifications(now + DAY - 30 * 60 * 1000)
+    .some((item) => item.number === '6281111111113' && item.kind === '1h'), true);
+
+  const bulkNow = now + 20 * DAY;
+  database.exec('BEGIN');
+  for (let index = 0; index < 125; index += 1) {
+    const jid = `bulk-expired-${index}@s.whatsapp.net`;
+    database.exec(
+      `INSERT INTO premium_memberships
+       (jid,number,status,started_at,expires_at,created_at,updated_at)
+       VALUES (?,?, 'active', ?, ?, ?, ?)`,
+      [jid, String(6285000000000 + index), bulkNow - 2 * DAY, bulkNow - DAY, bulkNow - DAY, bulkNow - DAY],
+    );
+  }
+  database.exec('COMMIT');
+  assert.equal(premium.expire(bulkNow).length, 50, 'expire must process a bounded batch');
+  assert.equal(premium.expire(bulkNow).length, 50, 'expire must continue in the next batch');
+  assert.equal(premium.expire(bulkNow).length, 25, 'expire must finish the remaining batch');
+
   const expiring = premium.grant('6281111111111', '1d', 'owner@s.whatsapp.net', now);
   assert.equal(expiring.ok, true);
   const notifications = premium.dueNotifications(now + DAY - 30 * 60 * 1000);
