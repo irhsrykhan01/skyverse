@@ -105,13 +105,20 @@ try {
 
   let pairingStartedResolve;
   const pairingStarted = new Promise((resolvePromise) => { pairingStartedResolve = resolvePromise; });
+  let childEngineStopped = false;
   const shutdownManager = createJadibotManager({
     config: { authPath: './sessions/whatsapp', whatsappLogLevel: 'silent' },
     logger,
-    createChildEngine: () => ({ attach() {} }),
+    createChildEngine: () => ({
+      attach() {},
+      stop: async () => { childEngineStopped = true; },
+    }),
     connectionFactory: () => ({
       start: async () => { pairingStartedResolve(); },
-      stop: async () => {},
+      stop: async () => {
+        assert.equal(childEngineStopped, true,
+          'JadiBot message engine must drain before its WhatsApp socket closes.');
+      },
     }),
   });
   const pendingAdd = shutdownManager.add('447700900124', '6280000000000@s.whatsapp.net')
@@ -121,6 +128,7 @@ try {
   const shutdownError = await pendingAdd;
   await shutdown;
   assert.match(shutdownError?.message ?? '', /dihentikan/i);
+  assert.equal(childEngineStopped, true, 'Child engine must stop before the child connection.');
   const shutdownManifest = JSON.parse(await readFile(join(temporaryRoot, 'sessions', 'jadibot', 'instances.json'), 'utf8'));
   assert.ok(shutdownManifest.sessions.some((item) => item.number === '447700900124'),
     'Shutdown during pairing must preserve the manifest entry and auth directory for recovery.');
