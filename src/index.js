@@ -21,6 +21,7 @@ import { createLogger } from './utils/logger.js';
 import { reportError } from './utils/error-handler.js';
 import { acquireProcessLock } from './utils/process-lock.js';
 import { createEventLoopMonitor } from './diagnostics/event-loop-monitor.js';
+import { getAttpRenderStats } from './platform/whatsapp/attp-canvas.js';
 const logger = createLogger(config.logLevel);
 const identity = createIdentity({ config });
 const providers = createProviderManager(config);
@@ -147,6 +148,8 @@ async function main() {
     getContext: () => {
       const engineStats = messageEngine.getRuntimeStats();
       const databaseStats = database.getStatus();
+      const sbeStats = sbe.getStatus();
+      const attpStats = getAttpRenderStats();
       return {
         whatsappSocketPresent: Boolean(whatsapp.socket),
         whatsappSocketState: whatsapp.socket?.getStatus?.() ?? null,
@@ -161,6 +164,15 @@ async function main() {
         databaseLastSnapshotBytes: databaseStats.lastSnapshotBytes,
         databaseSlowSyncOperationCount: databaseStats.slowSyncOperationCount,
         databaseLastSlowSyncOperation: databaseStats.lastSlowSyncOperation,
+        sbeBackupInProgress: sbeStats.inProgress,
+        sbeBackupIntervalMs: sbeStats.intervalMs,
+        sbeLastBackupAt: sbeStats.lastBackupAt,
+        attpRenderCount: attpStats.renderCount,
+        attpLastRenderDurationMs: attpStats.durationMs,
+        attpLastRenderFrameCount: attpStats.frameCount,
+        attpLastRenderOutputBytes: attpStats.outputBytes,
+        attpLastRenderInputLength: attpStats.inputLength,
+        attpLastRenderAt: attpStats.completedAt,
       };
     },
   });
