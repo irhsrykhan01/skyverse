@@ -144,7 +144,25 @@ async function main() {
   });
   const runtimeMonitor = createEventLoopMonitor({
     logger,
-    getContext: () => ({ whatsappSocketPresent: Boolean(whatsapp.socket) }),
+    getContext: () => {
+      const engineStats = messageEngine.getRuntimeStats();
+      const databaseStats = database.getStatus();
+      return {
+        whatsappSocketPresent: Boolean(whatsapp.socket),
+        whatsappSocketState: whatsapp.socket?.getStatus?.() ?? null,
+        activeMessageWorkers: engineStats.activeWorkers,
+        pendingMessages: engineStats.pendingMessages,
+        queuedChats: engineStats.queuedChats,
+        mediaActiveProcesses: engineStats.media?.active ?? null,
+        mediaWaitingProcesses: engineStats.media?.waiting ?? null,
+        databaseDirty: databaseStats.dirty,
+        databaseFlushInProgress: databaseStats.flushInProgress,
+        databaseLastSnapshotExportMs: databaseStats.lastSnapshotExportMs,
+        databaseLastSnapshotBytes: databaseStats.lastSnapshotBytes,
+        databaseSlowSyncOperationCount: databaseStats.slowSyncOperationCount,
+        databaseLastSlowSyncOperation: databaseStats.lastSlowSyncOperation,
+      };
+    },
   });
   lifecycle = createLifecycle({ logger, whatsapp, database, jadibotManager, sbe, runtimeMonitor });
 
