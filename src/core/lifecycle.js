@@ -55,7 +55,7 @@ export function createLifecycle({ logger, whatsapp, database, jadibotManager, sb
             try {
               await database?.close?.();
             } finally {
-              logger.info(\`SkyVerse shutting down (\${signal})\`);
+              logger.info(`SkyVerse shutting down (${signal})`);
             }
           }
         }
