@@ -745,6 +745,12 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const messageId = message.key?.id;
     const senderJid = resolveSenderJid(message, socket);
     if (!chatId || !messageId || STATUS_JIDS.has(chatId) || (message.key?.fromMe && !isChannelChat)) return;
+    if (isGroupChat && !senderJid) {
+      logger.warn('Group message ignored because Baileys did not provide a participant identity.', {
+        chatId, messageId,
+      });
+      return;
+    }
     const dedupKey = createIngressDeduplicationKey({
       primaryRuntime,
       instanceNumber,
