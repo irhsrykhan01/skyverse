@@ -64,6 +64,14 @@ export function createJadibotManager({
     return pending;
   }
 
+  async function stopSessionRuntime(session) {
+    try {
+      await session?.childEngine?.stop?.({ drainMedia: false });
+    } finally {
+      await session?.connection?.stop?.();
+    }
+  }
+
   async function persistManifest() {
     await mkdir(root, { recursive: true });
     const temporaryPath = manifestPath + '.' + process.pid + '.' + randomUUID() + '.tmp';
@@ -322,11 +330,13 @@ export function createJadibotManager({
 
     if (session) {
       sessions.delete(number);
-      await session.connection.stop().catch((error) => {
-        logger.warn('Gagal menghentikan koneksi JadiBot saat penghapusan.', {
+      try {
+        await stopSessionRuntime(session);
+      } catch (error) {
+        logger.warn('Gagal menghentikan runtime JadiBot saat penghapusan.', {
           number, error: error?.message ?? String(error),
         });
-      });
+      }
     }
 
     const authPath = authPathFor(number);
@@ -358,9 +368,7 @@ export function createJadibotManager({
         sessions.clear();
         return { previousEntries: currentEntries, previousSessions: currentSessions };
       });
-      await Promise.allSettled(previousSessions.map(async ([, session]) => {
-        await session.connection.stop();
-      }));
+      await Promise.allSettled(previousSessions.map(([, session]) => stopSessionRuntime(session)));
 
       const managedNumbers = new Set([
         ...previousEntries.map(([number]) => number),
@@ -398,7 +406,7 @@ export function createJadibotManager({
     const pending = (async () => {
       const current = [...sessions.values()];
       sessions.clear();
-      await Promise.allSettled(current.map((session) => session.connection.stop()));
+      await Promise.allSettled(current.map((session) => stopSessionRuntime(session)));
       if (restorePromise) await restorePromise.catch(() => {});
       await Promise.allSettled([...pendingAdds.values()]);
       primarySocket = null;
