@@ -40,7 +40,7 @@ const monitor = createEventLoopMonitor({
       disconnect() { observerDisconnected = true; },
     };
   },
-  getEventLoopUtilization: (previous, current) => previous
+  getEventLoopUtilization: (current, previous) => previous
     ? { idle: 30, active: 10, utilization: 0.25 }
     : { idle: 0, active: 0, utilization: 0 },
   getMemoryUsage: () => ({ rss: 1000, heapUsed: 500, external: 300, arrayBuffers: 200 }),
