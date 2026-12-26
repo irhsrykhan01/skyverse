@@ -63,12 +63,12 @@ export class EconomyManager {
     this.database.transaction(() => {
       const user = this.database.get('SELECT coins FROM users WHERE jid=?', [id]);
       if (!user) throw new Error('Economy user not found: ' + id);
+      const currentBalance = Number(user.coins);
       const income = reserveDailyIncome(this.database, id, value, now, currentBalance);
       if (!income.ok) {
-        result = { ...income, balance: Number(user.coins) || 0, added: 0 };
+        result = { ...income, balance: Number.isSafeInteger(currentBalance) ? currentBalance : 0, added: 0 };
         return;
       }
-      const currentBalance = Number(user.coins);
       const balance = currentBalance + income.amount;
       if (!Number.isSafeInteger(currentBalance) || currentBalance < 0
         || !Number.isSafeInteger(balance) || balance > MAX_COIN_BALANCE) {
