@@ -199,7 +199,7 @@ try {
   });
   assert.match(walletReply[0], /PENDAPATAN HARIAN/i);
   assert.match(walletReply[0], /Fee: 5%/);
-  assert.match(walletReply[0], /100–5\.000 Coin/);
+  assert.match(walletReply[0], /100–5\.000 🪙/);
 
   const historyReply = [];
   await transactionsCommand.execute({
