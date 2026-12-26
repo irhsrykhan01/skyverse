@@ -197,7 +197,7 @@ try {
     message: { pushName: 'Transfer Sender' },
     reply: async (message) => walletReply.push(message),
   });
-  assert.match(walletReply[0], /Pendapatan harian/);
+  assert.match(walletReply[0], /PENDAPATAN HARIAN/i);
   assert.match(walletReply[0], /Fee: 5%/);
   assert.match(walletReply[0], /100–5\.000 Coin/);
 
