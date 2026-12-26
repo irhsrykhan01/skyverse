@@ -1193,6 +1193,7 @@ try {
   assert(economy.refundLimit(p1, staleDailyReceipt), 'A stale daily reservation was not closed after reset.');
   assert(economyDatabase.get('SELECT daily_limit FROM economy_wallets WHERE user_jid=?', [p1]).daily_limit === 9, 'A stale daily limit refund increased the new allowance.');
   assert(economy.buyLimit(p1, 5).ok, 'Limit shop purchase failed.');
+  assert(economy.addCoins(p1, 100, 'smoke:transfer-funding').ok, 'Transfer fixture funding failed.');
   assert(economy.transfer(p1, p2, 100).ok, 'Coin transfer failed.');
 
   const raceSender = 'smoke-transfer-race@s.whatsapp.net';
