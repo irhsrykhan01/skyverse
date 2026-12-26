@@ -32,6 +32,7 @@ import {
 import { renderTicTacToe } from '../platform/whatsapp/tictactoe-canvas.js';
 import { getAttpRenderStats, renderAttpFrames } from '../platform/whatsapp/attp-canvas.js';
 import { economyDefaults, EconomyManager } from '../economy/manager.js';
+import { getEconomyDay } from '../economy/config.js';
 import { normalizePhoneNumber, createIdentity } from '../security/identity.js';
 import { createRichMessage, htmlToText, sendRichMessage, encodeRichResponseMessage } from '../platform/whatsapp/rich.js';
 import { normalizeMessageContent, proto } from '@whiskeysockets/baileys';
