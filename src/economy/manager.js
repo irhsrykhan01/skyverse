@@ -11,7 +11,18 @@ const DAILY_REWARDS = ECONOMY_CONFIG.income.daily.rewardsByStreak;
 const SHOP = ECONOMY_CONFIG.spending.shop.limitItems;
 const GAME_REWARDS = ECONOMY_CONFIG.income.games.rewards;
 const todayWIB = getEconomyDay;
-const validInt = (value) => Number.isSafeInteger(Number(value)) ? Math.floor(Number(value)) : 0;
+const validInt = (value) => {
+  if (typeof value === 'number') return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+  if (typeof value !== 'string' || !/^\\d+$/.test(value.trim())) return 0;
+  const parsed = Number(value.trim());
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
+};
+const normalizeAccountJid = (value) => {
+  if (typeof value !== 'string') return '';
+  const match = value.trim().toLowerCase().match(/^([^@\\s]+)@([^@\\s]+)$/);
+  return match ? `${match[1].split(':')[0]}@${match[2]}` : '';
+};
+const isTransferJid = (value) => /^[^@\\s]+@(s\\.whatsapp\\.net|lid|hosted\\.lid)$/i.test(String(value ?? '').trim());
 const MAX_COIN_BALANCE = ECONOMY_CONFIG.limits.maxCoinBalance;
 const GROUP_MEMBER_TOUCH_INTERVAL_MS = 60_000;
 const MAX_GROUP_MEMBER_TOUCH_CACHE = 20_000;
@@ -312,21 +323,69 @@ export class EconomyManager {
     return result;
   }
   transfer(from, to, amount, options = {}) {
-    this.ensureUser(from, options); this.ensureUser(to);
     const value = validInt(amount);
-    if (from === to || value < 100 || value > 5000) return { ok: false, reason: 'amount' };
+    if (!isTransferJid(from) || !isTransferJid(to)) return { ok: false, reason: 'recipient' };
+    if (value < ECONOMY_CONFIG.spending.transfer.minAmount
+      || value > ECONOMY_CONFIG.spending.transfer.maxAmount) return { ok: false, reason: 'amount' };
+
+    const normalizeList = (items) => (Array.isArray(items) ? items : [items])
+      .map(normalizeAccountJid).filter(Boolean);
+    const senderAliases = new Set([from, ...normalizeList(options.senderAliases)].map(normalizeAccountJid).filter(Boolean));
+    const recipientCandidates = [...new Set([to, ...normalizeList(options.recipientAliases)]
+      .map(normalizeAccountJid).filter(Boolean))];
+    if (recipientCandidates.some((jid) => senderAliases.has(jid))) return { ok: false, reason: 'self' };
+
+    const botAliases = new Set([
+      ...normalizeList(options.botJid),
+      ...normalizeList(options.botAliases),
+    ]);
+    if (recipientCandidates.some((jid) => botAliases.has(jid))) return { ok: false, reason: 'bot' };
+
+    const feeRate = Number(ECONOMY_CONFIG.spending.transfer.feeRate);
+    if (!Number.isFinite(feeRate) || feeRate < 0 || feeRate >= 1) {
+      throw new RangeError('Transfer fee configuration is invalid.');
+    }
+    const fee = ECONOMY_CONFIG.spending.transfer.feeRounding === 'ceil'
+      ? Math.ceil(value * feeRate)
+      : Math.round(value * feeRate);
+    const totalDebit = value + fee;
+    if (!Number.isSafeInteger(fee) || fee < 0 || !Number.isSafeInteger(totalDebit)) {
+      return { ok: false, reason: 'amount' };
+    }
+
+    this.ensureUser(from, options);
+    let receiver = null;
+    for (const candidate of recipientCandidates) {
+      const existing = this.database.get('SELECT jid,is_bot,coins FROM users WHERE jid=?', [candidate]);
+      if (existing?.is_bot) return { ok: false, reason: 'bot' };
+      if (existing) { receiver = existing; break; }
+    }
+    if (!receiver) {
+      const rawRecipient = recipientCandidates[0];
+      this.ensureUser(rawRecipient);
+      receiver = this.database.get('SELECT jid,is_bot,coins FROM users WHERE jid=?', [rawRecipient]);
+    }
+    if (!receiver || receiver.is_bot) return { ok: false, reason: 'recipient' };
+    const recipientJid = receiver.jid;
+
     let result;
     this.database.transaction(() => {
       const sender = this.database.get('SELECT coins FROM users WHERE jid=?', [from]);
-      const receiver = this.database.get('SELECT coins FROM users WHERE jid=?', [to]);
-      const balance = Number(sender.coins) || 0;
-      const receiverBalanceBefore = Number(receiver.coins) || 0;
-      if (!Number.isSafeInteger(balance) || !Number.isSafeInteger(receiverBalanceBefore)) {
-        result = { ok: false, reason: 'balance_limit', balance };
+      const currentReceiver = this.database.get('SELECT coins,is_bot FROM users WHERE jid=?', [recipientJid]);
+      if (!sender || !currentReceiver) { result = { ok: false, reason: 'recipient' }; return; }
+      if (currentReceiver.is_bot) { result = { ok: false, reason: 'bot' }; return; }
+      const balance = Number(sender.coins);
+      const receiverBalanceBefore = Number(currentReceiver.coins);
+      if (!Number.isSafeInteger(balance) || balance < 0
+        || !Number.isSafeInteger(receiverBalanceBefore) || receiverBalanceBefore < 0) {
+        result = { ok: false, reason: 'balance_limit', balance: Number.isSafeInteger(balance) ? balance : 0 };
         return;
       }
-      if (balance < value) { result = { ok: false, reason: 'funds', balance }; return; }
-      const senderBalance = balance - value;
+      if (balance < totalDebit) {
+        result = { ok: false, reason: 'funds', balance, amount: value, fee, totalDebit };
+        return;
+      }
+      const senderBalance = balance - totalDebit;
       const receiverBalance = receiverBalanceBefore + value;
       if (!Number.isSafeInteger(receiverBalance) || receiverBalance > MAX_COIN_BALANCE) {
         result = { ok: false, reason: 'recipient_balance_limit', balance };
@@ -334,10 +393,22 @@ export class EconomyManager {
       }
       const now = Date.now();
       this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [senderBalance, now, from]);
-      this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [receiverBalance, now, to]);
-      this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?, 'transfer_out', ?, ?, ?, ?)", [from, value, senderBalance, to, now]);
-      this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?, 'transfer_in', ?, ?, ?, ?)", [to, value, receiverBalance, from, now]);
-      result = { ok: true, balance: senderBalance };
+      this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [receiverBalance, now, recipientJid]);
+      this.database.exec(
+        "INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?, 'transfer_out', ?, ?, ?, ?)",
+        [from, value, senderBalance, recipientJid, now],
+      );
+      if (fee > 0) {
+        this.database.exec(
+          "INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?, 'transfer_fee', ?, ?, ?, ?)",
+          [from, fee, senderBalance, 'transfer:fee:5%', now],
+        );
+      }
+      this.database.exec(
+        "INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?, 'transfer_in', ?, ?, ?, ?)",
+        [recipientJid, value, receiverBalance, from, now],
+      );
+      result = { ok: true, amount: value, fee, totalDebit, balance: senderBalance, recipientJid };
     });
     return result;
   }

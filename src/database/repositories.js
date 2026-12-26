@@ -1,6 +1,13 @@
 import { normalizePhoneNumber } from '../security/identity.js';
 import { reserveDailyIncome } from '../economy/income.js';
 
+function parseSafeInteger(value) {
+  if (typeof value === 'number') return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  if (typeof value !== 'string' || !/^\\d+$/.test(value.trim())) return null;
+  const parsed = Number(value.trim());
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
 function phoneFromJid(phoneJid) {
   if (!phoneJid) return null;
   const raw = String(phoneJid).trim();
@@ -178,7 +185,7 @@ export function createRepositories(database) {
   }
 
   function creditEconomy({ userJid, amount, reason = 'credit', at = Date.now() }) {
-    const value = Math.floor(Number(amount));
+    const value = parseSafeInteger(amount);
     let balance = 0;
     let ok = false;
     database.transaction(() => {
@@ -272,7 +279,7 @@ export function createRepositories(database) {
   }
 
   function claimEconomy({ userJid, amount, now, cooldownMs, reason = 'claim' }) {
-    const value = Math.max(0, Math.floor(Number(amount) || 0));
+    const value = parseSafeInteger(amount);
     let result = null;
     database.transaction(() => {
       const user = getUser(userJid);
@@ -302,10 +309,15 @@ export function createRepositories(database) {
   }
 
   function logEconomyTransaction({ userJid, type, amount, balanceAfter, reason = null, at = Date.now() }) {
+    const value = parseSafeInteger(amount);
+    const nextBalance = parseSafeInteger(balanceAfter);
+    if (!userJid || !type || value === null || value < 0 || nextBalance === null || nextBalance < 0) {
+      throw new TypeError('Economy transaction amount or balance is invalid.');
+    }
     database.exec(
       `INSERT INTO economy_transactions (user_jid, type, amount, balance_after, reason, created_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
-      [userJid, type, Math.floor(Number(amount) || 0), Math.max(0, Math.floor(Number(balanceAfter) || 0)), reason, at],
+      [userJid, type, value, nextBalance, reason, at],
     );
   }
 
@@ -389,7 +401,7 @@ export function createRepositories(database) {
   }
 
   function addGameScore(userJid, game, points = 10, now = Date.now()) {
-    const value = Math.floor(Number(points));
+    const value = parseSafeInteger(points);
     if (!userJid || !game || !Number.isSafeInteger(value) || value < 1) {
       throw new TypeError('Skor game tidak valid.');
     }
@@ -408,8 +420,8 @@ export function createRepositories(database) {
   }
 
   function completeGameWin({ chatId, messageId, userJid, points = 10, reward = 0, now = Date.now() }) {
-    const scoreValue = Math.floor(Number(points));
-    const rewardValue = Math.floor(Number(reward));
+    const scoreValue = parseSafeInteger(points);
+    const rewardValue = parseSafeInteger(reward);
     if (!chatId || !messageId || (userJid && (!Number.isSafeInteger(scoreValue) || scoreValue < 1))
       || !Number.isSafeInteger(rewardValue) || rewardValue < 0) {
       throw new TypeError('Data penyelesaian game tidak valid.');

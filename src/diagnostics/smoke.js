@@ -1194,7 +1194,27 @@ try {
   assert(economyDatabase.get('SELECT daily_limit FROM economy_wallets WHERE user_jid=?', [p1]).daily_limit === 9, 'A stale daily limit refund increased the new allowance.');
   assert(economy.buyLimit(p1, 5).ok, 'Limit shop purchase failed.');
   assert(economy.addCoins(p1, 100, 'smoke:transfer-funding').ok, 'Transfer fixture funding failed.');
-  assert(economy.transfer(p1, p2, 100).ok, 'Coin transfer failed.');
+  const feeTransfer = economy.transfer(p1, p2, 100);
+  assert(feeTransfer.ok && feeTransfer.fee === 5 && feeTransfer.totalDebit === 105,
+    'Transfer must charge a 5% fee in addition to the recipient amount.');
+  nodeAssert.equal(economy.getWallet(p1).coins, feeTransfer.balance, 'Transfer sender balance must include the fee deduction.');
+  nodeAssert.equal(economy.getWallet(p2).coins, 205, 'Recipient must receive the requested amount without the fee.');
+  for (const invalidAmount of [100.5, -100, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, '100.5', '-100', 'NaN']) {
+    assert(!economy.transfer(p1, p2, invalidAmount).ok, 'Transfer accepted an invalid amount: ' + String(invalidAmount));
+  }
+  assert(economy.transfer(p1, p1, 100).reason === 'self', 'Transfer to the same account must be rejected.');
+  const botAccount = 'skyverse-bot@s.whatsapp.net';
+  economyRepositories.users.upsert({ jid: botAccount, isBot: true });
+  assert(economy.transfer(p1, botAccount, 100).reason === 'bot', 'Transfer to a stored bot account must be rejected.');
+  assert(economy.transfer(p1, 'not-a-jid', 100).reason === 'recipient', 'Transfer to an invalid recipient JID must be rejected.');
+  assert(!economy.addCoins(p1, 12.5, 'smoke:invalid-decimal').ok, 'Economy manager must reject decimal credit amounts.');
+  assert(!economy.addCoins(p1, -12, 'smoke:invalid-negative').ok, 'Economy manager must reject negative credit amounts.');
+  assert(!economy.addCoins(p1, Number.MAX_SAFE_INTEGER + 1, 'smoke:invalid-overflow').ok, 'Economy manager must reject overflow credit amounts.');
+  assert(!economyRepositories.economy.credit({ userJid: p1, amount: 1.5 }).ok, 'Repository credit must reject decimal amounts.');
+  assert(!economyRepositories.economy.credit({ userJid: p1, amount: -1 }).ok, 'Repository credit must reject negative amounts.');
+  assert(!economyRepositories.economy.credit({ userJid: p1, amount: NaN }).ok, 'Repository credit must reject NaN amounts.');
+  assert(!economyRepositories.economy.credit({ userJid: p1, amount: Number.MAX_SAFE_INTEGER + 1 }).ok,
+    'Repository credit must reject overflow amounts.');
 
   const raceSender = 'smoke-transfer-race@s.whatsapp.net';
   const raceReceiver = 'smoke-transfer-target@s.whatsapp.net';
@@ -1203,12 +1223,12 @@ try {
   economyDatabase.exec('UPDATE users SET coins=0 WHERE jid=?', [raceSender]);
   assert(economy.addCoins(raceSender, 1000, 'smoke:transfer-race').ok, 'Transfer race sender funding failed.');
   const raceTransfers = Array.from({ length: 25 }, () => economy.transfer(raceSender, raceReceiver, 100));
-  nodeAssert.equal(raceTransfers.filter((entry) => entry.ok).length, 10, 'Concurrent-style transfers overspent the sender wallet.');
-  nodeAssert.equal(economy.getWallet(raceSender).coins, 0, 'Transfer race sender balance is inconsistent.');
-  nodeAssert.equal(economy.getWallet(raceReceiver).coins, 1100, 'Transfer race recipient balance is inconsistent.');
+  nodeAssert.equal(raceTransfers.filter((entry) => entry.ok).length, 9, 'Concurrent-style transfers overspent the sender wallet after applying fees.');
+  nodeAssert.equal(economy.getWallet(raceSender).coins, 55, 'Transfer race sender balance is inconsistent after fees.');
+  nodeAssert.equal(economy.getWallet(raceReceiver).coins, 1000, 'Transfer race recipient balance is inconsistent after fees.');
   nodeAssert.equal(
     economyDatabase.get("SELECT COUNT(*) AS count FROM economy_transactions WHERE user_jid=? AND type='transfer_out'", [raceSender]).count,
-    10,
+    9,
     'Transfer race ledger entries do not match successful transfers.',
   );
 
