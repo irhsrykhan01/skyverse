@@ -50,5 +50,18 @@ export function migrateEconomySchema(database) {
       }
       db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_economy_transactions_idempotency ON economy_transactions(idempotency_key) WHERE idempotency_key IS NOT NULL');
     },
+  }, {
+    id: 'economy.schema.v4.daily-income-ledger',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS economy_daily_income (
+          user_jid TEXT NOT NULL,
+          income_day TEXT NOT NULL,
+          amount INTEGER NOT NULL CHECK (amount >= 0),
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (user_jid, income_day)
+        )
+      `);
+    },
   }]);
 }

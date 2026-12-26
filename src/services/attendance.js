@@ -113,7 +113,7 @@ export function createAttendanceService({ database, economy, repositories }) {
       const paid = database.get("SELECT id FROM economy_transactions WHERE user_jid = ? AND type = 'credit' AND reason = ? LIMIT 1", [member.user_jid, reason]);
       if (paid) continue;
       const user = repositories.users.get(member.user_jid);
-      economy.addCoins(member.user_jid, amount, reason, { pushName: user?.push_name ?? null });
+      economy.addIncome(member.user_jid, amount, reason, { pushName: user?.push_name ?? null });
     }
     database.exec("UPDATE attendance_sessions SET status = 'closed', closed_at = COALESCE(closed_at, ?) WHERE id = ?", [Date.now(), id]);
     return { session: getSession(id), members };

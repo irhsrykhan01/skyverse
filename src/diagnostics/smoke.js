@@ -1131,6 +1131,7 @@ try {
   }
   assert(economy.getWallet(exhaustedLimitUser).limit === 0, 'Daily limit did not reach zero after ten heavy commands.');
   assert(!economy.consumeLimit(exhaustedLimitUser).ok, 'Heavy command was allowed after daily and bonus limits were exhausted.');
+  assert(economy.addCoins(exhaustedLimitUser, 100, 'smoke:shop-funding').ok, 'Limit shop fixture funding failed.');
   assert(economy.buyLimit(exhaustedLimitUser, 5).ok, 'Bonus limit purchase after daily exhaustion failed.');
   const purchasedLimitReceipt = economy.consumeLimit(exhaustedLimitUser);
   assert(purchasedLimitReceipt.ok && purchasedLimitReceipt.source === 'bonus', 'Purchased bonus limit was not used after daily allowance ran out.');
@@ -1139,6 +1140,22 @@ try {
   assert(spent.ok && spent.balance === 90, 'Economy debit contract failed.');
   const credit = economy.addCoins(p1, 10, 'smoke');
   assert(credit.ok && credit.added === 10 && credit.balance === 100, 'Economy credit contract failed.');
+  const sharedCapUser = 'smoke-shared-income-cap@s.whatsapp.net';
+  economy.getWallet(sharedCapUser);
+  const sharedCapNow = Date.now();
+  const sharedHourly = economy.claimHourly(sharedCapUser, sharedCapNow);
+  assert(sharedHourly.ok && sharedHourly.amount === 15, 'Hourly income did not enter the shared daily ledger.');
+  const sharedDaily = economy.claimDaily(sharedCapUser, sharedCapNow);
+  assert(sharedDaily.ok && sharedDaily.amount === 80, 'Daily income did not enter the shared daily ledger.');
+  const sharedAttendance = economy.addIncome(sharedCapUser, 12, 'attendance:smoke');
+  assert(sharedAttendance.ok && sharedAttendance.added === 12, 'Attendance income did not enter the shared daily ledger.');
+  assert(economy.createCode({ code: 'SHAREDCAP', amount: 250, maxUses: 1, createdBy: 'owner' }).ok, 'Shared-cap redeem fixture could not be created.');
+  const sharedRedeem = economy.redeem(sharedCapUser, 'SHAREDCAP');
+  assert(sharedRedeem.ok && sharedRedeem.amount === 193 && sharedRedeem.capped, 'Redeem did not receive only the remaining shared daily allowance.');
+  const sharedGameAfterCap = economy.addCoinsOnce(sharedCapUser, 5, 'game:smoke:win', 'smoke:shared-cap-game');
+  assert(!sharedGameAfterCap.ok && sharedGameAfterCap.reason === 'daily_cap', 'Mini-game reward bypassed the shared daily income cap.');
+  nodeAssert.equal(economyDatabase.get('SELECT amount FROM economy_daily_income WHERE user_jid=? AND income_day=?', [sharedCapUser, getEconomyDay(sharedCapNow)]).amount, 300,
+    'Shared daily income ledger did not stop exactly at the configured cap.');
   const gameRewardKey = 'smoke:game-reward:once';
   const gameRewardBefore = economy.getWallet(p1).coins;
   const gameRewardFirst = economy.addCoinsOnce(p1, 7, 'game:smoke:win', gameRewardKey);
@@ -1161,9 +1178,9 @@ try {
   nodeAssert.equal(economy.getWallet(p1).coins, rollbackGameRewardBefore + 11, 'Retried game reward did not credit exactly once.');
 
   const hourly = economy.claimHourly(p1, Date.now());
-  assert(hourly.ok && hourly.amount === 25, 'Hourly claim contract failed.');
+  assert(hourly.ok && hourly.amount === 15, 'Hourly claim contract failed.');
   const daily = economy.claimDaily(p1, Date.now());
-  assert(daily.ok && daily.streak === 1 && daily.amount === 150, 'Daily claim/streak contract failed.');
+  assert(daily.ok && daily.streak === 1 && daily.amount === 80, 'Daily claim/streak contract failed.');
   const limitReceipt = economy.consumeLimit(p1);
   assert(limitReceipt.ok, 'Daily limit consumption failed.');
   assert(economy.refundLimit(p1, limitReceipt), 'A valid limit receipt was not refunded.');

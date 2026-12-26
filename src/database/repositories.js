@@ -1,4 +1,5 @@
 import { normalizePhoneNumber } from '../security/identity.js';
+import { reserveDailyIncome } from '../economy/income.js';
 
 function phoneFromJid(phoneJid) {
   if (!phoneJid) return null;
@@ -226,20 +227,25 @@ export function createRepositories(database) {
       const user = getUser(userJid);
       if (!user) throw new Error(`Economy user not found: ${userJid}`);
       const currentBalance = Number(user.coins);
-      const nextBalance = currentBalance + value;
+      const income = reserveDailyIncome(database, userJid, value, at);
+      if (!income.ok) {
+        result = { ...income, balance: Number.isSafeInteger(currentBalance) ? currentBalance : 0, added: 0 };
+        return;
+      }
+      const creditedValue = income.amount;
+      const nextBalance = currentBalance + creditedValue;
       if (!Number.isSafeInteger(currentBalance) || currentBalance < 0
         || !Number.isSafeInteger(nextBalance) || nextBalance > Number.MAX_SAFE_INTEGER) {
-        result = { ok: false, balance: Number.isSafeInteger(currentBalance) ? currentBalance : 0, added: 0, reason: 'balance_limit' };
-        return;
+        throw new RangeError('Coin balance exceeds the safe integer range.');
       }
 
       database.exec('UPDATE users SET coins = ?, updated_at = ? WHERE jid = ?', [nextBalance, at, userJid]);
       database.exec(
         `INSERT INTO economy_transactions (user_jid, type, amount, balance_after, reason, created_at, idempotency_key)
          VALUES (?, 'credit', ?, ?, ?, ?, ?)`,
-        [userJid, value, nextBalance, reason, at, key],
+        [userJid, creditedValue, nextBalance, reason, at, key],
       );
-      result = { ok: true, balance: nextBalance, added: value };
+      result = { ok: true, balance: nextBalance, added: creditedValue, amount: creditedValue, remaining: income.remaining, capped: income.capped };
     });
     return result;
   }
@@ -437,22 +443,26 @@ export function createRepositories(database) {
         );
 
         const currentBalance = Number(user.coins);
-        const nextBalance = currentBalance + rewardValue;
-        if (rewardValue > 0 && Number.isSafeInteger(currentBalance) && currentBalance >= 0
+        const income = rewardValue > 0 ? reserveDailyIncome(database, userJid, rewardValue, now)
+          : { ok: false, amount: 0, reason: 'amount', remaining: 0 };
+        const creditedValue = income.ok ? income.amount : 0;
+        const nextBalance = currentBalance + creditedValue;
+        if (creditedValue > 0 && Number.isSafeInteger(currentBalance) && currentBalance >= 0
           && Number.isSafeInteger(nextBalance) && nextBalance <= Number.MAX_SAFE_INTEGER) {
           database.exec('UPDATE users SET coins = ?, updated_at = ? WHERE jid = ?', [nextBalance, now, userJid]);
           database.exec(
             `INSERT INTO economy_transactions (user_jid, type, amount, balance_after, reason, created_at)
              VALUES (?, 'credit', ?, ?, ?, ?)`,
-            [userJid, rewardValue, nextBalance, 'game:' + session.game + ':win', now],
+            [userJid, creditedValue, nextBalance, 'game:' + session.game + ':win', now],
           );
-          credit = { ok: true, balance: nextBalance, added: rewardValue };
+          credit = { ok: true, balance: nextBalance, added: creditedValue, amount: creditedValue, remaining: income.remaining, capped: income.capped };
         } else {
           credit = {
             ok: false,
             balance: Number.isSafeInteger(currentBalance) && currentBalance >= 0 ? currentBalance : 0,
             added: 0,
-            reason: rewardValue > 0 ? 'balance_limit' : 'amount',
+            reason: rewardValue > 0 ? (income.reason ?? 'balance_limit') : 'amount',
+            remaining: income.remaining ?? 0,
           };
         }
       }

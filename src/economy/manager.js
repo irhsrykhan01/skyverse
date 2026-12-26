@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ECONOMY_CONFIG, getEconomyDay } from './config.js';
+import { reserveDailyIncome } from './income.js';
 
 const HOUR = ECONOMY_CONFIG.income.hourly.cooldownMs;
 const DAY = 24 * 60 * 60 * 1000;
@@ -52,6 +53,35 @@ export class EconomyManager {
     const value = validInt(amount);
     if (value <= 0) return { ok: false, balance: this.getCoins(id), added: 0, reason: 'amount' };
     return this.repositories.economy.credit({ userJid: id, amount: value, reason });
+  }
+  addIncome(id, amount, reason = 'income', options = {}) {
+    this.ensureUser(id, options);
+    const value = validInt(amount);
+    if (value <= 0) return { ok: false, balance: this.getCoins(id), added: 0, reason: 'amount' };
+    const now = Number.isFinite(Number(options.now)) ? Number(options.now) : Date.now();
+    let result;
+    this.database.transaction(() => {
+      const user = this.database.get('SELECT coins FROM users WHERE jid=?', [id]);
+      if (!user) throw new Error('Economy user not found: ' + id);
+      const income = reserveDailyIncome(this.database, id, value, now);
+      if (!income.ok) {
+        result = { ...income, balance: Number(user.coins) || 0, added: 0 };
+        return;
+      }
+      const currentBalance = Number(user.coins);
+      const balance = currentBalance + income.amount;
+      if (!Number.isSafeInteger(currentBalance) || currentBalance < 0
+        || !Number.isSafeInteger(balance) || balance > MAX_COIN_BALANCE) {
+        throw new RangeError('Coin balance exceeds the safe integer range.');
+      }
+      this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [balance, now, id]);
+      this.database.exec(
+        "INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?,'credit',?,?,?,?)",
+        [id, income.amount, balance, reason, now],
+      );
+      result = { ...income, ok: true, amount: income.amount, added: income.amount, balance };
+    });
+    return result;
   }
   addCoinsOnce(id, amount, reason, idempotencyKey, options = {}) {
     this.ensureUser(id, options);
@@ -219,14 +249,15 @@ export class EconomyManager {
       const remaining = Math.max(0, HOUR - (now - (Number(user.last_hourly_claim) || 0)));
       if (remaining) { result = { ok: false, remaining, balance: Number(user.coins) || 0 }; return; }
       const currentBalance = Math.max(0, Number(user.coins) || 0);
-      const balance = currentBalance + HOURLY_REWARD;
+      const income = reserveDailyIncome(this.database, id, HOURLY_REWARD, now);
+      if (!income.ok) { result = { ...income, balance: currentBalance }; return; }
+      const balance = currentBalance + income.amount;
       if (!Number.isSafeInteger(currentBalance) || !Number.isSafeInteger(balance) || balance > MAX_COIN_BALANCE) {
-        result = { ok: false, reason: 'balance_limit', balance: currentBalance };
-        return;
+        throw new RangeError('Coin balance exceeds the safe integer range.');
       }
       this.database.exec('UPDATE users SET coins = ?, last_hourly_claim = ?, updated_at = ? WHERE jid = ?', [balance, now, now, id]);
-      this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?,'credit',?,?,?,?)", [id, HOURLY_REWARD, balance, 'hourly:claim', now]);
-      result = { ok: true, amount: HOURLY_REWARD, balance };
+      this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?,'credit',?,?,?,?)", [id, income.amount, balance, 'hourly:claim', now]);
+      result = { ok: true, amount: income.amount, balance, remainingIncome: income.remaining, capped: income.capped };
     });
     return result;
   }
@@ -241,14 +272,15 @@ export class EconomyManager {
       const streak = user.last_daily_claim === yesterday ? Math.min(7, (Number(user.daily_streak) || 0) + 1) : 1;
       const amount = DAILY_REWARDS[streak - 1];
       const currentBalance = Math.max(0, Number(user.coins) || 0);
-      const balance = currentBalance + amount;
+      const income = reserveDailyIncome(this.database, id, amount, now);
+      if (!income.ok) { result = { ...income, balance: currentBalance }; return; }
+      const balance = currentBalance + income.amount;
       if (!Number.isSafeInteger(currentBalance) || !Number.isSafeInteger(balance) || balance > MAX_COIN_BALANCE) {
-        result = { ok: false, reason: 'balance_limit', balance: currentBalance };
-        return;
+        throw new RangeError('Coin balance exceeds the safe integer range.');
       }
       this.database.exec('UPDATE users SET coins=?,last_daily_claim=?,daily_streak=?,updated_at=? WHERE jid=?', [balance, today, streak, now, id]);
-      this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?,'credit',?,?,?,?)", [id, amount, balance, 'daily:claim', now]);
-      result = { ok: true, amount, balance, streak };
+      this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?,'credit',?,?,?,?)", [id, income.amount, balance, 'daily:claim', now]);
+      result = { ok: true, amount: income.amount, balance, streak, remainingIncome: income.remaining, capped: income.capped };
     });
     return result;
   }
@@ -329,17 +361,18 @@ export class EconomyManager {
       if (this.database.get('SELECT code FROM economy_redeem_uses WHERE code=? AND user_jid=?', [normalized,id])) { result = { ok: false, used: true }; return; }
       const user = this.database.get('SELECT coins FROM users WHERE jid=?', [id]);
       const currentBalance = Math.max(0, Number(user.coins) || 0);
-      const balance = currentBalance + Number(item.amount);
-      if (!Number.isSafeInteger(currentBalance) || !Number.isSafeInteger(balance) || balance > MAX_COIN_BALANCE) {
-        result = { ok: false, reason: 'balance_limit' };
-        return;
-      }
       const now = Date.now();
+      const income = reserveDailyIncome(this.database, id, Number(item.amount), now);
+      if (!income.ok) { result = { ...income, balance: currentBalance }; return; }
+      const balance = currentBalance + income.amount;
+      if (!Number.isSafeInteger(currentBalance) || !Number.isSafeInteger(balance) || balance > MAX_COIN_BALANCE) {
+        throw new RangeError('Coin balance exceeds the safe integer range.');
+      }
       this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [balance,now,id]);
       this.database.exec('UPDATE economy_redeem_codes SET uses=uses+1 WHERE code=?', [normalized]);
       this.database.exec('INSERT INTO economy_redeem_uses(code,user_jid,redeemed_at) VALUES(?,?,?)', [normalized,id,now]);
-      this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?,'credit',?,?,?,?)", [id,item.amount,balance,'redeem:'+normalized,now]);
-      result = { ok: true, amount: Number(item.amount), balance };
+      this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?,'credit',?,?,?,?)", [id,income.amount,balance,'redeem:'+normalized,now]);
+      result = { ok: true, amount: income.amount, requestedAmount: Number(item.amount), balance, remainingIncome: income.remaining, capped: income.capped };
     });
     return result;
   }
