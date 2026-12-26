@@ -63,7 +63,7 @@ export class EconomyManager {
     this.database.transaction(() => {
       const user = this.database.get('SELECT coins FROM users WHERE jid=?', [id]);
       if (!user) throw new Error('Economy user not found: ' + id);
-      const income = reserveDailyIncome(this.database, id, value, now);
+      const income = reserveDailyIncome(this.database, id, value, now, currentBalance);
       if (!income.ok) {
         result = { ...income, balance: Number(user.coins) || 0, added: 0 };
         return;
@@ -249,7 +249,7 @@ export class EconomyManager {
       const remaining = Math.max(0, HOUR - (now - (Number(user.last_hourly_claim) || 0)));
       if (remaining) { result = { ok: false, remaining, balance: Number(user.coins) || 0 }; return; }
       const currentBalance = Math.max(0, Number(user.coins) || 0);
-      const income = reserveDailyIncome(this.database, id, HOURLY_REWARD, now);
+      const income = reserveDailyIncome(this.database, id, HOURLY_REWARD, now, currentBalance);
       if (!income.ok) { result = { ...income, balance: currentBalance }; return; }
       const balance = currentBalance + income.amount;
       if (!Number.isSafeInteger(currentBalance) || !Number.isSafeInteger(balance) || balance > MAX_COIN_BALANCE) {
@@ -272,7 +272,7 @@ export class EconomyManager {
       const streak = user.last_daily_claim === yesterday ? Math.min(7, (Number(user.daily_streak) || 0) + 1) : 1;
       const amount = DAILY_REWARDS[streak - 1];
       const currentBalance = Math.max(0, Number(user.coins) || 0);
-      const income = reserveDailyIncome(this.database, id, amount, now);
+      const income = reserveDailyIncome(this.database, id, amount, now, currentBalance);
       if (!income.ok) { result = { ...income, balance: currentBalance }; return; }
       const balance = currentBalance + income.amount;
       if (!Number.isSafeInteger(currentBalance) || !Number.isSafeInteger(balance) || balance > MAX_COIN_BALANCE) {
@@ -362,7 +362,7 @@ export class EconomyManager {
       const user = this.database.get('SELECT coins FROM users WHERE jid=?', [id]);
       const currentBalance = Math.max(0, Number(user.coins) || 0);
       const now = Date.now();
-      const income = reserveDailyIncome(this.database, id, Number(item.amount), now);
+      const income = reserveDailyIncome(this.database, id, Number(item.amount), now, currentBalance);
       if (!income.ok) { result = { ...income, balance: currentBalance }; return; }
       const balance = currentBalance + income.amount;
       if (!Number.isSafeInteger(currentBalance) || !Number.isSafeInteger(balance) || balance > MAX_COIN_BALANCE) {

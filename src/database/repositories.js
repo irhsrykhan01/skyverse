@@ -227,7 +227,7 @@ export function createRepositories(database) {
       const user = getUser(userJid);
       if (!user) throw new Error(`Economy user not found: ${userJid}`);
       const currentBalance = Number(user.coins);
-      const income = reserveDailyIncome(database, userJid, value, at);
+      const income = reserveDailyIncome(database, userJid, value, at, currentBalance);
       if (!income.ok) {
         result = { ...income, balance: Number.isSafeInteger(currentBalance) ? currentBalance : 0, added: 0 };
         return;
@@ -443,7 +443,7 @@ export function createRepositories(database) {
         );
 
         const currentBalance = Number(user.coins);
-        const income = rewardValue > 0 ? reserveDailyIncome(database, userJid, rewardValue, now)
+        const income = rewardValue > 0 ? reserveDailyIncome(database, userJid, rewardValue, now, currentBalance)
           : { ok: false, amount: 0, reason: 'amount', remaining: 0 };
         const creditedValue = income.ok ? income.amount : 0;
         const nextBalance = currentBalance + creditedValue;
