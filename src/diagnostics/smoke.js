@@ -1215,16 +1215,16 @@ try {
   assert(!economyRepositories.economy.credit({ userJid: p1, amount: NaN }).ok, 'Repository credit must reject NaN amounts.');
   assert(!economyRepositories.economy.credit({ userJid: p1, amount: Number.MAX_SAFE_INTEGER + 1 }).ok,
     'Repository credit must reject overflow amounts.');
-  assert.throws(() => economyRepositories.economy.creditOnce({
+  nodeAssert.throws(() => economyRepositories.economy.creditOnce({
     userJid: p1, amount: 1.25, reason: 'smoke:invalid-once', idempotencyKey: 'smoke-invalid-once',
   }), /invalid/i, 'Repository idempotent credit must reject decimal amounts.');
   assert(!economyRepositories.economy.debit({ userJid: p1, amount: -1 }).ok,
     'Repository debit must reject negative amounts.');
   assert(!economyRepositories.economy.debit({ userJid: p1, amount: NaN }).ok,
     'Repository debit must reject NaN amounts.');
-  assert.throws(() => economyRepositories.users.updateWallet(p1, { coins: 1.5 }),
+  nodeAssert.throws(() => economyRepositories.users.updateWallet(p1, { coins: 1.5 }),
     /safe integer/i, 'Wallet repository must reject decimal balances.');
-  assert.throws(() => economyRepositories.economy.transfer({
+  nodeAssert.throws(() => economyRepositories.economy.transfer({
     userJid: p1, type: 'test', amount: 1.5, balanceAfter: 1,
   }), /safe integer/i, 'Repository transaction writer must reject decimal amounts.');
 
