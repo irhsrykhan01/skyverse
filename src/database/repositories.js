@@ -3,7 +3,7 @@ import { reserveDailyIncome } from '../economy/income.js';
 
 function parseSafeInteger(value) {
   if (typeof value === 'number') return Number.isSafeInteger(value) && value >= 0 ? value : null;
-  if (typeof value !== 'string' || !/^\\d+$/.test(value.trim())) return null;
+  if (typeof value !== 'string' || !/^\d+$/.test(value.trim())) return null;
   const parsed = Number(value.trim());
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
 }
@@ -150,10 +150,12 @@ export function createRepositories(database) {
   function updateWallet(jid, { coins, isPremium, premiumUntil, lastClaimAt }) {
     const user = getUser(jid);
     if (!user) return undefined;
+    const coinBalance = parseSafeInteger(coins);
+    if (coinBalance === null) throw new TypeError('Wallet Coin balance must be a non-negative safe integer.');
     database.exec(
       `UPDATE users SET coins = ?, is_premium = ?, premium_until = ?, last_claim_at = ?, updated_at = ? WHERE jid = ?`,
       [
-        Math.max(0, Math.floor(Number(coins) || 0)),
+        coinBalance,
         isPremium ? 1 : 0,
         premiumUntil == null ? null : Number(premiumUntil),
         Math.max(0, Math.floor(Number(lastClaimAt) || 0)),
@@ -165,10 +167,10 @@ export function createRepositories(database) {
   }
 
   function transferEconomy({ userJid, type, amount, balanceAfter, reason = null, at = Date.now() }) {
-    const nextBalance = Number(balanceAfter);
-    const value = Number(amount);
-    if (!Number.isSafeInteger(nextBalance) || nextBalance < 0
-      || !Number.isSafeInteger(value) || value < 0) {
+    const nextBalance = parseSafeInteger(balanceAfter);
+    const value = parseSafeInteger(amount);
+    if (nextBalance === null || nextBalance < 0
+      || value === null || value < 1) {
       throw new RangeError('Economy transaction exceeds the safe integer range.');
     }
     database.transaction(() => {
@@ -208,7 +210,7 @@ export function createRepositories(database) {
   }
 
   function creditEconomyOnce({ userJid, amount, reason = 'credit', idempotencyKey, at = Date.now() }) {
-    const value = Math.floor(Number(amount));
+    const value = parseSafeInteger(amount);
     const key = String(idempotencyKey ?? '').trim();
     if (!userJid || !key || key.length > 200 || !Number.isSafeInteger(value) || value < 1) {
       throw new TypeError('Idempotent economy credit data is invalid.');
@@ -258,7 +260,7 @@ export function createRepositories(database) {
   }
 
   function debitEconomy({ userJid, amount, reason = 'debit', at = Date.now() }) {
-    const value = Math.floor(Number(amount));
+    const value = parseSafeInteger(amount);
     let balance = 0;
     let ok = false;
     database.transaction(() => {

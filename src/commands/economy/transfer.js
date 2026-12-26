@@ -16,7 +16,7 @@ export const command = {
     if (!ctx.isGroup) throw new Error('Transfer Coin hanya dapat dilakukan di dalam grup.');
     const target = getGroupTarget(ctx.message, ctx.parsed.args);
     const amountText = String(ctx.parsed.args.at(-1) ?? '').trim();
-    const amount = /^\\d+$/.test(amountText) ? Number(amountText) : NaN;
+    const amount = /^\d+$/.test(amountText) ? Number(amountText) : NaN;
     if (!target || !Number.isSafeInteger(amount) || amount < 100 || amount > 5000) {
       await ctx.reply('Tag/reply anggota lalu masukkan nominal bilangan bulat 100–5.000. Contoh: .transfer @user 500');
       return;

@@ -13,16 +13,16 @@ const GAME_REWARDS = ECONOMY_CONFIG.income.games.rewards;
 const todayWIB = getEconomyDay;
 const validInt = (value) => {
   if (typeof value === 'number') return Number.isSafeInteger(value) && value >= 0 ? value : 0;
-  if (typeof value !== 'string' || !/^\\d+$/.test(value.trim())) return 0;
+  if (typeof value !== 'string' || !/^\d+$/.test(value.trim())) return 0;
   const parsed = Number(value.trim());
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
 };
 const normalizeAccountJid = (value) => {
   if (typeof value !== 'string') return '';
-  const match = value.trim().toLowerCase().match(/^([^@\\s]+)@([^@\\s]+)$/);
+  const match = value.trim().toLowerCase().match(/^([^@\s]+)@([^@\s]+)$/);
   return match ? `${match[1].split(':')[0]}@${match[2]}` : '';
 };
-const isTransferJid = (value) => /^[^@\\s]+@(s\\.whatsapp\\.net|lid|hosted\\.lid)$/i.test(String(value ?? '').trim());
+const isTransferJid = (value) => /^[^@\s]+@(s\.whatsapp\.net|lid|hosted\.lid)$/i.test(String(value ?? '').trim());
 const MAX_COIN_BALANCE = ECONOMY_CONFIG.limits.maxCoinBalance;
 const GROUP_MEMBER_TOUCH_INTERVAL_MS = 60_000;
 const MAX_GROUP_MEMBER_TOUCH_CACHE = 20_000;
