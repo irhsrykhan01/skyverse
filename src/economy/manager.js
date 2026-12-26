@@ -1,16 +1,17 @@
 import { randomUUID } from 'node:crypto';
+import { ECONOMY_CONFIG, getEconomyDay } from './config.js';
 
-const HOUR = 60 * 60 * 1000;
-const DAY = 24 * HOUR;
-const DAILY_LIMIT = 10;
-const MAX_REDEEM_REWARD = 1_000_000;
-const HOURLY_REWARD = 25;
-const DAILY_REWARDS = [150, 175, 200, 225, 250, 300, 500];
-const SHOP = Object.freeze([{ amount: 5, price: 100 }, { amount: 10, price: 180 }, { amount: 25, price: 400 }, { amount: 50, price: 750 }]);
-const GAME_REWARDS = Object.freeze([{ value: 5, weight: 40 }, { value: 8, weight: 25 }, { value: 12, weight: 18 }, { value: 18, weight: 10 }, { value: 25, weight: 5 }, { value: 35, weight: 2 }]);
-const todayWIB = (timestamp = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(timestamp);
+const HOUR = ECONOMY_CONFIG.income.hourly.cooldownMs;
+const DAY = 24 * 60 * 60 * 1000;
+const DAILY_LIMIT = ECONOMY_CONFIG.limits.dailyWalletLimit;
+const MAX_REDEEM_REWARD = ECONOMY_CONFIG.limits.maxRedeemReward;
+const HOURLY_REWARD = ECONOMY_CONFIG.income.hourly.reward;
+const DAILY_REWARDS = ECONOMY_CONFIG.income.daily.rewardsByStreak;
+const SHOP = ECONOMY_CONFIG.spending.shop.limitItems;
+const GAME_REWARDS = ECONOMY_CONFIG.income.games.rewards;
+const todayWIB = getEconomyDay;
 const validInt = (value) => Number.isSafeInteger(Number(value)) ? Math.floor(Number(value)) : 0;
-const MAX_COIN_BALANCE = Number.MAX_SAFE_INTEGER;
+const MAX_COIN_BALANCE = ECONOMY_CONFIG.limits.maxCoinBalance;
 const GROUP_MEMBER_TOUCH_INTERVAL_MS = 60_000;
 const MAX_GROUP_MEMBER_TOUCH_CACHE = 20_000;
 
@@ -405,4 +406,4 @@ export class EconomyManager {
   }
   history(id, limit = 20) { this.ensureUser(id); return this.repositories.economy.history(id, limit); }
 }
-export const economyDefaults = Object.freeze({ newUserCoins: 100, dailyLimit: DAILY_LIMIT, hourlyReward: HOURLY_REWARD, hourlyCooldownMs: HOUR, dailyRewards: DAILY_REWARDS, shop: SHOP, gameRewards: GAME_REWARDS });
+export const economyDefaults = Object.freeze({ newUserCoins: 100, dailyLimit: DAILY_LIMIT, hourlyReward: HOURLY_REWARD, hourlyCooldownMs: HOUR, dailyRewards: DAILY_REWARDS, shop: SHOP, gameRewards: GAME_REWARDS, dailyIncomeCap: ECONOMY_CONFIG.income.dailyCap, transferFeeRate: ECONOMY_CONFIG.spending.transfer.feeRate });

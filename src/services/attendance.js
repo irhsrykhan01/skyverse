@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { runMigrations } from '../database/migrations.js';
+import { ECONOMY_CONFIG } from '../economy/config.js';
 
-export const ATTENDANCE_REWARDS = Object.freeze({ Hadir: 20, Izin: 8, Sakit: 8, Alpha: 0 });
+export const ATTENDANCE_REWARDS = ECONOMY_CONFIG.income.attendance.rewards;
 export const ATTENDANCE_STATUSES = Object.freeze(Object.keys(ATTENDANCE_REWARDS));
-export const ATTENDANCE_DURATION_MS = 15 * 60 * 1000;
+export const ATTENDANCE_DURATION_MS = ECONOMY_CONFIG.income.attendance.durationMs;
 
 export function migrateAttendanceSchema(database) {
   return runMigrations(database, [{

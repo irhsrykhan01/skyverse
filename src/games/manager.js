@@ -1,4 +1,5 @@
 import { createGameQuestion, fetchGameImage } from './providers.js';
+import { ECONOMY_CONFIG } from '../economy/config.js';
 
 export const GAME_LABELS = Object.freeze({
   quiz: 'QUIZ',
@@ -9,8 +10,8 @@ export const GAME_LABELS = Object.freeze({
   tebakkarakter: 'TEBAK KARAKTER',
 });
 
-const GAME_DURATION_MS = 60 * 1000;
-const GAME_POINTS = 10;
+const GAME_DURATION_MS = ECONOMY_CONFIG.progression.gameDurationMs;
+const GAME_POINTS = ECONOMY_CONFIG.progression.gamePoints;
 
 function normalizeAnswer(value) {
   return String(value ?? '').normalize('NFKD')

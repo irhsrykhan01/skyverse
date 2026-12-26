@@ -1,3 +1,5 @@
+import { ECONOMY_CONFIG } from '../../economy/config.js';
+
 export const command = {
   name: 'shop',
   description: 'Melihat toko Limit.',
@@ -11,12 +13,10 @@ export const command = {
   cooldown: 0,
   cost: 0,
   async execute(ctx) {
+    const items = ECONOMY_CONFIG.spending.shop.limitItems;
     await ctx.reply([
       '🛒 *LIMIT SHOP*',
-      '5 Limit — 100 Coin',
-      '10 Limit — 180 Coin',
-      '25 Limit — 400 Coin',
-      '50 Limit — 750 Coin',
+      ...items.map(({ amount, price }) => `${amount} Limit — ${price.toLocaleString('id-ID')} Coin`),
       '',
       `Beli: ${ctx.config.prefix}buy <jumlah limit>`,
     ].join('\n'));
