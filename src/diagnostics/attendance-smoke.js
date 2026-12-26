@@ -12,9 +12,9 @@ assert.equal(typeof decryptPollVote, 'function');
 assert.equal(typeof getAggregateVotesInPollMessage, 'function');
 assert.equal(ATTENDANCE_DURATION_MS, 15 * 60 * 1000);
 assert.deepEqual(ATTENDANCE_STATUSES, ['Hadir', 'Izin', 'Sakit', 'Alpha']);
-assert.equal(ATTENDANCE_REWARDS.Hadir, 20);
-assert.equal(ATTENDANCE_REWARDS.Izin, 8);
-assert.equal(ATTENDANCE_REWARDS.Sakit, 8);
+assert.equal(ATTENDANCE_REWARDS.Hadir, 12);
+assert.equal(ATTENDANCE_REWARDS.Izin, 5);
+assert.equal(ATTENDANCE_REWARDS.Sakit, 5);
 assert.equal(ATTENDANCE_REWARDS.Alpha, 0);
 
 const directory = await mkdtemp(join(tmpdir(), 'skyverse-attendance-smoke-'));
