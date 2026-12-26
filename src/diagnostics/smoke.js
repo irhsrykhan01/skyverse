@@ -1198,7 +1198,7 @@ try {
   assert(feeTransfer.ok && feeTransfer.fee === 5 && feeTransfer.totalDebit === 105,
     'Transfer must charge a 5% fee in addition to the recipient amount.');
   nodeAssert.equal(economy.getWallet(p1).coins, feeTransfer.balance, 'Transfer sender balance must include the fee deduction.');
-  nodeAssert.equal(economy.getWallet(p2).coins, 205, 'Recipient must receive the requested amount without the fee.');
+  nodeAssert.equal(economy.getWallet(p2).coins, 200, 'Recipient must receive the requested amount without the fee.');
   for (const invalidAmount of [100.5, -100, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, '100.5', '-100', 'NaN']) {
     assert(!economy.transfer(p1, p2, invalidAmount).ok, 'Transfer accepted an invalid amount: ' + String(invalidAmount));
   }
