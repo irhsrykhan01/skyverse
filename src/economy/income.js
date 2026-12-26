@@ -22,12 +22,13 @@ export function reserveDailyIncome(database, userJid, requestedAmount, at = Date
   if (balance != null && (!Number.isSafeInteger(balance) || balance < 0)) {
     return { ok: false, amount: 0, reason: 'balance_limit', remaining, cap };
   }
+  const cappedRequest = Math.min(requested, remaining);
   const balanceRoom = balance == null ? Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER - balance;
-  const amount = Math.min(requested, remaining, balanceRoom);
-  if (amount < 1) {
-    const reason = balanceRoom < 1 ? 'balance_limit' : 'daily_cap';
-    return { ok: false, amount: 0, reason, remaining, cap };
+  if (balanceRoom < cappedRequest) {
+    return { ok: false, amount: 0, reason: 'balance_limit', remaining, cap };
   }
+  const amount = cappedRequest;
+  if (amount < 1) return { ok: false, amount: 0, reason: 'daily_cap', remaining: 0, cap };
   database.exec(
     `INSERT INTO economy_daily_income (user_jid, income_day, amount, updated_at)
      VALUES (?, ?, ?, ?)
