@@ -1,6 +1,6 @@
 import { sendA2UIMenu } from '../../platform/whatsapp/a2ui.js';
 
-async function buildMenuBody(ctx) {
+export async function buildMenuBody(ctx) {
   const permissionLevel = await ctx.permissionLevel('admin');
   const commands = ctx.registry.availableForChat(ctx.chatType, permissionLevel, { isPremium: ctx.isPremium });
   const userNumber = ctx.senderNumber
@@ -11,6 +11,17 @@ async function buildMenuBody(ctx) {
     : ctx.isPremium
       ? 'Premium User'
       : 'Free User';
+  const wallet = ctx.economy?.getWallet?.(ctx.senderJid, {
+    pushName: ctx.message?.pushName ?? null,
+  });
+  const economySummary = wallet
+    ? [
+      '│ ◦ *Wallet*        : ' + wallet.coins.toLocaleString('id-ID') + ' Coin',
+      '│ ◦ *Income harian* : ' + wallet.incomeToday.toLocaleString('id-ID')
+        + '/' + wallet.incomeCap.toLocaleString('id-ID') + ' Coin',
+      '│ ◦ *Transfer fee* : ' + (wallet.transferFeeRate * 100).toLocaleString('id-ID') + '%',
+    ]
+    : [];
 
   return [
     '╭───〔 *SKYVERSE BOT* 〕───',
@@ -18,6 +29,7 @@ async function buildMenuBody(ctx) {
     '│ ◦ *User*          : ' + userNumber,
     '│ ◦ *Tier*          : ' + tier,
     '│ ◦ *Total Command* : ' + commands.length + ' Commands',
+    ...economySummary,
     '│',
     '╰────────────────────',
     'Selamat datang di Skyverse Bot!. ☁',

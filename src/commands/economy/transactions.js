@@ -1,3 +1,47 @@
+import { ECONOMY_CONFIG } from '../../economy/config.js';
+
+const TRANSACTION_LABELS = Object.freeze({
+  credit: 'Reward masuk',
+  debit: 'Pengeluaran',
+  transfer_out: 'Transfer keluar',
+  transfer_in: 'Transfer masuk',
+  transfer_fee: 'Fee transfer',
+  admin_reset: 'Reset wallet',
+});
+
+function formatAmount(value) {
+  return Number(value || 0).toLocaleString('id-ID');
+}
+
+function formatTransaction(row) {
+  const amount = Number(row.amount) || 0;
+  const isIncoming = ['credit', 'transfer_in'].includes(row.type);
+  const isOutgoing = ['debit', 'transfer_out', 'transfer_fee'].includes(row.type);
+  const sign = isIncoming ? '+' : isOutgoing ? '−' : '';
+  const label = TRANSACTION_LABELS[row.type] ?? row.type;
+  let detail = row.reason || '';
+  if (row.type === 'transfer_fee') detail = 'Biaya transfer 5%';
+  else if (row.type === 'transfer_out') detail = 'Ke ' + detail.split('@')[0];
+  else if (row.type === 'transfer_in') detail = 'Dari ' + detail.split('@')[0];
+  else if (detail.startsWith('redeem:')) detail = 'Redeem ' + detail.slice('redeem:'.length);
+  else if (detail.startsWith('game:')) detail = 'Reward game ' + detail.slice('game:'.length);
+  else if (detail.startsWith('attendance:')) detail = 'Absensi ' + detail.slice('attendance:'.length);
+  else if (detail.startsWith('hourly:')) detail = 'Hourly claim';
+  else if (detail.startsWith('daily:')) detail = 'Daily claim';
+  const date = new Intl.DateTimeFormat('id-ID', {
+    timeZone: ECONOMY_CONFIG.timezone,
+    dateStyle: 'short',
+    timeStyle: 'short',
+  }).format(new Date(Number(row.created_at)));
+  const balance = formatAmount(row.balance_after);
+  return [
+    date + ' · ' + label,
+    sign + formatAmount(amount) + ' ' + ECONOMY_CONFIG.currency.symbol
+      + (detail ? ' · ' + detail : ''),
+    'Saldo setelah transaksi: ' + balance + ' ' + ECONOMY_CONFIG.currency.symbol,
+  ].join('\n');
+}
+
 export const command = {
   name: 'transactions',
   description: 'Melihat riwayat transaksi Coin.',
@@ -16,10 +60,12 @@ export const command = {
       await ctx.reply('Belum ada riwayat transaksi.');
       return;
     }
-    const lines = rows.map((row) => {
-      const date = new Date(row.created_at).toLocaleString('id-ID');
-      return `${date} — ${row.type} ${row.amount} Coin (${row.reason || '-'})`;
-    });
-    await ctx.reply(['📜 *RIWAYAT TRANSAKSI*', ...lines].join('\n'));
+    const lines = rows.map(formatTransaction);
+    await ctx.reply([
+      '📜 *RIWAYAT TRANSAKSI COIN*',
+      '10 transaksi terbaru · Zona waktu ' + ECONOMY_CONFIG.timezone,
+      '',
+      ...lines.flatMap((line) => [line, '']),
+    ].join('\n').trim());
   },
 };

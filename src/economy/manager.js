@@ -56,7 +56,28 @@ export class EconomyManager {
   getWallet(id, options = {}) {
     const user = this.ensureUser(id, options);
     const wallet = this.database.get('SELECT * FROM economy_wallets WHERE user_jid = ?', [id]);
-    return Object.freeze({ id, coins: Math.max(0, Number(user.coins) || 0), limit: Math.max(0, Number(wallet.daily_limit) || 0) + Math.max(0, Number(wallet.bonus_limit) || 0), dailyLimit: Number(wallet.daily_limit) || 0, bonusLimit: Number(wallet.bonus_limit) || 0, streak: Number(user.daily_streak) || 0 });
+    const incomeDay = todayWIB();
+    const incomeRow = this.database.get(
+      'SELECT amount FROM economy_daily_income WHERE user_jid = ? AND income_day = ?',
+      [id, incomeDay],
+    );
+    const incomeToday = Math.max(0, Number(incomeRow?.amount) || 0);
+    const incomeCap = ECONOMY_CONFIG.income.dailyCap;
+    return Object.freeze({
+      id,
+      coins: Math.max(0, Number(user.coins) || 0),
+      limit: Math.max(0, Number(wallet.daily_limit) || 0) + Math.max(0, Number(wallet.bonus_limit) || 0),
+      dailyLimit: Number(wallet.daily_limit) || 0,
+      bonusLimit: Number(wallet.bonus_limit) || 0,
+      streak: Number(user.daily_streak) || 0,
+      incomeDay,
+      incomeToday,
+      incomeCap,
+      incomeRemaining: Math.max(0, incomeCap - incomeToday),
+      transferFeeRate: ECONOMY_CONFIG.spending.transfer.feeRate,
+      transferMinAmount: ECONOMY_CONFIG.spending.transfer.minAmount,
+      transferMaxAmount: ECONOMY_CONFIG.spending.transfer.maxAmount,
+    });
   }
   getCoins(id) { return this.getWallet(id).coins; }
   addCoins(id, amount, reason = 'unknown', options = {}) {
