@@ -224,7 +224,7 @@ try {
   });
   assert.match(menuBody, /Wallet\*\s+: 55 Coin/);
   assert.match(menuBody, /Income harian/);
-  assert.match(menuBody, /Transfer fee\s+: 5%/);
+  assert.match(menuBody, /Transfer fee\*\s*:\s*5%/);
 
   assert.equal(database.integrityCheck().ok, true,
     'Economy regression scenarios must preserve SQLite integrity.');
