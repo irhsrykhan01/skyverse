@@ -61,6 +61,14 @@ export function createPremiumService({ database, repositories, logger = console 
     database.exec('ALTER TABLE premium_memberships ADD COLUMN expired_notified_at INTEGER');
   }
   database.exec('CREATE INDEX IF NOT EXISTS idx_premium_status_expiry ON premium_memberships(status, expires_at)');
+  // Reconcile pre-existing Lifetime memberships without touching their Coin balances.
+  database.exec(
+    `UPDATE users SET coin_unlimited=1,updated_at=?
+     WHERE coin_unlimited<>1 AND jid IN (
+       SELECT jid FROM premium_memberships WHERE status='active' AND expires_at IS NULL
+     )`,
+    [Date.now()],
+  );
   database.exec('CREATE INDEX IF NOT EXISTS idx_premium_expired_notifications_v2 ON premium_memberships(status, expired_notified_at, updated_at, jid)');
   database.exec('DROP INDEX IF EXISTS idx_premium_expired_notifications');
   database.exec(`

@@ -76,6 +76,14 @@ try {
   assert.equal(lifetime.membership.expires_at, null);
   assert.equal(repositories.users.get('6289876543210@s.whatsapp.net').coin_unlimited, 1);
   assert.equal(economy.getWallet('6289876543210@s.whatsapp.net').coinUnlimited, true);
+  assert.equal(economy.isPremiumLimitUnlimited('6281234567890@s.whatsapp.net', now + DAY), true,
+    'Every active finite Premium membership must bypass the daily Limit counter.');
+  assert.equal(economy.isPremiumLimitUnlimited('6281234567890@s.whatsapp.net', now + 11 * DAY), false,
+    'Premium Limit Unlimited must stop at the exact membership expiry.');
+  database.exec('UPDATE users SET coin_unlimited=0 WHERE jid=?', ['6289876543210@s.whatsapp.net']);
+  createPremiumService({ database, repositories, logger: { warn() {} } });
+  assert.equal(repositories.users.get('6289876543210@s.whatsapp.net').coin_unlimited, 1,
+    'Startup reconciliation must restore the unlimited Coin entitlement for an existing active Lifetime membership.');
   const unlimitedReceipt = economy.consumeLimit('6289876543210@s.whatsapp.net');
   assert.equal(unlimitedReceipt.ok, true);
   assert.equal(unlimitedReceipt.source, 'premium');
@@ -138,6 +146,11 @@ try {
   assert.equal(sentNotices.some((item) => item.payload.text.includes('telah berakhir')), true);
   assert.equal(premium.isActive('6281111111111@s.whatsapp.net', now + DAY + 1), false);
   assert.equal(repositories.users.get('6281111111111@s.whatsapp.net').is_premium, 0);
+  premium.expire(now + 10 * DAY + 1);
+  assert.equal(premium.isActive('6281234567890@s.whatsapp.net', now + 10 * DAY + 1), false,
+    'Finite Premium must expire after its extended membership period.');
+  assert.equal(economy.isPremiumLimitUnlimited('6281234567890@s.whatsapp.net', now + 10 * DAY + 1), false,
+    'Expired Premium must immediately return to the regular Limit policy.');
   assert.equal(repositories.users.get('6281234567890@s.whatsapp.net').coins, 1100,
     'Premium Coin bonus must remain after membership expiry.');
 
