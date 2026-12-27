@@ -298,6 +298,35 @@ assert.equal(disabled.enabled, false);
   assert.match(sent[0], /Balas YA untuk menjalankan atau BATAL untuk membatalkan/i);
 }
 
+// A sensitive command with fewer than its declared required arguments is not staged.
+{
+  const requests = [];
+  const sent = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: createFetcher([createCallResponse('skyverse_transfer', '628111111111')], requests),
+  });
+  let dispatchCount = 0;
+  const context = createContext(async () => {
+    dispatchCount += 1;
+    return { executed: true, status: 'ok' };
+  });
+  await assistant.handleIncoming({
+    text: 'SkyVerse, transfer coin ke 628111111111',
+    chatId: context.chatId,
+    senderJid: context.senderJid,
+    mentionedBot: true,
+    send: async (text) => sent.push(text),
+    originalContext: context,
+  });
+
+  assert.equal(dispatchCount, 0);
+  assert.equal(assistant.getStats().pendingConfirmations, 0);
+  assert.match(sent[0], /semua argumen yang diperlukan/i);
+}
+
 // A different sender in the same group cannot confirm another user's pending action.
 {
   const requests = [];
@@ -336,6 +365,7 @@ assert.equal(disabled.enabled, false);
 
   assert.equal(dispatchCount, 0);
   assert.equal(assistant.getStats().pendingConfirmations, 1);
+  assert.ok(sent[0].includes('628111111111 5000'), 'Confirmation must display the exact transfer target and amount.');
 }
 
 // Only the original sender in the original chat can confirm; execution uses the real dispatcher.
