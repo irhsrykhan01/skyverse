@@ -58,9 +58,16 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
   const inFlight = new Set();
   const enabled = Boolean(config.assistantEnabled && config.geminiApiKey);
   const model = config.geminiModel || 'gemini-3.5-flash-lite';
-  const knowledge = buildAssistantKnowledge(registry, config.prefix);
-  const knowledgeHash = createHash('sha256').update(knowledge).digest('hex').slice(0, 12);
   const safeToolDefinitions = buildAssistantToolRegistry(registry, { includeSensitive: false, limit: 80 });
+  const knowledge = JSON.stringify({
+    product: 'SkyVerse WhatsApp Bot',
+    assistant: 'SkyVerse Assistant',
+    prefix: config.prefix,
+    commands: safeToolDefinitions.map(({ commandName, description, category, usage }) => ({
+      name: commandName, description, category, usage: usage ? config.prefix + usage : config.prefix + commandName,
+    })),
+  });
+  const knowledgeHash = createHash('sha256').update(knowledge).digest('hex').slice(0, 12);
   const functionDeclarations = safeToolDefinitions.map(({ name, description, parameters }) => ({
     name,
     description: String(description || 'Jalankan command SkyVerse yang sesuai dengan permintaan pengguna.'),
@@ -71,6 +78,7 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
     'sticker', 'stickerwatermark', 'hd', 'removebg', 'compress',
     'toimg', 'togif', 'tomp3', 'tomp4', 'tovideo', 'tonote', 'tovn', 'saudio',
   ]);
+  const deferredReplyCategories = new Set(['downloader', 'sticker', 'sticker-media']);
 
   const systemInstruction = [
     'Kamu adalah SkyVerse Assistant di WhatsApp. Hormati bahasa pengguna dan jawab dengan natural, ringkas, serta pertahankan baris baru.',
@@ -255,6 +263,7 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
     if (inFlight.has(rateKey) || (cooldowns.get(rateKey) ?? 0) > now) return false;
     inFlight.add(rateKey);
     cooldowns.set(rateKey, now + USER_COOLDOWN_MS);
+    let successfulExecution = null;
 
     try {
       let isAdmin = Boolean(originalContext?.isAdmin);
@@ -318,7 +327,8 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
         rawArgs,
         originalContext,
       });
-      if (execution.messageCountSent > 0) return true;
+      if (execution.executed === true) successfulExecution = execution;
+      if (execution.messageCountSent > 0 || deferredReplyCategories.has(resolved.command.category)) return true;
       if (execution.executed !== true) {
         await sendSafely(send, describeExecutionFailure(execution));
         return true;
@@ -357,7 +367,10 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
       return true;
     } catch (error) {
       logger.warn('SkyVerse Assistant handler failed safely.', { error: error?.message ?? String(error) });
-      await sendSafely(send, 'Maaf, permintaan assistant gagal diproses. Command tidak akan dianggap berhasil tanpa konfirmasi dari dispatcher.');
+      const fallback = successfulExecution?.executed === true
+        ? 'Perintah *' + config.prefix + successfulExecution.command + '* berhasil dijalankan melalui dispatcher SkyVerse.'
+        : 'Maaf, permintaan assistant gagal diproses. Command tidak akan dianggap berhasil tanpa konfirmasi dari dispatcher.';
+      await sendSafely(send, fallback);
       return true;
     } finally {
       inFlight.delete(rateKey);
