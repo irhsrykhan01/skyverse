@@ -1,4 +1,4 @@
-import { ECONOMY_CONFIG } from '../../economy/config.js';
+import { ECONOMY_CONFIG, UNLIMITED_SYMBOL } from '../../economy/config.js';
 
 const TRANSACTION_LABELS = Object.freeze({
   credit: 'Reward masuk',
@@ -14,7 +14,7 @@ function formatAmount(value) {
   return Number(value || 0).toLocaleString('id-ID');
 }
 
-function formatTransaction(row) {
+function formatTransaction(row, coinUnlimited = false) {
   const amount = Number(row.amount) || 0;
   const isIncoming = ['credit', 'transfer_in', 'premium_bonus'].includes(row.type);
   const isOutgoing = ['debit', 'transfer_out', 'transfer_fee'].includes(row.type);
@@ -39,7 +39,7 @@ function formatTransaction(row) {
     date + ' · ' + label,
     sign + formatAmount(amount) + ' ' + ECONOMY_CONFIG.currency.symbol
       + (detail ? ' · ' + detail : ''),
-    'Saldo setelah transaksi: ' + balance + ' ' + ECONOMY_CONFIG.currency.symbol,
+    'Saldo setelah transaksi: ' + (coinUnlimited ? UNLIMITED_SYMBOL : balance) + ' ' + ECONOMY_CONFIG.currency.symbol,
   ].join('\n');
 }
 
@@ -56,12 +56,13 @@ export const command = {
   cooldown: 0,
   cost: 0,
   async execute(ctx) {
+    const wallet = ctx.economy.getWallet(ctx.senderJid, { pushName: ctx.message?.pushName ?? null });
     const rows = ctx.economy.history(ctx.senderJid, 10);
     if (!rows.length) {
       await ctx.reply('Belum ada riwayat transaksi.');
       return;
     }
-    const lines = rows.map(formatTransaction);
+    const lines = rows.map((row) => formatTransaction(row, wallet.coinUnlimited));
     await ctx.reply([
       '📜 *RIWAYAT TRANSAKSI COIN*',
       '10 transaksi terbaru · Zona waktu ' + ECONOMY_CONFIG.timezone,

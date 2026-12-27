@@ -4,6 +4,8 @@
  * Values in this file are policy/configuration only. Existing balances,
  * XP, premium entitlements and wallet limits are never migrated or rewritten.
  */
+export const UNLIMITED_SYMBOL = '\u221E';
+
 export const ECONOMY_CONFIG = Object.freeze({
   timezone: 'Asia/Jakarta',
   currency: Object.freeze({ name: 'Coin', symbol: '🪙' }),

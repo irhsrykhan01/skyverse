@@ -7,7 +7,7 @@ import { createRepositories } from '../database/repositories.js';
 import { migrateEconomySchema } from '../economy/schema.js';
 import { migrateGameSchema } from '../games/schema.js';
 import { EconomyManager } from '../economy/manager.js';
-import { ECONOMY_CONFIG, getEconomyDay } from '../economy/config.js';
+import { ECONOMY_CONFIG, UNLIMITED_SYMBOL, getEconomyDay } from '../economy/config.js';
 import { buildMenuBody } from '../commands/general/menu.js';
 import { command as balanceCommand } from '../commands/economy/balance.js';
 import { command as transactionsCommand } from '../commands/economy/transactions.js';
@@ -69,7 +69,7 @@ try {
   ).count, 1, 'Daily income ledger table must exist after migration.');
 
   const repositories = createRepositories(database);
-  const economy = new EconomyManager({ repositories, database });
+  const economy = new EconomyManager({ repositories, database, config: { ownerNumber: '628999999999' } });
   const wallet = economy.getWallet(legacyJid);
   assert.equal(wallet.coins, 4321, 'Legacy wallet balance must remain unchanged after EconomyManager initialization.');
   assert.equal(wallet.incomeCap, ECONOMY_CONFIG.income.dailyCap);
@@ -225,6 +225,61 @@ try {
   assert.match(menuBody, /Wallet\*\s+: 55 Coin/);
   assert.match(menuBody, /Income harian/);
   assert.match(menuBody, /Transfer fee\*\s*:\s*5%/);
+
+  // The configured Owner gets permanent virtual unlimited Coin and Limit.
+  const ownerJid = '628999999999@s.whatsapp.net';
+  const ownerWallet = economy.getWallet(ownerJid);
+  assert.equal(ownerWallet.isOwner, true);
+  assert.equal(ownerWallet.coinUnlimited, true);
+  assert.equal(ownerWallet.limitUnlimited, true);
+  assert.equal(ownerWallet.limit, Infinity);
+  assert.equal(UNLIMITED_SYMBOL, '∞');
+  const ownerStoredBalance = ownerWallet.coins;
+  const ownerLimitReceipt = economy.consumeLimit(ownerJid);
+  assert.equal(ownerLimitReceipt.ok, true);
+  assert.equal(ownerLimitReceipt.source, 'owner');
+  assert.equal(economy.commitLimit(ownerJid, ownerLimitReceipt), true);
+  assert.equal(economy.spendCoins(ownerJid, 5000, 'owner-smoke').ok, true);
+  assert.equal(economy.getCoins(ownerJid), ownerStoredBalance);
+  const ownerBuy = economy.buyLimit(ownerJid, 5);
+  assert.equal(ownerBuy.ok, true);
+  assert.equal(ownerBuy.price, 0);
+  assert.equal(economy.getCoins(ownerJid), ownerStoredBalance);
+  const ownerRecipient = '628999999998@s.whatsapp.net';
+  const ownerTransfer = economy.transfer(ownerJid, ownerRecipient, 100);
+  assert.equal(ownerTransfer.ok, true);
+  assert.equal(ownerTransfer.fee, 0);
+  assert.equal(ownerTransfer.totalDebit, 0);
+  assert.equal(economy.getCoins(ownerJid), ownerStoredBalance);
+  const regularSender = '628999999997@s.whatsapp.net';
+  economy.getWallet(regularSender);
+  database.exec('UPDATE users SET coins=200 WHERE jid=?', [regularSender]);
+  const beforeOwnerReceive = economy.getCoins(ownerJid);
+  const transferToOwner = economy.transfer(regularSender, ownerJid, 100);
+  assert.equal(transferToOwner.ok, true);
+  assert.equal(economy.getCoins(ownerJid), beforeOwnerReceive);
+
+  const ownerBalanceReply = [];
+  await balanceCommand.execute({ economy, senderJid: ownerJid, reply: async (message) => ownerBalanceReply.push(message) });
+  assert.match(ownerBalanceReply[0], /Coin: ∞/);
+  assert.match(ownerBalanceReply[0], /Limit: ∞/);
+
+  const ownerMenuBody = await buildMenuBody({
+    permissionLevel: async () => 'owner',
+    registry: { availableForChat: () => [] },
+    chatType: 'group',
+    isPremium: true,
+    isOwner: true,
+    senderNumber: '628999999999',
+    senderJid: ownerJid,
+    economy,
+  });
+  assert.match(ownerMenuBody, /Wallet.*∞ Coin/);
+  assert.match(ownerMenuBody, /Limit.*∞/);
+
+  const ownerHistoryReply = [];
+  await transactionsCommand.execute({ economy, senderJid: ownerJid, reply: async (message) => ownerHistoryReply.push(message) });
+  assert.match(ownerHistoryReply[0], /Saldo setelah transaksi: ∞/);
 
   assert.equal(database.integrityCheck().ok, true,
     'Economy regression scenarios must preserve SQLite integrity.');

@@ -1,4 +1,4 @@
-import { ECONOMY_CONFIG } from '../../economy/config.js';
+import { ECONOMY_CONFIG, UNLIMITED_SYMBOL } from '../../economy/config.js';
 
 export const command = {
   name: 'balance',
@@ -24,8 +24,8 @@ export const command = {
     await ctx.reply([
       '💰 *WALLET SKYVERSE*',
       '',
-      symbol + ' Coin: ' + (wallet.coinUnlimited ? 'Unlimited' : format(wallet.coins)),
-      '⚡ Limit: ' + (wallet.limitUnlimited ? 'Unlimited' : format(wallet.limit)
+      symbol + ' Coin: ' + (wallet.coinUnlimited ? UNLIMITED_SYMBOL : format(wallet.coins)),
+      '⚡ Limit: ' + (wallet.limitUnlimited ? UNLIMITED_SYMBOL : format(wallet.limit)
         + ' (' + format(wallet.dailyLimit) + ' harian + ' + format(wallet.bonusLimit) + ' bonus)'),
       '🔥 Daily streak: ' + format(wallet.streak) + ' hari',
       '',

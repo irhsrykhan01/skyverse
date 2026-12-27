@@ -1,4 +1,5 @@
 import { findGroupParticipant, getGroupTarget, participantMatchesAny } from '../../services/group-target.js';
+import { UNLIMITED_SYMBOL } from '../../economy/config.js';
 
 export const command = {
   name: 'transfer',
@@ -63,9 +64,9 @@ export const command = {
 
     await ctx.reply(
       '✅ Transfer ' + amount + ' 🪙 berhasil ke @' + result.recipientJid.split('@')[0]
-      + '.\nFee 5%: ' + result.fee + ' 🪙'
+      + '.\nFee transfer: ' + result.fee + ' 🪙'
       + '\nTotal dipotong: ' + result.totalDebit + ' 🪙'
-      + '\nSaldo kamu: ' + result.balance + ' 🪙',
+      + '\nSaldo kamu: ' + (result.unlimited ? UNLIMITED_SYMBOL : result.balance) + ' 🪙',
       { sendOptions: { mentions: [result.recipientJid] } },
     );
     await ctx.economy.persist();

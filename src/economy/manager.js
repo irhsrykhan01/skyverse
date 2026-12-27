@@ -24,6 +24,7 @@ const normalizeAccountJid = (value) => {
 };
 const isTransferJid = (value) => /^[^@\s]+@(s\.whatsapp\.net|lid|hosted\.lid)$/i.test(String(value ?? '').trim());
 const MAX_COIN_BALANCE = ECONOMY_CONFIG.limits.maxCoinBalance;
+const normalizePhoneDigits = (value) => String(value ?? '').split('@')[0].split(':')[0].replace(/\D/g, '');
 const GROUP_MEMBER_TOUCH_INTERVAL_MS = 60_000;
 const MAX_GROUP_MEMBER_TOUCH_CACHE = 20_000;
 
@@ -33,6 +34,7 @@ export class EconomyManager {
     this.repositories = repositories;
     this.database = database;
     this.dailyLimit = Math.max(1, validInt(config.economyDailyLimit ?? DAILY_LIMIT));
+    this.ownerNumber = normalizePhoneDigits(config.ownerNumber);
     this.limitReceipts = new WeakSet();
     this.groupMemberTouches = new Map();
   }
@@ -63,12 +65,16 @@ export class EconomyManager {
     );
     const incomeToday = Math.max(0, Number(incomeRow?.amount) || 0);
     const incomeCap = ECONOMY_CONFIG.income.dailyCap;
+    const owner = this.isOwnerAccount(id, user);
+    const coinUnlimited = owner || Number(user.coin_unlimited) === 1;
+    const limitUnlimited = owner || this.isPremiumLimitUnlimited(id);
     return Object.freeze({
       id,
+      isOwner: owner,
       coins: Math.max(0, Number(user.coins) || 0),
-      limitUnlimited: this.isPremiumLimitUnlimited(id),
-      limit: this.isPremiumLimitUnlimited(id) ? Infinity : Math.max(0, Number(wallet.daily_limit) || 0) + Math.max(0, Number(wallet.bonus_limit) || 0),
-      coinUnlimited: Number(user.coin_unlimited) === 1,
+      limitUnlimited,
+      limit: limitUnlimited ? Infinity : Math.max(0, Number(wallet.daily_limit) || 0) + Math.max(0, Number(wallet.bonus_limit) || 0),
+      coinUnlimited,
       dailyLimit: Number(wallet.daily_limit) || 0,
       bonusLimit: Number(wallet.bonus_limit) || 0,
       streak: Number(user.daily_streak) || 0,
@@ -82,7 +88,21 @@ export class EconomyManager {
     });
   }
   getCoins(id) { return this.getWallet(id).coins; }
+  isOwnerAccount(id, user = null) {
+    if (!this.ownerNumber || typeof id !== 'string') return false;
+    const normalizedJid = normalizeAccountJid(id);
+    if (normalizedJid.endsWith('@s.whatsapp.net')
+      && normalizePhoneDigits(normalizedJid) === this.ownerNumber) return true;
+    const account = user ?? this.repositories.users.get(id);
+    return normalizePhoneDigits(account?.number) === this.ownerNumber;
+  }
+  isCoinUnlimited(id, user = null) {
+    if (this.isOwnerAccount(id, user)) return true;
+    const account = user ?? this.repositories.users.get(id);
+    return Number(account?.coin_unlimited) === 1;
+  }
   isPremiumLimitUnlimited(id, now = Date.now()) {
+    if (this.isOwnerAccount(id)) return true;
     if (!id || typeof this.database.get !== 'function') return false;
     const hasTable = this.database.get("SELECT 1 AS found FROM sqlite_master WHERE type='table' AND name='premium_memberships'");
     if (!hasTable) return false;
@@ -141,13 +161,15 @@ export class EconomyManager {
     this.ensureUser(id, options);
     const value = validInt(amount);
     if (value <= 0) return { ok: false, balance: this.getCoins(id), required: value };
+    if (this.isCoinUnlimited(id)) return { ok: true, balance: this.getCoins(id), spent: 0, required: value, unlimited: true };
     return this.repositories.economy.debit({ userJid: id, amount: value, reason });
   }
   persist() { return this.database.persist(); }
   consumeLimit(id, options = {}) {
     this.ensureUser(id, options);
     if (this.isPremiumLimitUnlimited(id)) {
-      const receipt = { ok: true, source: 'premium', premium: true };
+      const owner = this.isOwnerAccount(id);
+      const receipt = { ok: true, source: owner ? 'owner' : 'premium', premium: !owner, unlimited: true };
       this.limitReceipts.add(receipt);
       return receipt;
     }
@@ -179,7 +201,7 @@ export class EconomyManager {
   }
   commitLimit(id, receipt) {
     if (!receipt || typeof receipt !== 'object' || !receipt.ok || !this.limitReceipts.has(receipt)) return false;
-    if (receipt.premium === true && receipt.source === 'premium') { this.limitReceipts.delete(receipt); return true; }
+    if (receipt.unlimited === true && ['owner', 'premium'].includes(receipt.source)) { this.limitReceipts.delete(receipt); return true; }
     if (typeof receipt.reservationId !== 'string') return false;
     let committed = false;
     this.database.transaction(() => {
@@ -342,7 +364,7 @@ export class EconomyManager {
     this.database.transaction(() => {
       const user = this.database.get('SELECT coins,coin_unlimited FROM users WHERE jid=?', [id]);
       const balance = Number(user.coins) || 0;
-      const coinUnlimited = Number(user.coin_unlimited) === 1;
+      const coinUnlimited = this.isCoinUnlimited(id, user);
       const wallet = this.database.get('SELECT daily_limit,bonus_limit FROM economy_wallets WHERE user_jid=?', [id]);
       const dailyLimit = Number(wallet.daily_limit);
       const currentBonus = Number(wallet.bonus_limit);
@@ -415,19 +437,23 @@ export class EconomyManager {
       if (!sender || !currentReceiver) { result = { ok: false, reason: 'recipient' }; return; }
       if (currentReceiver.is_bot) { result = { ok: false, reason: 'bot' }; return; }
       const balance = Number(sender.coins);
-      const senderUnlimited = Number(sender.coin_unlimited) === 1;
-      const receiverUnlimited = Number(currentReceiver.coin_unlimited) === 1;
+      const senderUnlimited = this.isCoinUnlimited(from, sender)
+        || normalizeList(options.senderAliases).some((alias) => this.isOwnerAccount(alias));
+      const receiverUnlimited = this.isCoinUnlimited(recipientJid, currentReceiver)
+        || recipientCandidates.some((candidate) => this.isOwnerAccount(candidate));
+      const chargedFee = senderUnlimited ? 0 : fee;
+      const chargedTotalDebit = value + chargedFee;
       const receiverBalanceBefore = Number(currentReceiver.coins);
       if (!Number.isSafeInteger(balance) || balance < 0
         || !Number.isSafeInteger(receiverBalanceBefore) || receiverBalanceBefore < 0) {
         result = { ok: false, reason: 'balance_limit', balance: Number.isSafeInteger(balance) ? balance : 0 };
         return;
       }
-      if (!senderUnlimited && balance < totalDebit) {
-        result = { ok: false, reason: 'funds', balance, amount: value, fee, totalDebit };
+      if (!senderUnlimited && balance < chargedTotalDebit) {
+        result = { ok: false, reason: 'funds', balance, amount: value, fee: chargedFee, totalDebit: chargedTotalDebit };
         return;
       }
-      const senderBalance = senderUnlimited ? balance : balance - totalDebit;
+      const senderBalance = senderUnlimited ? balance : balance - chargedTotalDebit;
       const receiverBalance = receiverUnlimited ? receiverBalanceBefore : receiverBalanceBefore + value;
       if (!receiverUnlimited && (!Number.isSafeInteger(receiverBalance) || receiverBalance > MAX_COIN_BALANCE)) {
         result = { ok: false, reason: 'recipient_balance_limit', balance };
@@ -440,17 +466,17 @@ export class EconomyManager {
         "INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?, 'transfer_out', ?, ?, ?, ?)",
         [from, value, senderBalance, recipientJid, now],
       );
-      if (fee > 0) {
+      if (chargedFee > 0) {
         this.database.exec(
           "INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?, 'transfer_fee', ?, ?, ?, ?)",
-          [from, fee, senderBalance, 'transfer:fee:5%', now],
+          [from, chargedFee, senderBalance, 'transfer:fee:5%', now],
         );
       }
       this.database.exec(
         "INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?, 'transfer_in', ?, ?, ?, ?)",
         [recipientJid, value, receiverBalance, from, now],
       );
-      result = { ok: true, amount: value, fee, totalDebit: senderUnlimited ? 0 : totalDebit, balance: senderBalance, recipientJid, unlimited: senderUnlimited };
+      result = { ok: true, amount: value, fee: chargedFee, totalDebit: senderUnlimited ? 0 : chargedTotalDebit, balance: senderBalance, recipientJid, unlimited: senderUnlimited };
     });
     return result;
   }
