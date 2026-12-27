@@ -1,4 +1,5 @@
 import { replyWithProviderSticker } from '../../services/providers/media-response.js';
+import { preserveMultilineText } from '../../utils/text.js';
 
 export const command = {
   name: 'brat',
@@ -10,7 +11,7 @@ export const command = {
   minArgs: 1,
   cooldown: 3000,
   async execute(ctx) {
-    const response = await ctx.providers.makers.brat(ctx.parsed.args.join(' '));
+    const response = await ctx.providers.makers.brat(preserveMultilineText(ctx.parsed.rawArgs ?? '').trim());
     await replyWithProviderSticker(ctx, response, { baseUrl: ctx.config.bratBaseUrl });
   },
 };

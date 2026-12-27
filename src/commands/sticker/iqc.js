@@ -1,4 +1,5 @@
 import { replyWithProviderMedia } from '../../services/providers/media-response.js';
+import { preserveMultilineText } from '../../utils/text.js';
 
 export const command = {
   name: 'iqc',
@@ -11,7 +12,7 @@ export const command = {
   cooldown: 3000,
   cost: 10,
   async execute(ctx) {
-    const response = await ctx.providers.makers.iqc(ctx.parsed.args.join(' '));
+    const response = await ctx.providers.makers.iqc(preserveMultilineText(ctx.parsed.rawArgs ?? '').trim());
     await replyWithProviderMedia(ctx, response, 'image', null, { baseUrl: ctx.config.nexrayBaseUrl });
   },
 };

@@ -1,4 +1,5 @@
 import { createQrProvider } from '../../services/providers/qrkit.js';
+import { preserveMultilineText } from '../../utils/text.js';
 
 const qr = createQrProvider();
 
@@ -13,7 +14,7 @@ export const command = {
   maxArgs: null,
   cooldown: 2000,
   async execute(ctx) {
-    const data = ctx.parsed.args.join(' ');
+    const data = preserveMultilineText(ctx.parsed.rawArgs ?? '');
     const output = await qr.generate(data, { size: 512, format: 'png', ecc: 'H' });
     await ctx.media.send(output, 'image', { mimetype: 'image/png', caption: 'SkyVerse QR' });
   },
