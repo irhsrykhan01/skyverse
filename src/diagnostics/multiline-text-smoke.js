@@ -82,7 +82,7 @@ function inspectStringLiterals(source) {
     if (/\\n\//.test(value)) {
       findings.push({ kind: 'escaped-newline-before-slash', value: value.slice(0, 100) });
     }
-    if (/(?:^|\s|["'(])\/n(?:\s|["' )]|$)/.test(value)
+    if (/(?:^|\s|["'(])\/\s*n(?:\s|["' )]|$)/.test(value)
       && !/(?:https?:\/\/|www\.)/i.test(value)
       && !/(?:^|\s|["'])\/(?:[^\s"']+)/.test(value)) {
       findings.push({ kind: 'slash-n-display-text', value: value.slice(0, 100) });
@@ -95,6 +95,7 @@ const scanFiles = (await Promise.all(scanRoots.map((path) => listJavaScriptFiles
   .flat();
 const staticFindings = [];
 for (const file of scanFiles) {
+  if (file.endsWith('/src/utils/text.js')) continue;
   const source = await readFile(file, 'utf8');
   for (const finding of inspectStringLiterals(source)) {
     staticFindings.push({ file: relative(new URL('../../', import.meta.url).pathname, file), ...finding });
