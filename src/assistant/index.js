@@ -393,4 +393,4 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
     status: () => ({ enabled, model, commandCount: registry.all({ includeHidden: false }).length, availableTools: functionDeclarations.length }),
   });
 }
-}
+
