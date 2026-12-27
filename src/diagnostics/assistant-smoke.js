@@ -68,6 +68,51 @@ const safeCommands = [
     hidden: false,
   },
   {
+    name: 'setwelcome',
+    aliases: [],
+    description: 'Mengubah template welcome grup.',
+    usage: 'setwelcome <teks>',
+    examples: [],
+    category: 'group',
+    permission: 'admin',
+    access: 'admin',
+    minArgs: 1,
+    maxArgs: null,
+    cooldown: 0,
+    enabled: true,
+    hidden: false,
+  },
+  {
+    name: 'transfer',
+    aliases: [],
+    description: 'Mengirim coin ke pengguna lain.',
+    usage: 'transfer <target> <nominal>',
+    examples: [],
+    category: 'economy',
+    permission: 'user',
+    access: 'npc',
+    minArgs: 2,
+    maxArgs: null,
+    cooldown: 0,
+    enabled: true,
+    hidden: false,
+  },
+  {
+    name: 'buy',
+    aliases: [],
+    description: 'Membeli item dari shop.',
+    usage: 'buy <item>',
+    examples: [],
+    category: 'economy',
+    permission: 'user',
+    access: 'npc',
+    minArgs: 1,
+    maxArgs: null,
+    cooldown: 0,
+    enabled: true,
+    hidden: false,
+  },
+  {
     name: 'eval',
     aliases: [],
     description: 'Command internal berbahaya untuk pengujian allowlist.',
@@ -205,14 +250,237 @@ assert.equal(disabled.enabled, false);
   assert.ok(declarations.some((tool) => tool.name === 'skyverse_menu'));
   assert.ok(declarations.some((tool) => tool.name === 'skyverse_yt'));
   assert.ok(declarations.some((tool) => tool.name === 'skyverse_sticker'));
-  assert.equal(declarations.some((tool) => tool.name === 'skyverse_adminreport'), false);
+  assert.ok(declarations.some((tool) => tool.name === 'skyverse_adminreport'));
+  assert.ok(declarations.some((tool) => tool.name === 'skyverse_setwelcome'));
+  assert.ok(declarations.some((tool) => tool.name === 'skyverse_transfer'));
+  assert.ok(declarations.some((tool) => tool.name === 'skyverse_buy'));
   assert.equal(declarations.some((tool) => tool.name === 'skyverse_eval'), false);
   assert.equal(requests[0].toolConfig.functionCallingConfig.mode, 'AUTO');
   assert.match(requests[0].systemInstruction.parts[0].text, /DILARANG mengklaim command sudah dijalankan/i);
+  assert.match(requests[0].systemInstruction.parts[0].text, /balas YA atau BATAL/i);
   assert.match(requests[0].contents[0].parts[0].text, /Halo SkyVerse\nAda fitur apa\?/);
   assert.match(requests[0].contents[0].parts[0].text, /Pengirim adalah admin grup: ya/);
   assert.equal(sent.length, 1);
   assert.equal(sent[0], 'Halo!');
+}
+
+// Sensitive group settings are proposed first and display the exact multiline arguments.
+{
+  const requests = [];
+  const sent = [];
+  const welcomeText = 'Halo anggota baru\n1. Pertama\n2. Kedua\n\n3. Ketiga';
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: createFetcher([createCallResponse('skyverse_setwelcome', welcomeText)], requests),
+  });
+  let dispatchCount = 0;
+  const firstContext = createContext(async () => {
+    dispatchCount += 1;
+    return { executed: true, status: 'ok' };
+  });
+
+  await assistant.handleIncoming({
+    text: 'SkyVerse, ubah pesan welcome grup',
+    chatId: firstContext.chatId,
+    senderJid: firstContext.senderJid,
+    mentionedBot: true,
+    send: async (text) => sent.push(text),
+    originalContext: firstContext,
+  });
+
+  assert.equal(dispatchCount, 0);
+  assert.equal(requests.length, 1);
+  assert.equal(assistant.getStats().pendingConfirmations, 1);
+  assert.match(sent[0], /Command: \\.setwelcome/);
+  assert.ok(sent[0].includes(welcomeText), 'Confirmation must preserve exact newlines and blank lines.');
+  assert.match(sent[0], /Balas YA untuk menjalankan atau BATAL untuk membatalkan/i);
+}
+
+// A different sender in the same group cannot confirm another user's pending action.
+{
+  const requests = [];
+  const sent = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: createFetcher([createCallResponse('skyverse_transfer', '628111111111 5000')], requests),
+  });
+  let dispatchCount = 0;
+  const ownerContext = createContext(async () => {
+    dispatchCount += 1;
+    return { executed: true, status: 'ok' };
+  });
+  await assistant.handleIncoming({
+    text: 'SkyVerse, transfer 5000 coin ke 628111111111',
+    chatId: ownerContext.chatId,
+    senderJid: ownerContext.senderJid,
+    mentionedBot: true,
+    send: async (text) => sent.push(text),
+    originalContext: ownerContext,
+  });
+
+  const otherSender = '628999999999@s.whatsapp.net';
+  await assistant.handleIncoming({
+    text: 'YA',
+    chatId: ownerContext.chatId,
+    senderJid: otherSender,
+    send: async (text) => sent.push(text),
+    originalContext: createContext(async () => {
+      dispatchCount += 1;
+      return { executed: true, status: 'ok' };
+    }, { senderJid: otherSender, senderPhoneJid: otherSender }),
+  });
+
+  assert.equal(dispatchCount, 0);
+  assert.equal(assistant.getStats().pendingConfirmations, 1);
+}
+
+// Only the original sender in the original chat can confirm; execution uses the real dispatcher.
+{
+  const requests = [];
+  const sent = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: createFetcher([createCallResponse('skyverse_setwelcome', 'Halo\n1. Pertama\n2. Kedua')], requests),
+  });
+  let dispatchCount = 0;
+  const firstContext = createContext(async () => ({ executed: false }));
+  await assistant.handleIncoming({
+    text: 'SkyVerse, ubah welcome',
+    chatId: firstContext.chatId,
+    senderJid: firstContext.senderJid,
+    mentionedBot: true,
+    send: async (text) => sent.push(text),
+    originalContext: firstContext,
+  });
+
+  const confirmationContext = createContext(async ({ command, rawArgs, flags, onMessageSent }) => {
+    dispatchCount += 1;
+    assert.equal(command.name, 'setwelcome');
+    assert.equal(rawArgs, 'Halo\n1. Pertama\n2. Kedua');
+    assert.deepEqual(flags, { isAssistantDispatch: true, aiDepth: 1 });
+    onMessageSent();
+    return { executed: true, status: 'ok' };
+  });
+  await assistant.handleIncoming({
+    text: 'YA',
+    chatId: confirmationContext.chatId,
+    senderJid: confirmationContext.senderJid,
+    send: async (text) => sent.push(text),
+    originalContext: confirmationContext,
+  });
+
+  assert.equal(dispatchCount, 1);
+  assert.equal(assistant.getStats().pendingConfirmations, 0);
+  assert.equal(requests.length, 1, 'Confirmation must not call Gemini again.');
+  assert.equal(sent.length, 1, 'Dispatcher reply prevents a duplicate assistant response.');
+}
+
+// BATAL consumes the pending action without touching the dispatcher.
+{
+  const requests = [];
+  const sent = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: createFetcher([createCallResponse('skyverse_buy', 'premium-monthly')], requests),
+  });
+  let dispatchCount = 0;
+  const context = createContext(async () => {
+    dispatchCount += 1;
+    return { executed: true, status: 'ok' };
+  });
+  await assistant.handleIncoming({
+    text: 'SkyVerse, beli item premium-monthly',
+    chatId: context.chatId,
+    senderJid: context.senderJid,
+    mentionedBot: true,
+    send: async (text) => sent.push(text),
+    originalContext: context,
+  });
+  await assistant.handleIncoming({
+    text: 'BATAL',
+    chatId: context.chatId,
+    senderJid: context.senderJid,
+    send: async (text) => sent.push(text),
+    originalContext: context,
+  });
+  await assistant.handleIncoming({
+    text: 'YA',
+    chatId: context.chatId,
+    senderJid: context.senderJid,
+    send: async (text) => sent.push(text),
+    originalContext: context,
+  });
+
+  assert.equal(dispatchCount, 0);
+  assert.equal(assistant.getStats().pendingConfirmations, 0);
+  assert.match(sent[1], /dibatalkan/i);
+}
+
+// Pending confirmations expire and are removed automatically.
+{
+  const requests = [];
+  const sent = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    pendingConfirmationTtlMs: 5,
+    fetchImpl: createFetcher([createCallResponse('skyverse_transfer', '628111111111 5000')], requests),
+  });
+  let dispatchCount = 0;
+  const context = createContext(async () => {
+    dispatchCount += 1;
+    return { executed: true, status: 'ok' };
+  });
+  await assistant.handleIncoming({
+    text: 'SkyVerse, transfer 5000 coin',
+    chatId: context.chatId,
+    senderJid: context.senderJid,
+    mentionedBot: true,
+    send: async (text) => sent.push(text),
+    originalContext: context,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await assistant.handleIncoming({
+    text: 'YA',
+    chatId: context.chatId,
+    senderJid: context.senderJid,
+    send: async (text) => sent.push(text),
+    originalContext: context,
+  });
+
+  assert.equal(dispatchCount, 0);
+  assert.equal(assistant.getStats().pendingConfirmations, 0);
+}
+
+// Tool execution gets its own per-user cooldown in addition to the Gemini request cooldown.
+{
+  const requests = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    toolCooldownMs: 15000,
+    fetchImpl: createFetcher([createCallResponse('skyverse_menu')], requests),
+  });
+  const context = createContext(async () => ({ executed: true, status: 'ok' }));
+  await assistant.handleIncoming({
+    text: 'SkyVerse, tampilkan menu',
+    chatId: context.chatId,
+    senderJid: context.senderJid,
+    mentionedBot: true,
+    send: async () => {},
+    originalContext: context,
+  });
+  assert.equal(assistant.getStats().toolCooldownEntries, 1);
 }
 
 // If the real dispatcher already sent the menu response, Gemini must not send a second reply.
