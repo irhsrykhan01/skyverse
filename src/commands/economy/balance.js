@@ -24,9 +24,9 @@ export const command = {
     await ctx.reply([
       '💰 *WALLET SKYVERSE*',
       '',
-      symbol + ' Coin: ' + format(wallet.coins),
-      '⚡ Limit: ' + format(wallet.limit)
-        + ' (' + format(wallet.dailyLimit) + ' harian + ' + format(wallet.bonusLimit) + ' bonus)',
+      symbol + ' Coin: ' + (wallet.coinUnlimited ? 'Unlimited' : format(wallet.coins)),
+      '⚡ Limit: ' + (wallet.limitUnlimited ? 'Unlimited' : format(wallet.limit)
+        + ' (' + format(wallet.dailyLimit) + ' harian + ' + format(wallet.bonusLimit) + ' bonus)'),
       '🔥 Daily streak: ' + format(wallet.streak) + ' hari',
       '',
       '📈 *PENDAPATAN HARIAN*',

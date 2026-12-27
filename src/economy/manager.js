@@ -34,6 +34,7 @@ export class EconomyManager {
     this.database = database;
     this.dailyLimit = Math.max(1, validInt(config.economyDailyLimit ?? DAILY_LIMIT));
     this.limitReceipts = new WeakSet();
+    this.hasPremiumMemberships = Boolean(database.get("SELECT 1 AS found FROM sqlite_master WHERE type='table' AND name='premium_memberships'"));
     this.groupMemberTouches = new Map();
   }
   ensureUser(id, options = {}) {
@@ -66,7 +67,9 @@ export class EconomyManager {
     return Object.freeze({
       id,
       coins: Math.max(0, Number(user.coins) || 0),
-      limit: Math.max(0, Number(wallet.daily_limit) || 0) + Math.max(0, Number(wallet.bonus_limit) || 0),
+      limitUnlimited: this.isPremiumLimitUnlimited(id),
+      limit: this.isPremiumLimitUnlimited(id) ? Infinity : Math.max(0, Number(wallet.daily_limit) || 0) + Math.max(0, Number(wallet.bonus_limit) || 0),
+      coinUnlimited: Number(user.coin_unlimited) === 1,
       dailyLimit: Number(wallet.daily_limit) || 0,
       bonusLimit: Number(wallet.bonus_limit) || 0,
       streak: Number(user.daily_streak) || 0,
@@ -80,6 +83,13 @@ export class EconomyManager {
     });
   }
   getCoins(id) { return this.getWallet(id).coins; }
+  isPremiumLimitUnlimited(id, now = Date.now()) {
+    if (!this.hasPremiumMemberships || !id) return false;
+    return Boolean(this.database.get(
+      "SELECT 1 AS active FROM premium_memberships WHERE jid=? AND status='active' AND (expires_at IS NULL OR expires_at>?) LIMIT 1",
+      [id, now],
+    ));
+  }
   addCoins(id, amount, reason = 'unknown', options = {}) {
     this.ensureUser(id, options);
     const value = validInt(amount);
@@ -135,6 +145,11 @@ export class EconomyManager {
   persist() { return this.database.persist(); }
   consumeLimit(id, options = {}) {
     this.ensureUser(id, options);
+    if (this.isPremiumLimitUnlimited(id)) {
+      const receipt = { ok: true, source: 'premium', premium: true };
+      this.limitReceipts.add(receipt);
+      return receipt;
+    }
     let result = { ok: false };
     this.database.transaction(() => {
       const wallet = this.database.get('SELECT daily_limit,bonus_limit,last_daily_reset FROM economy_wallets WHERE user_jid=?', [id]);
@@ -162,8 +177,9 @@ export class EconomyManager {
     return result;
   }
   commitLimit(id, receipt) {
-    if (!receipt || typeof receipt !== 'object' || !receipt.ok || !this.limitReceipts.has(receipt)
-      || typeof receipt.reservationId !== 'string') return false;
+    if (!receipt || typeof receipt !== 'object' || !receipt.ok || !this.limitReceipts.has(receipt)) return false;
+    if (receipt.premium === true && receipt.source === 'premium') { this.limitReceipts.delete(receipt); return true; }
+    if (typeof receipt.reservationId !== 'string') return false;
     let committed = false;
     this.database.transaction(() => {
       const reservation = this.database.get(
@@ -185,8 +201,9 @@ export class EconomyManager {
     return committed;
   }
   refundLimit(id, receipt) {
-    if (!receipt || typeof receipt !== 'object' || !receipt.ok || !this.limitReceipts.has(receipt)
-      || typeof receipt.reservationId !== 'string') return false;
+    if (!receipt || typeof receipt !== 'object' || !receipt.ok || !this.limitReceipts.has(receipt)) return false;
+    if (receipt.premium === true && receipt.source === 'premium') { this.limitReceipts.delete(receipt); return true; }
+    if (typeof receipt.reservationId !== 'string') return false;
     let refunded = false;
     this.database.transaction(() => {
       const reservation = this.database.get(
@@ -322,8 +339,9 @@ export class EconomyManager {
     if (!item) return { ok: false, reason: 'item' };
     let result;
     this.database.transaction(() => {
-      const user = this.database.get('SELECT coins FROM users WHERE jid=?', [id]);
+      const user = this.database.get('SELECT coins,coin_unlimited FROM users WHERE jid=?', [id]);
       const balance = Number(user.coins) || 0;
+      const coinUnlimited = Number(user.coin_unlimited) === 1;
       const wallet = this.database.get('SELECT daily_limit,bonus_limit FROM economy_wallets WHERE user_jid=?', [id]);
       const dailyLimit = Number(wallet.daily_limit);
       const currentBonus = Number(wallet.bonus_limit);
@@ -334,12 +352,12 @@ export class EconomyManager {
         result = { ok: false, reason: 'balance_limit', balance };
         return;
       }
-      if (balance < item.price) { result = { ok: false, reason: 'funds', balance, price: item.price }; return; }
-      const nextBalance = balance - item.price;
-      this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [nextBalance, Date.now(), id]);
+      if (!coinUnlimited && balance < item.price) { result = { ok: false, reason: 'funds', balance, price: item.price }; return; }
+      const nextBalance = coinUnlimited ? balance : balance - item.price;
+      if (!coinUnlimited) this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [nextBalance, Date.now(), id]);
       this.database.exec('UPDATE economy_wallets SET bonus_limit=?,updated_at=? WHERE user_jid=?', [currentBonus + item.amount, Date.now(), id]);
-      this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?,'debit',?,?,?,?)", [id, item.price, nextBalance, 'shop:limit', Date.now()]);
-      result = { ok: true, amount: item.amount, price: item.price, balance: nextBalance };
+      if (!coinUnlimited) this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?,'debit',?,?,?,?)", [id, item.price, nextBalance, 'shop:limit', Date.now()]);
+      result = { ok: true, amount: item.amount, price: coinUnlimited ? 0 : item.price, balance: nextBalance, unlimited: coinUnlimited };
     });
     return result;
   }
@@ -391,30 +409,32 @@ export class EconomyManager {
 
     let result;
     this.database.transaction(() => {
-      const sender = this.database.get('SELECT coins FROM users WHERE jid=?', [from]);
-      const currentReceiver = this.database.get('SELECT coins,is_bot FROM users WHERE jid=?', [recipientJid]);
+      const sender = this.database.get('SELECT coins,coin_unlimited FROM users WHERE jid=?', [from]);
+      const currentReceiver = this.database.get('SELECT coins,is_bot,coin_unlimited FROM users WHERE jid=?', [recipientJid]);
       if (!sender || !currentReceiver) { result = { ok: false, reason: 'recipient' }; return; }
       if (currentReceiver.is_bot) { result = { ok: false, reason: 'bot' }; return; }
       const balance = Number(sender.coins);
+      const senderUnlimited = Number(sender.coin_unlimited) === 1;
+      const receiverUnlimited = Number(currentReceiver.coin_unlimited) === 1;
       const receiverBalanceBefore = Number(currentReceiver.coins);
       if (!Number.isSafeInteger(balance) || balance < 0
         || !Number.isSafeInteger(receiverBalanceBefore) || receiverBalanceBefore < 0) {
         result = { ok: false, reason: 'balance_limit', balance: Number.isSafeInteger(balance) ? balance : 0 };
         return;
       }
-      if (balance < totalDebit) {
+      if (!senderUnlimited && balance < totalDebit) {
         result = { ok: false, reason: 'funds', balance, amount: value, fee, totalDebit };
         return;
       }
-      const senderBalance = balance - totalDebit;
-      const receiverBalance = receiverBalanceBefore + value;
-      if (!Number.isSafeInteger(receiverBalance) || receiverBalance > MAX_COIN_BALANCE) {
+      const senderBalance = senderUnlimited ? balance : balance - totalDebit;
+      const receiverBalance = receiverUnlimited ? receiverBalanceBefore : receiverBalanceBefore + value;
+      if (!receiverUnlimited && (!Number.isSafeInteger(receiverBalance) || receiverBalance > MAX_COIN_BALANCE)) {
         result = { ok: false, reason: 'recipient_balance_limit', balance };
         return;
       }
       const now = Date.now();
-      this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [senderBalance, now, from]);
-      this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [receiverBalance, now, recipientJid]);
+      if (!senderUnlimited) this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [senderBalance, now, from]);
+      if (!receiverUnlimited) this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [receiverBalance, now, recipientJid]);
       this.database.exec(
         "INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?, 'transfer_out', ?, ?, ?, ?)",
         [from, value, senderBalance, recipientJid, now],
@@ -429,7 +449,7 @@ export class EconomyManager {
         "INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?, 'transfer_in', ?, ?, ?, ?)",
         [recipientJid, value, receiverBalance, from, now],
       );
-      result = { ok: true, amount: value, fee, totalDebit, balance: senderBalance, recipientJid };
+      result = { ok: true, amount: value, fee, totalDebit: senderUnlimited ? 0 : totalDebit, balance: senderBalance, recipientJid, unlimited: senderUnlimited };
     });
     return result;
   }

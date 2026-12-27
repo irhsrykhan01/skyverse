@@ -16,7 +16,8 @@ export async function buildMenuBody(ctx) {
   });
   const economySummary = wallet
     ? [
-      '│ ◦ *Wallet*        : ' + wallet.coins.toLocaleString('id-ID') + ' Coin',
+      '│ ◦ *Wallet*        : ' + (wallet.coinUnlimited ? 'Unlimited Coin' : wallet.coins.toLocaleString('id-ID') + ' Coin'),
+      '│ ◦ *Limit*         : ' + (wallet.limitUnlimited ? 'Unlimited' : wallet.limit.toLocaleString('id-ID')),
       '│ ◦ *Income harian* : ' + wallet.incomeToday.toLocaleString('id-ID')
         + '/' + wallet.incomeCap.toLocaleString('id-ID') + ' Coin',
       '│ ◦ *Transfer fee* : ' + (wallet.transferFeeRate * 100).toLocaleString('id-ID') + '%',

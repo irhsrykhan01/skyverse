@@ -131,7 +131,7 @@ export function createRepositories(database) {
   function getUser(jid) {
     return jid ? database.get(
       `SELECT jid, number, push_name, is_bot, created_at, updated_at,
-              coins, xp, is_premium, premium_until, last_claim_at
+              coins, xp, is_premium, premium_until, coin_unlimited, last_claim_at
        FROM users WHERE jid = ?`,
       [jid],
     ) : undefined;
@@ -194,6 +194,7 @@ export function createRepositories(database) {
       const user = getUser(userJid);
       if (!user) throw new Error(`Economy user not found: ${userJid}`);
       balance = Math.max(0, Number(user.coins) || 0);
+      if (Number(user.coin_unlimited) === 1) { ok = true; return; }
       const nextBalance = balance + value;
       if (!Number.isSafeInteger(value) || value < 1 || !Number.isSafeInteger(balance)
         || !Number.isSafeInteger(nextBalance)) return;
@@ -267,6 +268,7 @@ export function createRepositories(database) {
       const user = getUser(userJid);
       if (!user) throw new Error(`Economy user not found: ${userJid}`);
       balance = Math.max(0, Number(user.coins) || 0);
+      if (Number(user.coin_unlimited) === 1) { ok = true; return; }
       if (!Number.isSafeInteger(value) || value < 1 || !Number.isSafeInteger(balance) || balance < value) return;
       balance -= value;
       database.exec('UPDATE users SET coins = ?, updated_at = ? WHERE jid = ?', [balance, at, userJid]);

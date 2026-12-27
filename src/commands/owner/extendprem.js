@@ -23,6 +23,7 @@ export const command = {
     }
     await ctx.premium.persist();
     const member = result.membership;
-    await ctx.reply('✅ Premium berhasil diperpanjang.\nNomor: +' + member.number + '\nTambahan: ' + result.duration.label + '\nBerakhir: ' + new Date(member.expires_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' WIB');
+    const bonus = result.coinBonus > 0 ? '\nBonus: +' + result.coinBonus.toLocaleString('id-ID') + ' Coin (permanen)' : '';
+    await ctx.reply('✅ Premium berhasil diperpanjang.\nNomor: +' + member.number + '\nTambahan: ' + result.duration.label + bonus + '\nBerakhir: ' + new Date(member.expires_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' WIB');
   },
 };

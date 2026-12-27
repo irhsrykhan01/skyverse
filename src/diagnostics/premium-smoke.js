@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { createDatabase } from '../database/database.js';
 import { createRepositories } from '../database/repositories.js';
 import { createPremiumService, parsePremiumDuration } from '../services/premium/index.js';
+import { EconomyManager } from '../economy/manager.js';
+import { migrateEconomySchema } from '../economy/schema.js';
 import { createCommandRegistry } from '../commands/registry.js';
 import { resolveMenuCategory } from '../core/menu-categories.js';
 
@@ -16,7 +18,9 @@ const database = await createDatabase(join(directory, 'premium.sqlite'), {
 
 try {
   const repositories = createRepositories(database);
+  migrateEconomySchema(database);
   const premium = createPremiumService({ database, repositories, logger: { warn() {} } });
+  const economy = new EconomyManager({ repositories, database });
   const notificationIndex = database.all('PRAGMA index_info(idx_premium_expired_notifications_v2)')
     .map((column) => column.name);
   assert.deepEqual(notificationIndex, ['status', 'expired_notified_at', 'updated_at', 'jid'],
@@ -43,11 +47,15 @@ try {
   assert.equal(granted.membership.active, true);
   assert.equal(granted.membership.expires_at, now + 7 * DAY);
   assert.equal(repositories.users.get('6281234567890@s.whatsapp.net').is_premium, 1);
+  assert.equal(repositories.users.get('6281234567890@s.whatsapp.net').coins, 1100,
+    '7-day Premium must grant 1,000 permanent Coin.');
   assert.equal(premium.grant('6281234567890', '3d', 'owner@s.whatsapp.net', now).reason, 'already_active');
 
   const extended = premium.extend('6281234567890', '3d', 'owner@s.whatsapp.net', now + DAY);
   assert.equal(extended.ok, true);
   assert.equal(extended.membership.expires_at, now + 10 * DAY);
+  assert.equal(repositories.users.get('6281234567890@s.whatsapp.net').coins, 1100,
+    'An unlisted 3-day extension must not grant a package bonus.');
 
   repositories.users.upsert({ jid: 'premium-lid@lid', phoneJid: '6282222222222@s.whatsapp.net', pushName: 'LID Premium' });
   const lidGrant = premium.grant('082222222222', '2d', 'owner@s.whatsapp.net', now);
@@ -56,14 +64,31 @@ try {
   assert.equal(premium.isActive('premium-lid@lid', now), true);
   assert.equal(premium.getByNumber('6282222222222', now).active, true);
 
+  const package30 = premium.grant('6289876543211', '30d', 'owner@s.whatsapp.net', now);
+  const package90 = premium.grant('6289876543212', '90d', 'owner@s.whatsapp.net', now);
+  assert.equal(package30.ok, true);
+  assert.equal(package90.ok, true);
+  assert.equal(repositories.users.get('6289876543211@s.whatsapp.net').coins, 5100);
+  assert.equal(repositories.users.get('6289876543212@s.whatsapp.net').coins, 20100);
+
   const lifetime = premium.grant('6289876543210', 'lifetime', 'owner@s.whatsapp.net', now);
   assert.equal(lifetime.ok, true);
   assert.equal(lifetime.membership.expires_at, null);
+  assert.equal(repositories.users.get('6289876543210@s.whatsapp.net').coin_unlimited, 1);
+  assert.equal(economy.getWallet('6289876543210@s.whatsapp.net').coinUnlimited, true);
+  const unlimitedReceipt = economy.consumeLimit('6289876543210@s.whatsapp.net');
+  assert.equal(unlimitedReceipt.ok, true);
+  assert.equal(unlimitedReceipt.source, 'premium');
+  assert.equal(economy.commitLimit('6289876543210@s.whatsapp.net', unlimitedReceipt), true);
+  const balanceBeforeSpend = economy.getCoins('6289876543210@s.whatsapp.net');
+  assert.equal(economy.spendCoins('6289876543210@s.whatsapp.net', 500, 'premium-smoke').ok, true);
+  assert.equal(economy.getCoins('6289876543210@s.whatsapp.net'), balanceBeforeSpend);
   assert.equal(premium.extend('6289876543210', '1d', 'owner@s.whatsapp.net', now).reason, 'lifetime');
 
   const revoked = premium.revoke('6289876543210', 'owner@s.whatsapp.net', now + 1);
   assert.equal(revoked.ok, true);
   assert.equal(repositories.users.get('6289876543210@s.whatsapp.net').is_premium, 0);
+  assert.equal(repositories.users.get('6289876543210@s.whatsapp.net').coin_unlimited, 0);
 
   // Premium maintenance queries must use bounded batches and preserve 24h/1h semantics.
   const boundary24h = premium.grant('6281111111112', '1d', 'owner@s.whatsapp.net', now);
@@ -113,6 +138,8 @@ try {
   assert.equal(sentNotices.some((item) => item.payload.text.includes('telah berakhir')), true);
   assert.equal(premium.isActive('6281111111111@s.whatsapp.net', now + DAY + 1), false);
   assert.equal(repositories.users.get('6281111111111@s.whatsapp.net').is_premium, 0);
+  assert.equal(repositories.users.get('6281234567890@s.whatsapp.net').coins, 1100,
+    'Premium Coin bonus must remain after membership expiry.');
 
   const closedSocketMember = premium.grant('6281111111122', '1d', 'owner@s.whatsapp.net', now);
   assert.equal(closedSocketMember.ok, true);

@@ -1,4 +1,5 @@
 import { normalizePhoneNumber } from '../../security/identity.js';
+import { ECONOMY_CONFIG } from '../../economy/config.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const YEAR = 365 * DAY;
@@ -69,12 +70,15 @@ export function createPremiumService({ database, repositories, logger = console 
       number TEXT NOT NULL,
       action TEXT NOT NULL,
       duration_ms INTEGER,
+      coin_bonus INTEGER NOT NULL DEFAULT 0,
       previous_expires_at INTEGER,
       expires_at INTEGER,
       actor TEXT,
       created_at INTEGER NOT NULL
     )
   `);
+  const historyColumns = database.all('PRAGMA table_info(premium_history)').map((column) => column.name);
+  if (!historyColumns.includes('coin_bonus')) database.exec('ALTER TABLE premium_history ADD COLUMN coin_bonus INTEGER NOT NULL DEFAULT 0');
   database.exec('CREATE INDEX IF NOT EXISTS idx_premium_history_jid_created ON premium_history(jid, created_at DESC)');
 
   function resolveTarget(number, { createIfMissing = true } = {}) {
@@ -116,6 +120,32 @@ export function createPremiumService({ database, repositories, logger = console 
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [jid, number, action, durationMs, previousExpiresAt, expiresAt, actor, now],
     );
+    return Number(database.get('SELECT last_insert_rowid() AS id')?.id) || 0;
+  }
+
+  function applyPremiumBenefit({ jid, action, duration, historyId, now }) {
+    if (duration.lifetime) {
+      database.exec('UPDATE users SET coin_unlimited=1,updated_at=? WHERE jid=?', [now, jid]);
+      return { coinBonus: 0, coinUnlimited: true };
+    }
+    const coinBonus = Number(ECONOMY_CONFIG.premium.coinBonuses[duration.milliseconds]) || 0;
+    const user = database.get('SELECT coins,coin_unlimited FROM users WHERE jid=?', [jid]);
+    if (!user) throw new Error('Premium user wallet not found: ' + jid);
+    if (Number(user.coin_unlimited) === 1) return { coinBonus: 0, coinUnlimited: true };
+    if (coinBonus > 0) {
+      const balance = Number(user.coins);
+      const nextBalance = balance + coinBonus;
+      if (!Number.isSafeInteger(balance) || balance < 0 || !Number.isSafeInteger(nextBalance)
+        || nextBalance > ECONOMY_CONFIG.limits.maxCoinBalance) throw new RangeError('Premium Coin bonus exceeds the wallet balance limit.');
+      database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [nextBalance, now, jid]);
+      database.exec(
+        `INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at,idempotency_key)
+         VALUES (?,'premium_bonus',?,?,?,?,?)`,
+        [jid, coinBonus, nextBalance, 'premium:' + action, now, 'premium:' + action + ':' + jid + ':' + historyId],
+      );
+    }
+    database.exec('UPDATE premium_history SET coin_bonus=? WHERE id=?', [coinBonus, historyId]);
+    return { coinBonus, coinUnlimited: false };
   }
 
   function grant(number, durationInput, actor, now = Date.now()) {
@@ -126,6 +156,7 @@ export function createPremiumService({ database, repositories, logger = console 
       return { ok: false, reason: 'already_active', membership: getByJid(target.jid, now) };
     }
     const expiresAt = duration.lifetime ? null : now + duration.milliseconds;
+    let resultBenefit = { coinBonus: 0, coinUnlimited: false };
     database.transaction(() => {
       database.exec(
         `INSERT INTO premium_memberships
@@ -138,9 +169,10 @@ export function createPremiumService({ database, repositories, logger = console 
         [target.jid, target.number, now, expiresAt, actor ?? null, now, now],
       );
       syncUser(target.jid, true, expiresAt);
-      recordHistory({ jid: target.jid, number: target.number, action: 'grant', durationMs: duration.milliseconds, expiresAt, actor, now });
+      const historyId = recordHistory({ jid: target.jid, number: target.number, action: 'grant', durationMs: duration.milliseconds, expiresAt, actor, now });
+      resultBenefit = applyPremiumBenefit({ jid: target.jid, action: 'grant', duration, historyId, now });
     });
-    return { ok: true, membership: getByJid(target.jid, now), duration };
+    return { ok: true, membership: getByJid(target.jid, now), duration, ...resultBenefit };
   }
 
   function extend(number, durationInput, actor, now = Date.now()) {
@@ -152,15 +184,17 @@ export function createPremiumService({ database, repositories, logger = console 
     }
     if (existing.expires_at == null || duration.lifetime) return { ok: false, reason: 'lifetime' };
     const expiresAt = Math.max(now, Number(existing.expires_at)) + duration.milliseconds;
+    let resultBenefit = { coinBonus: 0, coinUnlimited: false };
     database.transaction(() => {
       database.exec(
         'UPDATE premium_memberships SET expires_at=?,updated_at=?,notified_24h_at=NULL,notified_1h_at=NULL WHERE jid=?',
         [expiresAt, now, target.jid],
       );
       syncUser(target.jid, true, expiresAt);
-      recordHistory({ jid: target.jid, number: target.number, action: 'extend', durationMs: duration.milliseconds, previousExpiresAt: Number(existing.expires_at), expiresAt, actor, now });
+      const historyId = recordHistory({ jid: target.jid, number: target.number, action: 'extend', durationMs: duration.milliseconds, previousExpiresAt: Number(existing.expires_at), expiresAt, actor, now });
+      resultBenefit = applyPremiumBenefit({ jid: target.jid, action: 'extend', duration, historyId, now });
     });
-    return { ok: true, membership: getByJid(target.jid, now), duration };
+    return { ok: true, membership: getByJid(target.jid, now), duration, ...resultBenefit };
   }
 
   function revoke(number, actor, now = Date.now()) {
@@ -170,6 +204,7 @@ export function createPremiumService({ database, repositories, logger = console 
     database.transaction(() => {
       database.exec('UPDATE premium_memberships SET status = \'revoked\',updated_at=? WHERE jid=?', [now, target.jid]);
       syncUser(target.jid, false, null);
+      database.exec('UPDATE users SET coin_unlimited=0,updated_at=? WHERE jid=?', [now, target.jid]);
       recordHistory({ jid: target.jid, number: target.number, action: 'revoke', previousExpiresAt: existing.expires_at, actor, now });
     });
     return { ok: true, membership: getByJid(target.jid, now) };
@@ -187,6 +222,7 @@ export function createPremiumService({ database, repositories, logger = console 
       for (const row of due) {
         database.exec('UPDATE premium_memberships SET status=\'expired\',updated_at=? WHERE jid=? AND status=\'active\'', [now, row.jid]);
         syncUser(row.jid, false, null);
+        database.exec('UPDATE users SET coin_unlimited=0,updated_at=? WHERE jid=?', [now, row.jid]);
         recordHistory({ jid: row.jid, number: row.number, action: 'expire', previousExpiresAt: Number(row.expires_at), actor: 'system', now });
       }
     });
@@ -244,7 +280,7 @@ export function createPremiumService({ database, repositories, logger = console 
   function history(number, limit = 10) {
     const target = resolveTarget(number, { createIfMissing: false });
     return database.all(
-      'SELECT action,duration_ms,previous_expires_at,expires_at,actor,created_at FROM premium_history WHERE jid=? ORDER BY id DESC LIMIT ?',
+      'SELECT action,duration_ms,coin_bonus,previous_expires_at,expires_at,actor,created_at FROM premium_history WHERE jid=? ORDER BY id DESC LIMIT ?',
       [target.jid, Math.max(1, Math.min(50, Number(limit) || 10))],
     );
   }

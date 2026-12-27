@@ -6,6 +6,7 @@ const TRANSACTION_LABELS = Object.freeze({
   transfer_out: 'Transfer keluar',
   transfer_in: 'Transfer masuk',
   transfer_fee: 'Fee transfer',
+  premium_bonus: 'Bonus Premium',
   admin_reset: 'Reset wallet',
 });
 

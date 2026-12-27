@@ -145,6 +145,7 @@ export async function createDatabase(databasePath, logger) {
       xp INTEGER NOT NULL DEFAULT 0,
       is_premium INTEGER NOT NULL DEFAULT 0,
       premium_until INTEGER,
+      coin_unlimited INTEGER NOT NULL DEFAULT 0,
       last_claim_at INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS groups (
@@ -187,6 +188,7 @@ export async function createDatabase(databasePath, logger) {
     ['xp', 'ALTER TABLE users ADD COLUMN xp INTEGER NOT NULL DEFAULT 0'],
     ['is_premium', 'ALTER TABLE users ADD COLUMN is_premium INTEGER NOT NULL DEFAULT 0'],
     ['premium_until', 'ALTER TABLE users ADD COLUMN premium_until INTEGER'],
+    ['coin_unlimited', 'ALTER TABLE users ADD COLUMN coin_unlimited INTEGER NOT NULL DEFAULT 0'],
     ['last_claim_at', 'ALTER TABLE users ADD COLUMN last_claim_at INTEGER NOT NULL DEFAULT 0'],
   ];
 

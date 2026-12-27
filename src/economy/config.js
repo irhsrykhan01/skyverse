@@ -7,6 +7,7 @@
 export const ECONOMY_CONFIG = Object.freeze({
   timezone: 'Asia/Jakarta',
   currency: Object.freeze({ name: 'Coin', symbol: '🪙' }),
+  premium: Object.freeze({ coinBonuses: Object.freeze({ 604800000: 1000, 2592000000: 5000, 7776000000: 20000 }) }),
   limits: Object.freeze({
     dailyWalletLimit: 10,
     maxCoinBalance: Number.MAX_SAFE_INTEGER,
