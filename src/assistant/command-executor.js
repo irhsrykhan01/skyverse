@@ -29,7 +29,23 @@ function safeErrorMessage(error) {
  * limit, fee, accounting, and command execution pipeline. This bridge never calls
  * command.execute() directly and fails closed when that integration is absent.
  */
-export async function executeCommandViaAssistant({ commandName, rawArgs = '', originalContext } = {}) {
+function hasValidConfirmation(confirmation, originalContext) {
+  if (!confirmation || confirmation.confirmed !== true || !originalContext) return false;
+  const senderKey = String(originalContext.senderPhoneJid || originalContext.senderJid || '');
+  const createdAt = Number(confirmation.createdAt);
+  const now = Date.now();
+  return Boolean(
+    confirmation.chatId
+    && confirmation.chatId === originalContext.chatId
+    && confirmation.senderKey
+    && confirmation.senderKey === senderKey
+    && Number.isFinite(createdAt)
+    && createdAt <= now
+    && now - createdAt <= 60000
+  );
+}
+
+export async function executeCommandViaAssistant({ commandName, rawArgs = '', originalContext, confirmation = null } = {}) {
   let messageCountSent = 0;
   const requestedName = String(commandName ?? '').trim().toLowerCase();
   try {
@@ -46,7 +62,7 @@ export async function executeCommandViaAssistant({ commandName, rawArgs = '', or
     if (policy.status === 'denied') {
       return result({ status: 'denied', command: command.name, summary: policy.reason });
     }
-    if (policy.status === 'needs_confirm') {
+    if (policy.status === 'needs_confirm' && !hasValidConfirmation(confirmation, originalContext)) {
       return result({ status: 'needs_confirm', command: command.name, summary: policy.reason });
     }
 
