@@ -1,4 +1,5 @@
 import { normalizeMessageContent } from '@whiskeysockets/baileys';
+import { normalizeLineEndings } from '../utils/text.js';
 
 function getInteractiveResponseId(content) {
   if (!content) return '';
@@ -37,53 +38,89 @@ function getInteractiveResponseId(content) {
   ).trim();
 }
 
-function getTextContent(message) {
-  const content = normalizeMessageContent(message.message);
+function getTextFromContent(content) {
   if (!content) return '';
 
   const interactiveId = getInteractiveResponseId(content);
   if (interactiveId) return interactiveId;
 
-  if (content.conversation) return content.conversation;
-  if (content.extendedTextMessage?.text) return content.extendedTextMessage.text;
-  if (content.imageMessage?.caption) return content.imageMessage.caption;
-  if (content.videoMessage?.caption) return content.videoMessage.caption;
-  if (content.documentMessage?.caption) return content.documentMessage.caption;
-  if (content.documentWithCaptionMessage?.message?.documentMessage?.caption) {
+  if (typeof content.conversation === 'string') return content.conversation;
+  if (typeof content.extendedTextMessage?.text === 'string') return content.extendedTextMessage.text;
+  if (typeof content.imageMessage?.caption === 'string') return content.imageMessage.caption;
+  if (typeof content.videoMessage?.caption === 'string') return content.videoMessage.caption;
+  if (typeof content.documentMessage?.caption === 'string') return content.documentMessage.caption;
+  if (typeof content.documentWithCaptionMessage?.message?.documentMessage?.caption === 'string') {
     return content.documentWithCaptionMessage.message.documentMessage.caption;
   }
   return '';
 }
 
+function getTextContent(message) {
+  const content = normalizeMessageContent(message?.message);
+  return normalizeLineEndings(getTextFromContent(content));
+}
+
+function getQuotedContent(message) {
+  const content = normalizeMessageContent(message?.message);
+  const contextInfo = content?.extendedTextMessage?.contextInfo
+    ?? content?.imageMessage?.contextInfo
+    ?? content?.videoMessage?.contextInfo
+    ?? content?.documentMessage?.contextInfo
+    ?? content?.stickerMessage?.contextInfo
+    ?? null;
+  return normalizeMessageContent(contextInfo?.quotedMessage ?? null);
+}
+
+/**
+ * Return the text/caption of the quoted message without flattening line breaks.
+ */
+export function getQuotedMessageText(message) {
+  return normalizeLineEndings(getTextFromContent(getQuotedContent(message)));
+}
+
 export function parseIncomingMessage(message, prefix) {
   const configuredPrefix = String(prefix ?? '.');
-  const text = getTextContent(message).trim();
-  if (!text) return null;
+  const rawText = getTextContent(message);
+  const commandText = rawText.trimStart();
+  if (!commandText) return null;
 
-  const categoryMatch = text.match(/^!(.+?)\s+Menu!$/i);
+  const categoryMatch = commandText.trim().match(/^!(.+?)\s+Menu!$/i);
   if (categoryMatch) {
     const category = categoryMatch[1].trim().toLowerCase();
     return Object.freeze({
-      raw: text,
+      raw: rawText,
+      rawText,
+      rawArgs: category,
       name: 'categorymenu',
       args: [category],
       argumentText: category,
+      quotedText: getQuotedMessageText(message),
     });
   }
 
-  if (!text.startsWith(configuredPrefix)) return null;
+  if (!commandText.startsWith(configuredPrefix)) return null;
 
-  const body = text.slice(configuredPrefix.length).trim();
+  const body = commandText.slice(configuredPrefix.length);
   if (!body) return null;
 
-  const [name = '', ...args] = body.split(/\s+/);
+  const separatorIndex = body.search(/\s/);
+  const name = (separatorIndex === -1 ? body : body.slice(0, separatorIndex)).trim();
   if (!name) return null;
 
+  // Consume exactly the first separator character. Any following spaces,
+  // indentation, blank lines, and line breaks remain available in rawArgs.
+  const rawArgs = separatorIndex === -1 ? '' : body.slice(separatorIndex + 1);
+  const args = rawArgs.trim() ? rawArgs.trim().split(/\s+/) : [];
+
   return Object.freeze({
-    raw: text,
+    raw: rawText,
+    rawText,
+    rawArgs,
     name: name.toLowerCase(),
     args,
+    // Keep the legacy normalized field for callers that depend on its old shape.
     argumentText: args.join(' '),
+    quotedText: getQuotedMessageText(message),
   });
 }
 
