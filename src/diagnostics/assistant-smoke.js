@@ -349,6 +349,39 @@ assert.equal(disabled.enabled, false);
   assert.doesNotMatch(sent[0], /berhasil dijalankan/i);
 }
 
+// A failed deferred downloader with no dispatcher reply must still report its actual error.
+{
+  const requests = [];
+  const sent = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: createFetcher([
+      createCallResponse('skyverse_yt', 'https://youtube.com/watch?v=smoke-test'),
+    ], requests),
+  });
+  const context = createContext(async () => ({
+    executed: false,
+    status: 'error',
+    messageCountSent: 0,
+    summary: 'Provider gagal sebelum mengirim pesan.',
+  }));
+
+  await assistant.handleIncoming({
+    text: 'SkyVerse, download video ini https://youtube.com/watch?v=smoke-test',
+    chatId: context.chatId,
+    senderJid: context.senderJid,
+    mentionedBot: true,
+    send: async (text) => sent.push(text),
+    originalContext: context,
+  });
+
+  assert.equal(requests.length, 1);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /Provider gagal sebelum mengirim pesan/i);
+}
+
 // A media command without an attached/replied media object must not execute.
 {
   const requests = [];
