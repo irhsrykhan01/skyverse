@@ -341,11 +341,12 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
         originalContext,
       });
       if (execution.executed === true) successfulExecution = execution;
-      if (execution.messageCountSent > 0 || deferredReplyCategories.has(resolved.command.category)) return true;
+      if (execution.messageCountSent > 0) return true;
       if (execution.executed !== true) {
         await sendSafely(send, describeExecutionFailure(execution));
         return true;
       }
+      if (deferredReplyCategories.has(resolved.command.category)) return true;
 
       const toolCallContent = parts.length === 1
         ? candidate.content
