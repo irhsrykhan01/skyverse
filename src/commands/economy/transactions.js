@@ -16,7 +16,7 @@ function formatAmount(value) {
 
 function formatTransaction(row) {
   const amount = Number(row.amount) || 0;
-  const isIncoming = ['credit', 'transfer_in'].includes(row.type);
+  const isIncoming = ['credit', 'transfer_in', 'premium_bonus'].includes(row.type);
   const isOutgoing = ['debit', 'transfer_out', 'transfer_fee'].includes(row.type);
   const sign = isIncoming ? '+' : isOutgoing ? '−' : '';
   const label = TRANSACTION_LABELS[row.type] ?? row.type;

@@ -34,7 +34,6 @@ export class EconomyManager {
     this.database = database;
     this.dailyLimit = Math.max(1, validInt(config.economyDailyLimit ?? DAILY_LIMIT));
     this.limitReceipts = new WeakSet();
-    this.hasPremiumMemberships = Boolean(database.get("SELECT 1 AS found FROM sqlite_master WHERE type='table' AND name='premium_memberships'"));
     this.groupMemberTouches = new Map();
   }
   ensureUser(id, options = {}) {
@@ -84,7 +83,9 @@ export class EconomyManager {
   }
   getCoins(id) { return this.getWallet(id).coins; }
   isPremiumLimitUnlimited(id, now = Date.now()) {
-    if (!this.hasPremiumMemberships || !id) return false;
+    if (!id || typeof this.database.get !== 'function') return false;
+    const hasTable = this.database.get("SELECT 1 AS found FROM sqlite_master WHERE type='table' AND name='premium_memberships'");
+    if (!hasTable) return false;
     return Boolean(this.database.get(
       "SELECT 1 AS active FROM premium_memberships WHERE jid=? AND status='active' AND (expires_at IS NULL OR expires_at>?) LIMIT 1",
       [id, now],
