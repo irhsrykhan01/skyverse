@@ -107,42 +107,44 @@ function compactDescription(command) {
 
 /**
  * Build a compact, metadata-driven list of tools. DILARANG commands are never
- * exposed to Gemini. Sensitive tools are exposed as proposals only; the executor
- * returns needs_confirm until a separate confirmation flow exists.
+ * exposed to Gemini. Sensitive tools are proposals only and require an explicit
+ * sender/chat-bound confirmation before the executor can run them.
  */
 export function buildAssistantToolRegistry(registry, { categories = null, includeSensitive = true, limit = 40 } = {}) {
   if (!registry || typeof registry.all !== 'function') return Object.freeze([]);
   const allowedCategories = categories ? new Set(categories.map(normalizeName)) : null;
   const maximum = Math.max(1, Math.min(80, Number.isInteger(limit) ? limit : 40));
-  const tools = [];
+  const candidates = registry.all({ includeHidden: false })
+    .map((command) => ({ command, policy: classifyAssistantCommand(command) }))
+    .filter(({ command, policy }) => (
+      policy.classification !== 'DILARANG'
+      && (includeSensitive || policy.classification !== 'SENSITIF')
+      && (!allowedCategories || allowedCategories.has(normalizeName(command.category)))
+    ));
+  candidates.sort((left, right) => (
+    Number(right.policy.classification === 'SENSITIF')
+    - Number(left.policy.classification === 'SENSITIF')
+  ));
 
-  for (const command of registry.all({ includeHidden: false })) {
-    const policy = classifyAssistantCommand(command);
-    if (policy.classification === 'DILARANG') continue;
-    if (policy.classification === 'SENSITIF' && !includeSensitive) continue;
-    if (allowedCategories && !allowedCategories.has(normalizeName(command.category))) continue;
-    tools.push(Object.freeze({
-      name: `skyverse_${command.name}`,
-      commandName: command.name,
-      classification: policy.classification,
-      description: compactDescription(command),
-      parameters: Object.freeze({
-        type: 'object',
-        properties: Object.freeze({
-          rawArgs: Object.freeze({
-            type: 'string',
-            description: 'Argumen command sebagai teks asli. Pertahankan newline dan baris kosong; jangan menggabungkan baris.',
-          }),
+  return Object.freeze(candidates.slice(0, maximum).map(({ command, policy }) => Object.freeze({
+    name: `skyverse_${command.name}`,
+    commandName: command.name,
+    classification: policy.classification,
+    description: compactDescription(command),
+    parameters: Object.freeze({
+      type: 'object',
+      properties: Object.freeze({
+        rawArgs: Object.freeze({
+          type: 'string',
+          description: 'Argumen command sebagai teks asli. Pertahankan newline dan baris kosong; jangan menggabungkan baris.',
         }),
-        required: Object.freeze(command.minArgs > 0 ? ['rawArgs'] : []),
       }),
-      aliases: Object.freeze([...command.aliases]),
-      category: command.category,
-      usage: command.usage,
-    }));
-    if (tools.length >= maximum) break;
-  }
-  return Object.freeze(tools);
+      required: Object.freeze(command.minArgs > 0 ? ['rawArgs'] : []),
+    }),
+    aliases: Object.freeze([...command.aliases]),
+    category: command.category,
+    usage: command.usage,
+  })));
 }
 
 /** Resolve a proposed tool name against the live command registry and policy. */
