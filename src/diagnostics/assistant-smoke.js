@@ -293,7 +293,7 @@ assert.equal(disabled.enabled, false);
   assert.equal(dispatchCount, 0);
   assert.equal(requests.length, 1);
   assert.equal(assistant.getStats().pendingConfirmations, 1);
-  assert.match(sent[0], /Command: \\.setwelcome/);
+  assert.match(sent[0], /Command: \.setwelcome/);
   assert.ok(sent[0].includes(welcomeText), 'Confirmation must preserve exact newlines and blank lines.');
   assert.match(sent[0], /Balas YA untuk menjalankan atau BATAL untuk membatalkan/i);
 }
