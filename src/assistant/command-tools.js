@@ -17,7 +17,8 @@ const HARD_DENY_PATTERNS = Object.freeze([
 ]);
 
 const SENSITIVE_NAMES = new Set([
-  'transfer', 'buy', 'upgrade', 'sell', 'claim', 'dailyclaim', 'redeem', 'absen',
+  'transfer', 'buy', 'buyitem', 'shopbuy', 'purchase', 'buyupgrade', 'upgradepremium',
+  'buylimit', 'buycoin', 'buycoins', 'upgrade', 'sell', 'claim', 'dailyclaim', 'redeem', 'absen',
   'delete', 'clear', 'setwelcome', 'setgoodbye', 'setrules', 'setdesc',
   'setname', 'setsubject', 'setdescription', 'setgroupname', 'setgroupdesc',
   'setppgroup', 'setgrouppicture', 'seticon', 'antilink', 'antibadword',
@@ -27,6 +28,8 @@ const SENSITIVE_NAMES = new Set([
   'add', 'remove', 'mute', 'unmute', 'open', 'close', 'lock', 'unlock',
   'approve', 'reject', 'revoke', 'invite', 'groupinvite',
 ]);
+
+const READ_ONLY_ECONOMY_NAMES = new Set(['balance', 'shop', 'transactions', 'profile', 'leaderboard', 'leaderboardgame']);
 
 const SAFE_NAMES = new Set([
   'menu', 'allmenu', 'categorymenu', 'help', 'info', 'ping', 'health', 'owner',
@@ -87,6 +90,7 @@ export function classifyAssistantCommand(command) {
   }
   if (
     SENSITIVE_NAMES.has(name)
+    || (String(command.category ?? '').toLowerCase() === 'economy' && !READ_ONLY_ECONOMY_NAMES.has(name))
     || String(command.permission ?? '').toLowerCase() === 'admin'
     || String(command.access ?? '').toLowerCase() === 'admin'
   ) {
