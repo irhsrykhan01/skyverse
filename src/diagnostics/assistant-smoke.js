@@ -410,6 +410,39 @@ assert.equal(disabled.enabled, false);
   assert.equal(sent.length, 0);
 }
 
+// Pseudo-XML tool syntax in model text is not a native functionCall and must never reach WhatsApp.
+{
+  const requests = [];
+  const sent = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: createFetcher([
+      createTextResponse('Saya akan menjalankan command. <call:default_api:mandatory_tool categoryNames:[QA]/>'),
+    ], requests),
+  });
+  let dispatchCount = 0;
+  const context = createContext(async () => {
+    dispatchCount += 1;
+    return { executed: true, status: 'ok' };
+  });
+
+  await assistant.handleIncoming({
+    text: 'SkyVerse, jalankan fitur ini',
+    chatId: context.chatId,
+    senderJid: context.senderJid,
+    mentionedBot: true,
+    send: async (text) => sent.push(text),
+    originalContext: context,
+  });
+
+  assert.equal(dispatchCount, 0);
+  assert.equal(sent.length, 1);
+  assert.doesNotMatch(sent[0], /<call:/i);
+  assert.match(sent[0], /Command tidak dijalankan/i);
+}
+
 // Native API failures, including HTTP 429 and invalid JSON, return a safe fallback.
 for (const failedResponse of [
   { ok: false, status: 429 },
