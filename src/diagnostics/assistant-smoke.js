@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { executeCommandViaAssistant } from '../assistant/command-executor.js';
 import {
   detectAssistantIntent,
   buildAssistantKnowledge,
@@ -890,6 +891,166 @@ for (const failedResponse of [
   assert.equal(requests, 2);
   assert.match(sent.at(-1), /hubungi Owner SkyVerse melalui \*\.owner\*/i);
   assert.match(sent.at(-1), /sertakan nama command/i);
+}
+
+
+// Stage 5: assistant execution integrity
+// A safe tool call reaches the real dispatcher exactly once with the untouched WhatsApp context.
+{
+  const requests = [];
+  const sent = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: createFetcher([createCallResponse('skyverse_menu')], requests),
+  });
+  const originalContext = createContext(async (dispatch) => {
+    assert.equal(dispatch.originalContext, originalContext);
+    assert.equal(dispatch.command, commandMap.get('menu'));
+    assert.equal(dispatch.commandName, 'menu');
+    assert.equal(dispatch.rawArgs, '');
+    assert.equal(dispatch.originalContext.senderJid, '6281234567890@s.whatsapp.net');
+    assert.equal(dispatch.originalContext.message.key.id, 'original-message-id');
+    assert.equal(dispatch.originalContext.isAdmin, false);
+    assert.deepEqual(dispatch.flags, { isAssistantDispatch: true, aiDepth: 1 });
+    dispatch.onMessageSent();
+    return { executed: true, status: 'ok', messageCountSent: 1 };
+  });
+  await assistant.handleIncoming({
+    text: 'SkyVerse, tampilkan menu',
+    chatId: originalContext.chatId,
+    senderJid: originalContext.senderJid,
+    mentionedBot: true,
+    send: async (value) => sent.push(value),
+    originalContext,
+  });
+  assert.equal(requests.length, 1, 'A sent dispatcher reply must not trigger a Gemini follow-up.');
+  assert.equal(sent.length, 0, 'A sent dispatcher reply must not be duplicated by the assistant.');
+}
+
+// Assistant self-calls and forbidden owner/system tools fail closed before dispatch.
+for (const forbiddenTool of ['skyverse_assistant', 'skyverse_eval', 'skyverse_system']) {
+  const requests = [];
+  const sent = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: createFetcher([createCallResponse(forbiddenTool)], requests),
+  });
+  let dispatchCount = 0;
+  const originalContext = createContext(async () => {
+    dispatchCount += 1;
+    return { executed: true, status: 'ok' };
+  });
+  await assistant.handleIncoming({
+    text: 'SkyVerse, jalankan tool internal',
+    chatId: originalContext.chatId,
+    senderJid: originalContext.senderJid,
+    mentionedBot: true,
+    send: async (value) => sent.push(value),
+    originalContext,
+  });
+  assert.equal(dispatchCount, 0, forbiddenTool + ' must never reach the dispatcher.');
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /tidak tersedia|tidak diizinkan/i);
+}
+
+// A non-admin's confirmed admin action still goes through the original permission gate.
+{
+  const requests = [];
+  const sent = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: createFetcher([createCallResponse('skyverse_adminreport')], requests),
+  });
+  let permissionChecks = 0;
+  let commandExecutions = 0;
+  const originalContext = createContext(async ({ command, originalContext: passedContext }) => {
+    permissionChecks += 1;
+    assert.equal(passedContext, originalContext);
+    assert.equal(command, commandMap.get('adminreport'));
+    if (!passedContext.isAdmin) {
+      return { executed: false, status: 'denied', summary: 'Permission admin diperlukan oleh dispatcher asli.' };
+    }
+    commandExecutions += 1;
+    return { executed: true, status: 'ok' };
+  }, { isAdmin: false, getIsAdmin: async () => false });
+
+  await assistant.handleIncoming({
+    text: 'SkyVerse, jalankan laporan admin',
+    chatId: originalContext.chatId,
+    senderJid: originalContext.senderJid,
+    mentionedBot: true,
+    send: async (value) => sent.push(value),
+    originalContext,
+  });
+  assert.equal(permissionChecks, 0, 'Sensitive admin action must wait for confirmation.');
+  assert.equal(assistant.getStats().pendingConfirmations, 1);
+
+  await assistant.handleIncoming({
+    text: 'YA',
+    chatId: originalContext.chatId,
+    senderJid: originalContext.senderJid,
+    send: async (value) => sent.push(value),
+    originalContext,
+  });
+  assert.equal(permissionChecks, 1, 'Confirmed action must pass through the original dispatcher.');
+  assert.equal(commandExecutions, 0, 'The original non-admin permission check must reject the action.');
+  assert.match(sent.at(-1), /Permission admin diperlukan/i);
+}
+
+// The executor independently rejects recursive assistant, owner, eval, and system commands.
+{
+  const context = createContext(async () => {
+    assert.fail('Forbidden commands must not invoke dispatchCommand.');
+  });
+  for (const commandName of ['assistant', 'eval', 'system']) {
+    const result = await executeCommandViaAssistant({
+      commandName,
+      rawArgs: '',
+      originalContext: context,
+      confirmation: { confirmed: true, chatId: context.chatId, senderKey: context.senderJid, createdAt: Date.now() },
+    });
+    assert.ok(['blocked', 'denied', 'not_found'].includes(result.status), commandName + ' must fail closed.');
+    assert.equal(result.executed, false);
+  }
+}
+
+// Gemini transport rejection is contained and does not emit an unhandledRejection.
+{
+  const unhandled = [];
+  const listener = (error) => unhandled.push(error);
+  process.on('unhandledRejection', listener);
+  try {
+    const sent = [];
+    const assistant = createSkyVerseAssistant({
+      config: baseConfig,
+      logger,
+      registry,
+      fetchImpl: async () => { throw new Error('mock Gemini network failure'); },
+    });
+    const originalContext = createContext(async () => {
+      assert.fail('Gemini failure must not dispatch a command.');
+    });
+    await assistant.handleIncoming({
+      text: 'SkyVerse, halo',
+      chatId: originalContext.chatId,
+      senderJid: originalContext.senderJid,
+      mentionedBot: true,
+      send: async (value) => sent.push(value),
+      originalContext,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(sent.length, 1);
+    assert.match(sent[0], /gangguan sementara/i);
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.removeListener('unhandledRejection', listener);
+  }
 }
 
 console.log('SkyVerse Assistant Function Calling smoke tests passed.');
