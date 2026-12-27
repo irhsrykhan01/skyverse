@@ -1,3 +1,5 @@
+import { preserveMultilineText } from '../../utils/text.js';
+
 export const command = {
   name: 'tagall',
   description: 'Mention seluruh anggota group dengan teks.',
@@ -8,6 +10,7 @@ export const command = {
   permission: 'admin',
   cooldown: 5000,
   async execute(ctx) {
-    await ctx.group.tagAll(ctx, ctx.parsed.args.join(' '));
+    const text = preserveMultilineText(ctx.parsed.rawArgs ?? '');
+    await ctx.group.tagAll(ctx, text);
   },
 };
