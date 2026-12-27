@@ -1,4 +1,5 @@
 import { toSmeme } from '../../services/media/ffmpeg.js';
+import { preserveMultilineText } from '../../utils/text.js';
 
 export const command = {
   name: 'smeme',
@@ -29,7 +30,7 @@ export const command = {
       return;
     }
 
-    const raw = ctx.parsed.args.join(' ');
+    const raw = preserveMultilineText(ctx.parsed.rawArgs ?? '');
     const [top = '', bottom = ''] = raw.split('|', 2).map((value) => value.trim());
     if (!top && !bottom) {
       await ctx.reply('Gunakan format: .smeme teks atas | teks bawah');

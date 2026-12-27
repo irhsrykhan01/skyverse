@@ -1,4 +1,5 @@
 import { renderAttpFrames, ATTP_MAX_TEXT_LENGTH } from '../../platform/whatsapp/attp-canvas.js';
+import { preserveMultilineText } from '../../utils/text.js';
 
 export const command = {
   name: 'attp',
@@ -11,7 +12,7 @@ export const command = {
   maxArgs: null,
   cooldown: 5000,
   async execute(ctx) {
-    const text = ctx.parsed.args.join(' ').trim();
+    const text = preserveMultilineText(ctx.parsed.rawArgs ?? '').trim();
     if (!text || text.length > ATTP_MAX_TEXT_LENGTH) {
       throw new Error(`Teks ATTP wajib diisi dan maksimal ${ATTP_MAX_TEXT_LENGTH} karakter.`);
     }

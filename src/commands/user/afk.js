@@ -1,4 +1,5 @@
 import { createAfkService } from '../../services/afk.js';
+import { preserveMultilineText } from '../../utils/text.js';
 
 export const command = {
   name: 'afk',
@@ -11,7 +12,7 @@ export const command = {
   maxArgs: null,
   cooldown: 3000,
   async execute(ctx) {
-    const reason = ctx.parsed.args.join(' ').trim();
+    const reason = preserveMultilineText(ctx.parsed.rawArgs ?? '').trim();
     const service = createAfkService(ctx.repositories);
     const state = service.set(ctx, reason);
     await ctx.reply(`✅ AFK aktif.${state.reason ? `\nAlasan: ${state.reason}` : ''}`);
