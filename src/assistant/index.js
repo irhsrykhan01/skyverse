@@ -280,9 +280,11 @@ export function createSkyVerseAssistant({
   }
 
   function missingDetailsMessage(command, rawArgs, originalContext) {
-    if (command.minArgs > 0 && !String(rawArgs ?? '').trim()) {
+    const normalizedArgs = String(rawArgs ?? '').trim();
+    const providedArgCount = normalizedArgs ? normalizedArgs.split(/\\s+/).length : 0;
+    if (command.minArgs > 0 && providedArgCount < command.minArgs) {
       const usage = command.usage ? config.prefix + command.usage : config.prefix + command.name;
-      return 'Untuk menjalankan *' + config.prefix + command.name + '*, kirim argumen yang diperlukan.\nContoh: ' + usage;
+      return 'Untuk menjalankan *' + config.prefix + command.name + '*, kirim semua argumen yang diperlukan.\\nContoh: ' + usage;
     }
     if (command.category === 'downloader') {
       const quoteText = originalContext?.quoted?.text || '';
