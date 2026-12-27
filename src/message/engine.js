@@ -129,7 +129,11 @@ function createTrackedSocket(socket, onMessageSent) {
       if (property === 'sendMessage' && typeof value === 'function') {
         return async (...args) => {
           const response = await value.apply(target, args);
-          onMessageSent?.();
+          const outgoing = args[1];
+          // Reactions and message deletions are not user-facing command replies.
+          if (outgoing && typeof outgoing === 'object' && !outgoing.react && !outgoing.delete) {
+            onMessageSent?.();
+          }
           return response;
         };
       }
