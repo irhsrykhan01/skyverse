@@ -1,4 +1,5 @@
 import { TextDecoder } from 'node:util';
+import { preserveMultilineText } from '../../utils/text.js';
 
 const MAX_INPUT_LENGTH = 6000;
 
@@ -32,8 +33,12 @@ export const command = {
   maxArgs: null,
   cooldown: 1000,
   async execute(ctx) {
-    const [mode, ...parts] = ctx.parsed.args;
-    const input = parts.join(' ');
+    const rawArgs = String(ctx.parsed.rawArgs ?? '');
+    const modeMatch = rawArgs.match(/^(\\S+)(?:\\s|$)/);
+    const mode = modeMatch?.[1] ?? '';
+    const input = modeMatch
+      ? preserveMultilineText(rawArgs.slice(modeMatch[0].length)).trim()
+      : '';
     if (!input || input.length > MAX_INPUT_LENGTH) throw new Error(`Teks wajib diisi dan maksimal ${MAX_INPUT_LENGTH} karakter.`);
     let output;
     if (mode.toLowerCase() === 'encode') output = encodeBase64(input);

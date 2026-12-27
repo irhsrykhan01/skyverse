@@ -5,7 +5,7 @@ export const command = {
   description: 'Mengatur template teks anggota keluar.',
   category: 'admin',
   access: 'admin',
-  aliases: [],
+  aliases: ['setbye'],
   usage: 'setgoodbye <teks> (gunakan @tag untuk mention asli)',
   permission: 'admin',
   minArgs: 1,
