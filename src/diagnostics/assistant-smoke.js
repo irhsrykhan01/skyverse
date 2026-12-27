@@ -157,6 +157,9 @@ assert.equal(detectAssistantIntent({ text: 'Besok sekolah libur nggak?', command
 assert.equal(detectAssistantIntent({ text: 'Cara pakai .yt gimana?', commands: safeCommands }), true);
 assert.equal(detectAssistantIntent({ text: 'Download video dari link ini https://example.com/video', commands: safeCommands }), true);
 assert.equal(detectAssistantIntent({ text: 'Buat stiker dari gambar ini', commands: safeCommands }), true);
+assert.equal(detectAssistantIntent({ text: 'Kompres video ini', commands: safeCommands }), true);
+assert.equal(detectAssistantIntent({ text: 'Hitung 125 + 275', commands: safeCommands }), true);
+assert.equal(detectAssistantIntent({ text: 'Aku lagi nonton video lucu', commands: safeCommands }), false);
 assert.equal(detectAssistantIntent({ text: 'Aku bingung cara menggunakan fitur downloader', commands: safeCommands }), true);
 assert.equal(detectAssistantIntent({ text: 'ini gimana cara pakenya', commands: safeCommands }), true);
 assert.equal(detectAssistantIntent({ text: 'Aku lagi makan bakso nih', commands: safeCommands }), false);
@@ -313,6 +316,37 @@ assert.equal(disabled.enabled, false);
   assert.equal(dispatchCount, 0);
   assert.equal(sent.length, 1);
   assert.match(sent[0], /kirim link video/i);
+}
+
+// A generic "ok" status without explicit executed=true must not become a success claim.
+{
+  const requests = [];
+  const sent = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: createFetcher([createCallResponse('skyverse_menu')], requests),
+  });
+  const context = createContext(async () => ({
+    status: 'ok',
+    messageCountSent: 0,
+    summary: 'Dispatcher belum mengonfirmasi eksekusi.',
+  }));
+
+  await assistant.handleIncoming({
+    text: 'SkyVerse, proses menu ini',
+    chatId: context.chatId,
+    senderJid: context.senderJid,
+    mentionedBot: true,
+    send: async (text) => sent.push(text),
+    originalContext: context,
+  });
+
+  assert.equal(requests.length, 1);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /Dispatcher belum mengonfirmasi eksekusi/i);
+  assert.doesNotMatch(sent[0], /berhasil dijalankan/i);
 }
 
 // A media command without an attached/replied media object must not execute.
