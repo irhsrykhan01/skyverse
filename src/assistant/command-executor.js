@@ -79,9 +79,11 @@ export async function executeCommandViaAssistant({ commandName, rawArgs = '', or
       onMessageSent: () => { messageCountSent += 1; },
     });
 
-    const status = RESULT_STATUSES.has(dispatchResult?.status) ? dispatchResult.status : 'ok';
+    const status = RESULT_STATUSES.has(dispatchResult?.status)
+      ? dispatchResult.status
+      : (dispatchResult?.executed === true ? 'ok' : 'error');
     return result({
-      executed: dispatchResult?.executed === true || status === 'ok',
+      executed: dispatchResult?.executed === true,
       status,
       command: command.name,
       messageCountSent: Math.max(messageCountSent, Math.max(0, Number(dispatchResult?.messageCountSent) || 0)),
