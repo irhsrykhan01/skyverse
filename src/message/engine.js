@@ -975,9 +975,6 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         if (!economy.commitLimit(senderJid, limitReceipt)) throw new Error('Limit reservation could not be committed after command execution.');
         await economy.persist();
       }
-      assistantResult.executed = true;
-      assistantResult.status = 'ok';
-      assistantResult.summary = 'Command .' + command.name + ' berhasil dijalankan melalui dispatcher asli SkyVerse.';
       const commandDurationMs = Date.now() - commandStartedAt;
       logger.success(`Bot = ${command.name} selesai`, { pid: process.pid, chatId, messageId, durationMs: commandDurationMs });
       if (command.name === 'tictactoe') {
@@ -985,6 +982,9 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         if (game) scheduleTicTacToeTimeout(chatId, game.lastActionAt);
       }
       if (slowReactionShown) void safeReact(context, '✅');
+      assistantResult.executed = true;
+      assistantResult.status = 'ok';
+      assistantResult.summary = 'Command .' + command.name + ' berhasil dijalankan melalui dispatcher asli SkyVerse.';
 
     } catch (error) {
       const code = errorCode(error);
