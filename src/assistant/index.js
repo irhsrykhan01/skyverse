@@ -11,6 +11,7 @@ const HELP_INTENT = /(?:gimana|bagaimana|cara|tolong|bantu|bingung|nggak ngerti|
 const FEATURE_CONTEXT = /(?:skyverse|bot|command|fitur|menu|download|downloader|stiker|sticker|brat|game|permainan|coin|koin|absen|attendance|antilink|anti.?spam|anti.?badword|antidelete|welcome|goodbye|translate|cuaca|weather|kalkulator|remind|qr|base64|shortlink|tiktok|instagram|youtube|facebook|pinterest|threads|twitter|douyin|kuaishou)/i;
 // Catch natural, context-light how-to questions from ordinary group members.
 const GENERIC_HOW_TO = /(?:\b(?:gimana|bagaimana)\b.{0,50}\b(?:cara|pake|pakai|gunakan|menggunakan)\b|\b(?:cara|tutorial)\b.{0,50}\b(?:pake|pakai|gunakan|menggunakan)\b|\b(?:ini|itu)\b.{0,20}\b(?:gimana|bagaimana)\b)/i;
+const COMMAND_ACTION_INTENT = /\b(?:download|unduh|buat|buatkan|bikin|bikinkan|jadikan|ubah|convert|konversi|terjemahkan|translate|hitung|calculate|cek|check|carikan|cari|tampilkan|lihat|mulai|main|mainkan|ingatkan|remind|kompres|compress|upscale)\b/i;
 
 const clean = (value, limit = 1000) => String(value ?? '').replace(/[\u0000-\u001F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, limit);
 
@@ -35,7 +36,10 @@ export function detectAssistantIntent({ text, commands = [], mentionedBot = fals
   const namedCall = /\bsky\s*verse\b/i.test(value);
   // Explicitly addressing SkyVerse is a direct request, even for general questions.
   if (mentionedBot || replyToBot || namedCall) return true;
-  return help && (FEATURE_CONTEXT.test(value) || hasCommand || GENERIC_HOW_TO.test(value));
+  const featureHelp = help && (FEATURE_CONTEXT.test(value) || hasCommand || GENERIC_HOW_TO.test(value));
+  const directCommandRequest = COMMAND_ACTION_INTENT.test(value)
+    && (FEATURE_CONTEXT.test(value) || hasCommand || /https?:\/\/\S+/i.test(value));
+  return featureHelp || directCommandRequest;
 }
 
 export function buildAssistantKnowledge(registry, prefix = '.') {
