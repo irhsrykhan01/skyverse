@@ -91,13 +91,13 @@ function inspectStringLiterals(source) {
   return findings;
 }
 const scanRoots = ['src/commands', 'src/utils', 'src/message', 'src/services'];
-const scanFiles = (await Promise.all(scanRoots.map((path) => listJavaScriptFiles(new URL('../' + path, import.meta.url).pathname))))
+const scanFiles = (await Promise.all(scanRoots.map((path) => listJavaScriptFiles(new URL('../../' + path, import.meta.url).pathname))))
   .flat();
 const staticFindings = [];
 for (const file of scanFiles) {
   const source = await readFile(file, 'utf8');
   for (const finding of inspectStringLiterals(source)) {
-    staticFindings.push({ file: relative(new URL('..', import.meta.url).pathname, file), ...finding });
+    staticFindings.push({ file: relative(new URL('../../', import.meta.url).pathname, file), ...finding });
   }
 }
 assert.deepEqual(staticFindings, [],
