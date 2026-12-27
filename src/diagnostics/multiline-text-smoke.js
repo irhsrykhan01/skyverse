@@ -73,24 +73,23 @@ async function listJavaScriptFiles(directory) {
 
 function inspectStringLiterals(source) {
   const findings = [];
-  const literalPattern = /(['"`])((?:\\.|(?!\\1)[\\s\\S])*?)\\1/g;
-  for (const match of source.matchAll(literalPattern)) {
-    const value = match[2];
-    if (/\\\\\\\\n/.test(value)) {
+  const literals = source.matchAll(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/gs);
+  for (const match of literals) {
+    const value = match[0].slice(1, -1);
+    if (/\\\\n/.test(value)) {
       findings.push({ kind: 'double-escaped-newline', value: value.slice(0, 100) });
     }
-    if (/\\\\n\\//.test(value)) {
+    if (/\\n\//.test(value)) {
       findings.push({ kind: 'escaped-newline-before-slash', value: value.slice(0, 100) });
     }
-    if (/(?:^|[\\s"'(])\\/n(?:[\\s"' )]|$)/.test(value)
-      && !/(?:https?:\\/\\/|www\\.)/i.test(value)
-      && !/(?:^|[\\s"'])\\/(?:[^\\s"']+)/.test(value)) {
+    if (/(?:^|\s|["'(])\/n(?:\s|["' )]|$)/.test(value)
+      && !/(?:https?:\/\/|www\.)/i.test(value)
+      && !/(?:^|\s|["'])\/(?:[^\s"']+)/.test(value)) {
       findings.push({ kind: 'slash-n-display-text', value: value.slice(0, 100) });
     }
   }
   return findings;
 }
-
 const scanRoots = ['src/commands', 'src/utils', 'src/message', 'src/services'];
 const scanFiles = (await Promise.all(scanRoots.map((path) => listJavaScriptFiles(new URL('../' + path, import.meta.url).pathname))))
   .flat();
