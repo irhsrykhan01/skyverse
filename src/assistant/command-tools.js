@@ -17,11 +17,15 @@ const HARD_DENY_PATTERNS = Object.freeze([
 ]);
 
 const SENSITIVE_NAMES = new Set([
-  'transfer', 'buy', 'claim', 'dailyclaim', 'redeem', 'absen', 'delete',
-  'setwelcome', 'setgoodbye', 'setrules', 'setdesc', 'antilink', 'antibadword',
+  'transfer', 'buy', 'upgrade', 'sell', 'claim', 'dailyclaim', 'redeem', 'absen',
+  'delete', 'clear', 'setwelcome', 'setgoodbye', 'setrules', 'setdesc',
+  'setname', 'setsubject', 'setdescription', 'setgroupname', 'setgroupdesc',
+  'setppgroup', 'setgrouppicture', 'seticon', 'antilink', 'antibadword',
   'anticaps', 'antidelete', 'antiduplicate', 'antimention', 'antispam',
   'groupsecurity', 'badword', 'kick', 'warn', 'unwarn', 'left', 'tagall',
-  'hidetag', 'setchannel', 'upch', 'promote', 'demote', 'add', 'remove',
+  'hidetag', 'broadcast', 'bc', 'setchannel', 'upch', 'promote', 'demote',
+  'add', 'remove', 'mute', 'unmute', 'open', 'close', 'lock', 'unlock',
+  'approve', 'reject', 'revoke', 'invite', 'groupinvite',
 ]);
 
 const SAFE_NAMES = new Set([
@@ -78,10 +82,17 @@ export function classifyAssistantCommand(command) {
   if (isHardDenied(command)) {
     return Object.freeze({ classification: 'DILARANG', status: 'blocked', reason: 'Command sistem, owner, atau asisten tidak boleh dipanggil oleh Gemini.' });
   }
-  if (SENSITIVE_NAMES.has(name) || command.permission === 'admin' || command.access === 'admin') {
+  if (command.enabled === false || command.hidden === true) {
+    return Object.freeze({ classification: 'DILARANG', status: 'denied', reason: 'Command sedang nonaktif atau tersembunyi.' });
+  }
+  if (
+    SENSITIVE_NAMES.has(name)
+    || String(command.permission ?? '').toLowerCase() === 'admin'
+    || String(command.access ?? '').toLowerCase() === 'admin'
+  ) {
     return Object.freeze({ classification: 'SENSITIF', status: 'needs_confirm', reason: 'Command memerlukan konfirmasi eksplisit pengguna.' });
   }
-  if (SAFE_NAMES.has(name) && command.enabled !== false && command.hidden !== true) {
+  if (SAFE_NAMES.has(name)) {
     return Object.freeze({ classification: 'AMAN', status: 'ok', reason: 'Command tercantum dalam allowlist aman.' });
   }
   return Object.freeze({ classification: 'DILARANG', status: 'denied', reason: 'Command tidak tercantum dalam allowlist asisten.' });
