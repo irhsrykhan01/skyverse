@@ -119,7 +119,7 @@ export function createSkyVerseAssistant({
   ].join('\n');
 
   function confirmationKey(chatId, senderKey) {
-    return String(chatId || '') + '\\u0000' + String(senderKey || '');
+    return String(chatId || '') + '\u0000' + String(senderKey || '');
   }
 
   function clearPendingAction(key) {
@@ -281,10 +281,10 @@ export function createSkyVerseAssistant({
 
   function missingDetailsMessage(command, rawArgs, originalContext) {
     const normalizedArgs = String(rawArgs ?? '').trim();
-    const providedArgCount = normalizedArgs ? normalizedArgs.split(/\\s+/).length : 0;
+    const providedArgCount = normalizedArgs ? normalizedArgs.split(/\s+/).length : 0;
     if (command.minArgs > 0 && providedArgCount < command.minArgs) {
       const usage = command.usage ? config.prefix + command.usage : config.prefix + command.name;
-      return 'Untuk menjalankan *' + config.prefix + command.name + '*, kirim semua argumen yang diperlukan.\\nContoh: ' + usage;
+      return 'Untuk menjalankan *' + config.prefix + command.name + '*, kirim semua argumen yang diperlukan.\nContoh: ' + usage;
     }
     if (command.category === 'downloader') {
       const quoteText = originalContext?.quoted?.text || '';
