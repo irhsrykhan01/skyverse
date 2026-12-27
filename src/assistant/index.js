@@ -8,7 +8,7 @@ const USER_COOLDOWN_MS = 30000;
 const REQUEST_TIMEOUT_MS = 20000; // Gemini cold starts and slower mobile-hosted connections need more than 8 seconds.
 const MAX_OUTPUT_TOKENS = 300;
 const HELP_INTENT = /(?:gimana|bagaimana|cara|tolong|bantu|bingung|nggak ngerti|tidak mengerti|kok|kenapa|error|gagal|help|tutorial)/i;
-const FEATURE_CONTEXT = /(?:skyverse|bot|command|fitur|menu|download|downloader|stiker|sticker|brat|game|permainan|coin|koin|absen|attendance|antilink|anti.?spam|anti.?badword|antidelete|welcome|goodbye|translate|cuaca|weather|kalkulator|remind|qr|base64|shortlink|tiktok|instagram|youtube|facebook|pinterest|threads|twitter|douyin|kuaishou)/i;
+const FEATURE_CONTEXT = /(?:skyverse|bot|command|fitur|menu|download|downloader|stiker|sticker|brat|game|permainan|coin|koin|saldo|wallet|absen|attendance|antilink|anti.?spam|anti.?badword|antidelete|welcome|goodbye|terjemahkan|translate|bahasa|cuaca|weather|kalkulator|remind|ingatkan|qr|base64|shortlink|tiktok|instagram|youtube|facebook|pinterest|threads|twitter|douyin|kuaishou|compress|kompres|gambar|foto|video|media|image)/i;
 // Catch natural, context-light how-to questions from ordinary group members.
 const GENERIC_HOW_TO = /(?:\b(?:gimana|bagaimana)\b.{0,50}\b(?:cara|pake|pakai|gunakan|menggunakan)\b|\b(?:cara|tutorial)\b.{0,50}\b(?:pake|pakai|gunakan|menggunakan)\b|\b(?:ini|itu)\b.{0,20}\b(?:gimana|bagaimana)\b)/i;
 const COMMAND_ACTION_INTENT = /\b(?:download|unduh|buat|buatkan|bikin|bikinkan|jadikan|ubah|convert|konversi|terjemahkan|translate|hitung|calculate|cek|check|carikan|cari|tampilkan|lihat|mulai|main|mainkan|ingatkan|remind|kompres|compress|upscale)\b/i;
@@ -39,7 +39,8 @@ export function detectAssistantIntent({ text, commands = [], mentionedBot = fals
   const featureHelp = help && (FEATURE_CONTEXT.test(value) || hasCommand || GENERIC_HOW_TO.test(value));
   const directCommandRequest = COMMAND_ACTION_INTENT.test(value)
     && (FEATURE_CONTEXT.test(value) || hasCommand || /https?:\/\/\S+/i.test(value));
-  return featureHelp || directCommandRequest;
+  const calculationRequest = /\b(?:hitung|calculate|kalkulator|calculator)\b/i.test(value) && /\d/.test(value);
+  return featureHelp || directCommandRequest || calculationRequest;
 }
 
 export function buildAssistantKnowledge(registry, prefix = '.') {
