@@ -34,7 +34,7 @@ export const command = {
   cooldown: 1000,
   async execute(ctx) {
     const rawArgs = String(ctx.parsed.rawArgs ?? '');
-    const modeMatch = rawArgs.match(/^(\\S+)(?:\\s|$)/);
+    const modeMatch = rawArgs.match(/^(encode|decode)(?:[ \t\r\n]|$)/i);
     const mode = modeMatch?.[1] ?? '';
     const input = modeMatch
       ? preserveMultilineText(rawArgs.slice(modeMatch[0].length)).trim()
