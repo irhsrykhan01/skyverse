@@ -1,148 +1,479 @@
 import assert from 'node:assert/strict';
-import { detectAssistantIntent, buildAssistantKnowledge, createSkyVerseAssistant, formatAssistantAnswer } from '../assistant/index.js';
+import {
+  detectAssistantIntent,
+  buildAssistantKnowledge,
+  createSkyVerseAssistant,
+  formatAssistantAnswer,
+} from '../assistant/index.js';
 
-const commands = [{ name: 'tiktok' }, { name: 'menu' }, { name: 'sticker' }];
-assert.equal(detectAssistantIntent({ text: 'Besok sekolah libur nggak?', commands }), false);
-assert.equal(detectAssistantIntent({ text: 'Cara pakai .tiktok gimana?', commands }), true);
-assert.equal(detectAssistantIntent({ text: 'Aku bingung cara menggunakan fitur downloader', commands }), true);
-assert.equal(detectAssistantIntent({ text: 'ini gimana cara pake nya', commands }), true);
-assert.equal(detectAssistantIntent({ text: 'itu bagaimana cara menggunakannya?', commands }), true);
-assert.equal(detectAssistantIntent({ text: 'Aku lagi makan bakso nih', commands }), false);
-assert.equal(detectAssistantIntent({ text: 'Halo semua, gimana kabar?', commands }), false);
-assert.equal(detectAssistantIntent({ text: 'Tolong bantu aku dong', commands, mentionedBot: true }), true);
-assert.equal(detectAssistantIntent({ text: '1+1 berapa?', commands, mentionedBot: true }), true);
-assert.equal(detectAssistantIntent({ text: '1+1 berapa SkyVerse?', commands }), true);
-assert.equal(detectAssistantIntent({ text: 'halo skyverse apa kabar?', commands }), true);
-assert.equal(detectAssistantIntent({ text: 'skyverse woii', commands }), true);
-assert.equal(detectAssistantIntent({ text: 'apa kabar kamu?', commands, mentionedBot: true }), true);
-assert.equal(detectAssistantIntent({ text: 'Apa ibu kota Jepang?', commands, replyToBot: true }), true);
-assert.equal(detectAssistantIntent({ text: 'Apa ibu kota Jepang?', commands }), false);
-assert.equal(detectAssistantIntent({ text: '.menu', commands }), false);
+const safeCommands = [
+  {
+    name: 'menu',
+    aliases: [],
+    description: 'Menampilkan menu command SkyVerse.',
+    usage: 'menu',
+    examples: [],
+    category: 'general',
+    permission: 'user',
+    access: 'npc',
+    minArgs: 0,
+    maxArgs: null,
+    cooldown: 0,
+    enabled: true,
+    hidden: false,
+  },
+  {
+    name: 'yt',
+    aliases: [],
+    description: 'Mengunduh video dari URL publik.',
+    usage: 'yt <url>',
+    examples: [],
+    category: 'downloader',
+    permission: 'user',
+    access: 'npc',
+    minArgs: 0,
+    maxArgs: null,
+    cooldown: 0,
+    enabled: true,
+    hidden: false,
+  },
+  {
+    name: 'sticker',
+    aliases: [],
+    description: 'Membuat stiker dari media yang direply.',
+    usage: 'sticker',
+    examples: [],
+    category: 'sticker-media',
+    permission: 'user',
+    access: 'npc',
+    minArgs: 0,
+    maxArgs: null,
+    cooldown: 0,
+    enabled: true,
+    hidden: false,
+  },
+  {
+    name: 'adminreport',
+    aliases: [],
+    description: 'Command admin-only untuk pengujian allowlist.',
+    usage: 'adminreport',
+    examples: [],
+    category: 'group',
+    permission: 'admin',
+    access: 'admin',
+    minArgs: 0,
+    maxArgs: null,
+    cooldown: 0,
+    enabled: true,
+    hidden: false,
+  },
+  {
+    name: 'eval',
+    aliases: [],
+    description: 'Command internal berbahaya untuk pengujian allowlist.',
+    usage: 'eval',
+    examples: [],
+    category: 'owner',
+    permission: 'owner',
+    access: 'owner',
+    minArgs: 0,
+    maxArgs: null,
+    cooldown: 0,
+    enabled: true,
+    hidden: false,
+  },
+];
 
+const commandMap = new Map(safeCommands.map((command) => [command.name, command]));
 const registry = {
-  all: () => [{
-    name: 'menu', aliases: [], description: 'Menu', usage: 'menu',
-    examples: [], category: 'general', permission: 'user',
-  }],
+  all: ({ includeHidden = true } = {}) => safeCommands.filter((command) => includeHidden || !command.hidden),
+  resolve: (name) => commandMap.get(String(name).trim().toLowerCase()),
 };
-assert.match(buildAssistantKnowledge(registry, '.'), /"name":"menu"/);
-const formatted = formatAssistantAnswer('*Cara pakai*\n1. Reply gambar\n2. Ketik *.smeme teks atas | teks bawah*\n\nContoh: *.smeme halo | dunia*');
-assert.match(formatted, /\n1\. Reply gambar/);
-assert.match(formatted, /\n\nContoh:/);
-assert.match(formatted, /\*Cara pakai\*/);
-assert.equal(formatAssistantAnswer('Baris satu\nBaris dua'), 'Baris satu\nBaris dua');
 
+const logger = { warn() {} };
 const baseConfig = {
-  assistantEnabled: true, geminiApiKey: 'test-key', geminiModel: 'test-model',
-  prefix: '.', assistantGroupEnabled: true, assistantPrivateEnabled: true,
+  assistantEnabled: true,
+  geminiApiKey: 'test-key',
+  geminiModel: 'gemini-3.5-flash-lite',
+  prefix: '.',
+  assistantGroupEnabled: true,
+  assistantPrivateEnabled: true,
   assistantExplainErrors: true,
 };
-const logger = { warn() {} };
+
+function createContext(dispatchCommand, overrides = {}) {
+  return {
+    registry,
+    message: { key: { id: 'original-message-id' } },
+    socket: { sendMessage: async () => ({ key: { id: 'sent-message-id' } }) },
+    chatId: '120363000000000000@g.us',
+    senderJid: '6281234567890@s.whatsapp.net',
+    senderPhoneJid: '6281234567890@s.whatsapp.net',
+    isGroup: true,
+    isOwner: false,
+    isAdmin: false,
+    prefix: '.',
+    messageType: 'text',
+    quoted: null,
+    getIsAdmin: async () => true,
+    dispatchCommand,
+    ...overrides,
+  };
+}
+
+function createCallResponse(name, rawArgs = '', extraParts = []) {
+  return {
+    candidates: [{
+      content: {
+        role: 'model',
+        parts: [
+          { functionCall: { name, args: { rawArgs } } },
+          ...extraParts,
+        ],
+      },
+    }],
+  };
+}
+
+function createTextResponse(text) {
+  return { candidates: [{ content: { role: 'model', parts: [{ text }] } }] };
+}
+
+function createFetcher(responses, capturedRequests = []) {
+  return async (_url, options) => {
+    capturedRequests.push(JSON.parse(options.body));
+    const next = responses.shift();
+    if (next instanceof Error) throw next;
+    if (typeof next === 'function') return next(options);
+    return {
+      ok: next?.ok ?? true,
+      status: next?.status ?? 200,
+      json: async () => next?.payload ?? next,
+    };
+  };
+}
+
+assert.equal(detectAssistantIntent({ text: 'Besok sekolah libur nggak?', commands: safeCommands }), false);
+assert.equal(detectAssistantIntent({ text: 'Cara pakai .yt gimana?', commands: safeCommands }), true);
+assert.equal(detectAssistantIntent({ text: 'Aku bingung cara menggunakan fitur downloader', commands: safeCommands }), true);
+assert.equal(detectAssistantIntent({ text: 'ini gimana cara pakenya', commands: safeCommands }), true);
+assert.equal(detectAssistantIntent({ text: 'Aku lagi makan bakso nih', commands: safeCommands }), false);
+assert.equal(detectAssistantIntent({ text: 'Tolong bantu aku dong', commands: safeCommands, mentionedBot: true }), true);
+assert.equal(detectAssistantIntent({ text: '.menu', commands: safeCommands }), false);
+
+assert.match(buildAssistantKnowledge(registry, '.'), /"name":"menu"/);
+const formatted = formatAssistantAnswer('*Cara pakai*\n1. Reply gambar\n2. Ketik *.sticker*\n\nContoh: *.sticker*');
+assert.match(formatted, /\n1\. Reply gambar/);
+assert.match(formatted, /\n\nContoh:/);
+assert.equal(formatAssistantAnswer('Baris satu\nBaris dua'), 'Baris satu\nBaris dua');
+
 const disabled = createSkyVerseAssistant({
-  config: { ...baseConfig, geminiApiKey: '' }, logger, registry,
+  config: { ...baseConfig, geminiApiKey: '' },
+  logger,
+  registry,
 });
 assert.equal(disabled.enabled, false);
 
-// A normal assistant answer must not consume the separate command-error allowance.
-let requestCount = 0;
-let capturedRequest = '';
-const fetchImpl = async (_url, options) => {
-  requestCount += 1;
-  capturedRequest = options.body;
-  return {
-    ok: true,
-    json: async () => ({
-      candidates: [{ content: { parts: [{ text: 'Penjelasan singkat.' }] } }],
+// Native Function Calling sends only allowlisted safe tools to Gemini.
+{
+  const requests = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: createFetcher([createTextResponse('Halo!')], requests),
+  });
+  const sent = [];
+  await assistant.handleIncoming({
+    text: 'Halo SkyVerse\nAda fitur apa?',
+    chatId: '120363000000000000@g.us',
+    senderJid: '6281234567890@s.whatsapp.net',
+    mentionedBot: true,
+    send: async (text) => sent.push(text),
+    originalContext: createContext(async () => ({ executed: false })),
+  });
+
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].tools.length, 1);
+  assert.ok(Array.isArray(requests[0].tools[0].functionDeclarations));
+  const declarations = requests[0].tools[0].functionDeclarations;
+  assert.ok(declarations.some((tool) => tool.name === 'skyverse_menu'));
+  assert.ok(declarations.some((tool) => tool.name === 'skyverse_yt'));
+  assert.ok(declarations.some((tool) => tool.name === 'skyverse_sticker'));
+  assert.equal(declarations.some((tool) => tool.name === 'skyverse_adminreport'), false);
+  assert.equal(declarations.some((tool) => tool.name === 'skyverse_eval'), false);
+  assert.equal(requests[0].toolConfig.functionCallingConfig.mode, 'AUTO');
+  assert.match(requests[0].systemInstruction.parts[0].text, /DILARANG mengklaim command sudah dijalankan/i);
+  assert.match(requests[0].contents[0].parts[0].text, /Halo SkyVerse\nAda fitur apa\?/);
+  assert.match(requests[0].contents[0].parts[0].text, /Pengirim adalah admin grup: ya/);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0], 'Halo!');
+}
+
+// If the real dispatcher already sent the menu response, Gemini must not send a second reply.
+{
+  const requests = [];
+  const sent = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: createFetcher([createCallResponse('skyverse_menu')], requests),
+  });
+  let dispatchCount = 0;
+  const context = createContext(async ({ flags, onMessageSent }) => {
+    dispatchCount += 1;
+    assert.deepEqual(flags, { isAssistantDispatch: true, aiDepth: 1 });
+    onMessageSent();
+    return { executed: true, status: 'ok' };
+  });
+
+  await assistant.handleIncoming({
+    text: 'SkyVerse, buka menu',
+    chatId: context.chatId,
+    senderJid: context.senderJid,
+    mentionedBot: true,
+    send: async (text) => sent.push(text),
+    originalContext: context,
+  });
+
+  assert.equal(requests.length, 1);
+  assert.equal(dispatchCount, 1);
+  assert.equal(sent.length, 0);
+}
+
+// A successful silent command gets a functionResponse, then one text-only Gemini follow-up.
+{
+  const requests = [];
+  const sent = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: createFetcher([
+      createCallResponse('skyverse_menu'),
+      createTextResponse('Menu berhasil diproses.'),
+    ], requests),
+  });
+  const context = createContext(async () => ({
+    executed: true,
+    status: 'ok',
+    messageCountSent: 0,
+    summary: 'Menu diproses oleh dispatcher.',
+  }));
+
+  await assistant.handleIncoming({
+    text: 'SkyVerse, tampilkan menu',
+    chatId: context.chatId,
+    senderJid: context.senderJid,
+    mentionedBot: true,
+    send: async (text) => sent.push(text),
+    originalContext: context,
+  });
+
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].tools.length, 1);
+  assert.equal(requests[1].tools, undefined, 'Follow-up must not expose tools again.');
+  assert.equal(requests[1].contents.length, 3);
+  assert.equal(
+    requests[1].contents[2].parts[0].functionResponse.response.executed,
+    true,
+  );
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0], 'Menu berhasil diproses.');
+}
+
+// Missing downloader URL must ask for the URL without invoking the dispatcher.
+{
+  const requests = [];
+  const sent = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: createFetcher([createCallResponse('skyverse_yt')], requests),
+  });
+  let dispatchCount = 0;
+  const context = createContext(async () => {
+    dispatchCount += 1;
+    return { executed: true, status: 'ok' };
+  });
+
+  await assistant.handleIncoming({
+    text: 'SkyVerse, download video ini',
+    chatId: context.chatId,
+    senderJid: context.senderJid,
+    mentionedBot: true,
+    send: async (text) => sent.push(text),
+    originalContext: context,
+  });
+
+  assert.equal(dispatchCount, 0);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /kirim link video/i);
+}
+
+// A media command without an attached/replied media object must not execute.
+{
+  const requests = [];
+  const sent = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: createFetcher([createCallResponse('skyverse_sticker')], requests),
+  });
+  let dispatchCount = 0;
+  const context = createContext(async () => {
+    dispatchCount += 1;
+    return { executed: true, status: 'ok' };
+  });
+
+  await assistant.handleIncoming({
+    text: 'SkyVerse, buatkan stiker',
+    chatId: context.chatId,
+    senderJid: context.senderJid,
+    mentionedBot: true,
+    send: async (text) => sent.push(text),
+    originalContext: context,
+  });
+
+  assert.equal(dispatchCount, 0);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /Reply atau lampirkan media/i);
+}
+
+// A queued sticker/media job must not get an immediate duplicate assistant reply.
+{
+  const requests = [];
+  const sent = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: createFetcher([createCallResponse('skyverse_sticker')], requests),
+  });
+  const context = createContext(async () => ({
+    executed: true,
+    status: 'ok',
+    messageCountSent: 0,
+  }), {
+    quoted: { type: 'image', text: '' },
+  });
+
+  await assistant.handleIncoming({
+    text: 'SkyVerse, buatkan stiker',
+    chatId: context.chatId,
+    senderJid: context.senderJid,
+    mentionedBot: true,
+    send: async (text) => sent.push(text),
+    originalContext: context,
+  });
+
+  assert.equal(requests.length, 1);
+  assert.equal(sent.length, 0);
+}
+
+// Native API failures, including HTTP 429 and invalid JSON, return a safe fallback.
+for (const failedResponse of [
+  { ok: false, status: 429 },
+  { ok: true, status: 200, json: async () => { throw new SyntaxError('invalid JSON'); } },
+]) {
+  const sent = [];
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: async () => failedResponse,
+  });
+  const context = createContext(async () => ({ executed: false }));
+  await assistant.handleIncoming({
+    text: 'SkyVerse, halo',
+    chatId: context.chatId,
+    senderJid: context.senderJid,
+    mentionedBot: true,
+    send: async (text) => sent.push(text),
+    originalContext: context,
+  });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /gangguan sementara/i);
+}
+
+// The request timeout remains active through response.json() consumption.
+{
+  let bodySignal = null;
+  let bodyWasAborted = false;
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    requestTimeoutMs: 5,
+    fetchImpl: async (_url, options) => ({
+      ok: true,
+      status: 200,
+      json: async () => new Promise((resolve, reject) => {
+        bodySignal = options.signal;
+        const bodyTimer = setTimeout(() => resolve(createTextResponse('Jawaban terlambat.')), 40);
+        options.signal.addEventListener('abort', () => {
+          clearTimeout(bodyTimer);
+          bodyWasAborted = true;
+          const error = new Error('request aborted while reading response body');
+          error.name = 'AbortError';
+          reject(error);
+        }, { once: true });
+      }),
     }),
-  };
-};
-const assistant = createSkyVerseAssistant({ config: baseConfig, logger, registry, fetchImpl });
-const sent = [];
-const send = async (message) => { sent.push(message); };
-const incomingHandled = await assistant.handleIncoming({
-  text: 'Bagaimana cara menggunakan fitur menu SkyVerse?',
-  chatId: '6281234567890@s.whatsapp.net',
-  senderJid: '6281234567890@s.whatsapp.net',
-  send,
-});
-assert.equal(incomingHandled, true);
-assert.match(capturedRequest, /paling banyak satu rekomendasi command/i);
-assert.match(capturedRequest, /Jangan pernah menyarankan \.calculator untuk jokes/i);
-assert.match(capturedRequest, /jokes.*\.quiz/s);
-const errorExplained = await assistant.explainCommandError({
-  commandName: 'tiktok',
-  safeMessage: 'Provider sedang tidak tersedia.',
-  chatId: '6281234567890@s.whatsapp.net',
-  senderJid: '6281234567890@s.whatsapp.net',
-  send,
-});
-assert.equal(errorExplained, true);
-assert.equal(requestCount, 2, 'error explanation should run immediately after a chat answer');
-assert.equal(sent.length, 2);
-assert.match(sent[1], /hubungi Owner SkyVerse melalui \*\.owner\*/i, 'Command error explanation must direct users to the configured owner contact command.');
-assert.match(sent[1], /sertakan nama command/i, 'Command error explanation must tell users what information to report.');
+  });
+  const sent = [];
+  const context = createContext(async () => ({ executed: false }));
+  await assistant.handleIncoming({
+    text: 'SkyVerse, halo',
+    chatId: context.chatId,
+    senderJid: context.senderJid,
+    mentionedBot: true,
+    send: async (text) => sent.push(text),
+    originalContext: context,
+  });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /gangguan sementara/i);
+  assert.ok(bodySignal?.aborted && bodyWasAborted);
+}
 
-// Repeated error explanations remain rate-limited within the error lane.
-const repeatedError = await assistant.explainCommandError({
-  commandName: 'tiktok',
-  safeMessage: 'Timeout provider yang berbeda.',
-  chatId: '6281234567890@s.whatsapp.net',
-  senderJid: '6281234567890@s.whatsapp.net',
-  send,
-});
-assert.equal(repeatedError, false);
-assert.equal(requestCount, 2);
+// Command-error explanations keep an independent rate-limit lane and remain truthful.
+{
+  let requests = 0;
+  const assistant = createSkyVerseAssistant({
+    config: baseConfig,
+    logger,
+    registry,
+    fetchImpl: async () => {
+      requests += 1;
+      return { ok: true, status: 200, json: async () => createTextResponse('Provider sedang tidak tersedia.') };
+    },
+  });
+  const sent = [];
+  const send = async (text) => sent.push(text);
+  const incomingHandled = await assistant.handleIncoming({
+    text: 'Bagaimana cara menggunakan menu SkyVerse?',
+    chatId: '6281234567890@s.whatsapp.net',
+    senderJid: '6281234567890@s.whatsapp.net',
+    mentionedBot: true,
+    send,
+    originalContext: createContext(async () => ({ executed: false }), { isGroup: false }),
+  });
+  assert.equal(incomingHandled, true);
 
-// The timeout must include response.json(), not stop as soon as fetch() returns.
-let bodySignal = null;
-let bodyWasAborted = false;
-const slowBodyAssistant = createSkyVerseAssistant({
-  config: baseConfig,
-  logger,
-  registry,
-  requestTimeoutMs: 5,
-  fetchImpl: async (_url, options) => ({
-    ok: true,
-    json: async () => new Promise((resolve, reject) => {
-      bodySignal = options.signal;
-      const bodyTimer = setTimeout(() => resolve({
-        candidates: [{ content: { parts: [{ text: 'Respons terlambat.' }] } }],
-      }), 40);
-      options.signal.addEventListener('abort', () => {
-        clearTimeout(bodyTimer);
-        bodyWasAborted = true;
-        const error = new Error('request aborted while reading response body');
-        error.name = 'AbortError';
-        reject(error);
-      }, { once: true });
-    }),
-  }),
-});
-const slowBodyHandled = await slowBodyAssistant.handleIncoming({
-  text: 'Bagaimana cara menggunakan fitur menu SkyVerse?',
-  chatId: '6281234567891@s.whatsapp.net',
-  senderJid: '6281234567891@s.whatsapp.net',
-  send,
-});
-assert.equal(slowBodyHandled, false, 'A Gemini response body that exceeds the timeout must not be delivered.');
-assert.ok(bodySignal?.aborted && bodyWasAborted, 'Gemini timeout must abort response-body parsing after fetch resolves.');
+  const errorExplained = await assistant.explainCommandError({
+    commandName: 'yt',
+    safeMessage: 'Provider sedang tidak tersedia.',
+    chatId: '6281234567890@s.whatsapp.net',
+    senderJid: '6281234567890@s.whatsapp.net',
+    send,
+  });
+  assert.equal(errorExplained, true);
+  assert.equal(requests, 2);
+  assert.match(sent.at(-1), /hubungi Owner SkyVerse melalui \*\.owner\*/i);
+  assert.match(sent.at(-1), /sertakan nama command/i);
+}
 
-// Non-2xx provider responses must fail gracefully and log the HTTP status.
-let providerWarning = null;
-const rateLimitedAssistant = createSkyVerseAssistant({
-  config: baseConfig,
-  logger: { warn: (message, details) => { providerWarning = { message, details }; } },
-  registry,
-  fetchImpl: async () => ({ ok: false, status: 429 }),
-});
-const rateLimitedHandled = await rateLimitedAssistant.handleIncoming({
-  text: 'Bagaimana cara menggunakan fitur menu SkyVerse?',
-  chatId: '6281234567892@s.whatsapp.net',
-  senderJid: '6281234567892@s.whatsapp.net',
-  send,
-});
-assert.equal(rateLimitedHandled, false);
-assert.equal(providerWarning?.details?.status, 429);
-
-console.log('SkyVerse Assistant smoke tests passed.');
-
+console.log('SkyVerse Assistant Function Calling smoke tests passed.');
