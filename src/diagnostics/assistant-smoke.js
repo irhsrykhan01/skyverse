@@ -155,6 +155,8 @@ function createFetcher(responses, capturedRequests = []) {
 
 assert.equal(detectAssistantIntent({ text: 'Besok sekolah libur nggak?', commands: safeCommands }), false);
 assert.equal(detectAssistantIntent({ text: 'Cara pakai .yt gimana?', commands: safeCommands }), true);
+assert.equal(detectAssistantIntent({ text: 'Download video dari link ini https://example.com/video', commands: safeCommands }), true);
+assert.equal(detectAssistantIntent({ text: 'Buat stiker dari gambar ini', commands: safeCommands }), true);
 assert.equal(detectAssistantIntent({ text: 'Aku bingung cara menggunakan fitur downloader', commands: safeCommands }), true);
 assert.equal(detectAssistantIntent({ text: 'ini gimana cara pakenya', commands: safeCommands }), true);
 assert.equal(detectAssistantIntent({ text: 'Aku lagi makan bakso nih', commands: safeCommands }), false);
