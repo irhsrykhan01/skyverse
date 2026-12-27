@@ -113,6 +113,21 @@ const safeCommands = [
     hidden: false,
   },
   {
+    name: 'upgradeitem',
+    aliases: [],
+    description: 'Mengubah level item dan menggunakan coin.',
+    usage: 'upgradeitem <item>',
+    examples: [],
+    category: 'economy',
+    permission: 'user',
+    access: 'npc',
+    minArgs: 1,
+    maxArgs: null,
+    cooldown: 0,
+    enabled: true,
+    hidden: false,
+  },
+  {
     name: 'eval',
     aliases: [],
     description: 'Command internal berbahaya untuk pengujian allowlist.',
@@ -254,6 +269,7 @@ assert.equal(disabled.enabled, false);
   assert.ok(declarations.some((tool) => tool.name === 'skyverse_setwelcome'));
   assert.ok(declarations.some((tool) => tool.name === 'skyverse_transfer'));
   assert.ok(declarations.some((tool) => tool.name === 'skyverse_buy'));
+  assert.ok(declarations.some((tool) => tool.name === 'skyverse_upgradeitem'));
   assert.equal(declarations.some((tool) => tool.name === 'skyverse_eval'), false);
   assert.equal(requests[0].toolConfig.functionCallingConfig.mode, 'AUTO');
   assert.match(requests[0].systemInstruction.parts[0].text, /DILARANG mengklaim command sudah dijalankan/i);
