@@ -13,6 +13,7 @@ import {
 import { addExif, readStickerMetadata } from '../../services/media/sticker-metadata.js';
 import { DEFAULT_STICKER_PACK_AUTHOR } from '../../services/media/sticker-exif.js';
 import { streamToBuffer } from '../../utils/stream-buffer.js';
+import { preserveMultilineText } from '../../utils/text.js';
 
 const MAX_SOUND_STICKER_BYTES = 500 * 1024;
 const MAX_AUDIO_BYTES = 1_000_000;
@@ -671,7 +672,7 @@ export const command = {
   maxArgs: null,
   cooldown: 3000,
   async execute(ctx) {
-    const raw = ctx.parsed.args.join(' ').trim();
+    const raw = preserveMultilineText(ctx.parsed.rawArgs ?? ctx.parsed.argumentText ?? '').trim();
     if (!raw) throw new Error('Masukkan nama pack. Contoh: stickerwatermark SkyVerse | rashii');
     const [pack = '', author = DEFAULT_STICKER_PACK_AUTHOR] = raw.split('|', 2).map((value) => value.trim());
     if (!pack) throw new Error('Nama pack tidak boleh kosong.');

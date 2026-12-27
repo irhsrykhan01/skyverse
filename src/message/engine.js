@@ -774,7 +774,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         || (senderNumber && premium?.getByNumber?.(senderNumber)?.active));
       if (!isOwner && !isAdmin && !isPremium) {
         await socket.sendMessage(chatId, {
-          text: '⛔ *SKYVERSE — AKSES PM DIBATASI*\\n\\nSkyVerse hanya dapat digunakan melalui grup WhatsApp.\\n\\nUntuk menggunakan bot, silakan tambahkan SkyVerse ke grup atau gunakan command di grup tempat SkyVerse tersedia.',
+          text: '⛔ *SKYVERSE — AKSES PM DIBATASI*\n\nSkyVerse hanya dapat digunakan melalui grup WhatsApp.\n\nUntuk menggunakan bot, silakan tambahkan SkyVerse ke grup atau gunakan command di grup tempat SkyVerse tersedia.',
         });
         return;
       }
