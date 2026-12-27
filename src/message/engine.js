@@ -3,7 +3,7 @@ import { parseIncomingMessage } from './parser.js';
 import { setBoundedCacheEntry } from '../utils/bounded-cache.js';
 import { createAfkService } from '../services/afk.js';
 import { createAntideleteService } from '../services/antidelete.js';
-import { getMessageText } from './parser.js';
+import { getMessageText, getQuotedMessageText } from './parser.js';
 import { proto, decryptPollVote, getAggregateVotesInPollMessage } from '@whiskeysockets/baileys';
 import { createHash } from 'node:crypto';
 import { renderGroupGreetingCard } from '../platform/whatsapp/group-greeting-canvas.js';
@@ -96,6 +96,46 @@ function userInputMessage(error) {
   const message = String(error?.message ?? '');
   const prefix = USER_INPUT_PREFIXES.find((item) => message.startsWith(item));
   return prefix ? message.slice(prefix.length).trim() : null;
+}
+
+function unwrapMessageContent(value) {
+  let content = value?.message ?? value ?? {};
+  for (let depth = 0; depth < 4; depth += 1) {
+    const wrapped = content?.ephemeralMessage?.message
+      ?? content?.viewOnceMessage?.message
+      ?? content?.viewOnceMessageV2?.message
+      ?? content?.documentWithCaptionMessage?.message;
+    if (!wrapped) break;
+    content = wrapped;
+  }
+  return content;
+}
+
+function detectMessageMediaType(value) {
+  const content = unwrapMessageContent(value);
+  if (content.imageMessage) return 'image';
+  if (content.videoMessage || content.ptvMessage) return 'video';
+  if (content.stickerMessage) return 'sticker';
+  if (content.audioMessage) return 'audio';
+  if (content.documentMessage) return 'document';
+  if (content.conversation || content.extendedTextMessage) return 'text';
+  return 'unknown';
+}
+
+function createTrackedSocket(socket, onMessageSent) {
+  return new Proxy(socket, {
+    get(target, property) {
+      const value = Reflect.get(target, property, target);
+      if (property === 'sendMessage' && typeof value === 'function') {
+        return async (...args) => {
+          const response = await value.apply(target, args);
+          onMessageSent?.();
+          return response;
+        };
+      }
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
 }
 
 export function createMessageEngine({ config, logger, identity, registry, repositories, economy, premium, providers, database, sbe, attendance, reminders, jadibotManager, primaryRuntime = true, instanceNumber = null, ingressCoordinator = null, commandExecutionCoordinator = null }) {
@@ -792,6 +832,206 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const plainText = getMessageText(message);
     if (isGroupChat && await enforceGroupModeration(socket, message, chatId, senderJid, senderPhoneJid, plainText)) return;
     const quotedContext = getContextInfo(message);
+
+    const quotedMessage = quotedContext?.quotedMessage ?? null;
+    const currentMediaType = detectMessageMediaType(message);
+    const quotedMediaType = quotedMessage ? detectMessageMediaType(quotedMessage) : null;
+    async function runCommand(parsed, { assistantDispatch = false, onMessageSent = null } = {}) {
+      const assistantResult = {
+        executed: false,
+        status: 'denied',
+        command: parsed?.name ?? null,
+        summary: parsed?.name ? 'Command .' + parsed.name + ' tidak dijalankan karena validasi dispatcher menolak permintaan.' : 'Command tidak valid.',
+        error: null,
+      };
+      const commandSocket = assistantDispatch ? createTrackedSocket(socket, onMessageSent) : socket;
+      await (async () => {
+    logger.info(`${instanceNumber ? '[JadiBot +' + instanceNumber + ']' : '[SkyVerse Utama]'} Dari ${displaySender(senderJid, senderPhoneJid, chatId)} = ${parsed.raw}`, { pid: process.pid, chatId, messageId, instance: instanceNumber ? 'jadibot' : 'primary', instanceNumber });
+    const command = registry.resolve(parsed.name);
+    if (!command) {
+      assistantResult.status = 'not_found';
+      assistantResult.summary = 'Command tidak ditemukan pada registry aktif.';
+      const suggestions = registry.suggest(parsed.name);
+      await commandSocket.sendMessage(chatId, {
+        text: suggestions.length
+          ? [
+            'Command tidak ditemukan.',
+            '╭───〔 *Mungkin maksud kamu:* 〕───',
+            ...suggestions.map(({ name, score }) => `│ ${config.prefix}${name} (${score}%)`),
+            '╰────────────────────',
+            `Ketik ${config.prefix}menu untuk melihat command yang tersedia.`,
+          ].join('\n')
+          : `Command tidak ditemukan. Ketik ${config.prefix}menu untuk melihat daftar command.`,
+      }, { ...(isGroupChat ? { quoted: message } : {}) });
+      return;
+    }
+    const executionKey = JSON.stringify([
+      createIngressDeduplicationKey({
+        primaryRuntime,
+        instanceNumber,
+        chatId,
+        messageId,
+        participantId: message.key?.participant ?? message.key?.participantAlt ?? null,
+        messageTimestamp: message.messageTimestamp ?? null,
+      }),
+      command.name,
+    ]);
+    if (!commandExecutionSeen.claim(executionKey)) {
+      assistantResult.status = 'blocked';
+      assistantResult.summary = 'Eksekusi duplikat diblokir oleh execution guard SkyVerse.';
+      logger.warn('Duplicate command execution blocked by engine guard.', {
+        pid: process.pid, chatId, messageId, command: command.name,
+        participantId: message.key?.participant ?? message.key?.participantAlt ?? null,
+        messageTimestamp: message.messageTimestamp?.toString?.() ?? message.messageTimestamp ?? null,
+        runtime: primaryRuntime ? 'primary' : 'jadibot',
+        instanceNumber,
+      });
+      return;
+    }
+    if (isPrivateChat && command.category === 'group') {
+      await commandSocket.sendMessage(chatId, { text: 'Command ini hanya dapat digunakan di dalam grup WhatsApp.' });
+      return;
+    }
+    if (isChannelChat && command.name !== 'delete') {
+      await commandSocket.sendMessage(chatId, { text: 'Di WhatsApp Channel, command yang didukung saat ini hanya .delete.' });
+      return;
+    }
+
+    let limitReceipt = null;
+    let limitReceiptDelegated = false;
+    const context = createMessageContext({ socket: commandSocket, message, command, registry, identity, config, parsed, providers, repositories, economy, premium, groupModeration, jadibotManager, resolveGroupMetadata: () => getCachedGroupMetadata(socket, chatId), getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, sbe, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null, getLimitReceipt: () => limitReceipt, onLimitEnqueue: () => { limitReceiptDelegated = true; } });
+    let permission;
+    try {
+      permission = await context.permissionLevel(command.permission);
+    } catch (error) {
+      logger.warn('Command permission could not be verified.', {
+        chatId, messageId, command: command.name,
+        code: error?.code ?? null, error: error?.message ?? String(error),
+      });
+      try {
+        await context.reply('⚠️ SkyVerse tidak dapat memverifikasi status admin grup saat ini. Command tidak dijalankan; coba lagi sebentar.');
+      } catch (replyError) {
+        logger.warn('Permission verification notice could not be delivered.', {
+          chatId, messageId, command: command.name,
+          error: replyError?.message ?? String(replyError),
+        });
+      }
+      return;
+    }
+    if ((PERMISSION_ORDER[permission] ?? 0) < (PERMISSION_ORDER[command.permission] ?? 0)) { await context.reply('Kamu tidak memiliki izin untuk menggunakan command ini.'); return; }
+    if (command.access === 'premium' && !context.isOwner && !context.isPremium) {
+      await context.reply('🔒 *Command Premium*\nCommand ini hanya tersedia untuk member Premium. Ketik .premium untuk informasi pembelian.');
+      return;
+    }
+    if (command.cost > 0 && !context.isOwner) {
+      const wallet = economy.getWallet(senderJid);
+      if (wallet.coins < command.cost) { await context.reply(`Coin tidak cukup. Butuh ${command.cost} 🪙, saldo kamu ${wallet.coins} 🪙.`); return; }
+    }
+    if (parsed.args.length < command.minArgs || (command.maxArgs !== null && parsed.args.length > command.maxArgs)) {
+      const usage = command.usage ? `${config.prefix}${command.usage}` : `${config.prefix}${command.name}`;
+      await context.reply(`Format penggunaan tidak sesuai.\n\nUsage: ${usage}`); return;
+    }
+    let cooldownKey = null;
+    if (command.cooldown > 0 && !context.isOwner) {
+      cooldownKey = `${command.name}:${senderJid ?? chatId}`;
+      const until = cooldowns.get(cooldownKey) ?? 0;
+      if (until > Date.now()) { await context.reply(`Tunggu ${Math.ceil((until - Date.now()) / 1000)} detik sebelum memakai command ini lagi.`); return; }
+      setBoundedCacheEntry(cooldowns, cooldownKey, Date.now() + command.cooldown, MAX_COOLDOWNS);
+    }
+
+    let slowReactionTimer = null;
+    let slowReactionShown = false;
+    let payment = null;
+    let commandStartedAt = null;
+    try {
+      const isStickerFollowUp = command.name === 'sticker'
+        && ['confirm', 'cancel'].includes(String(parsed.args[0] ?? '').trim().toLowerCase());
+      if (command.limitCost > 0 && !isStickerFollowUp) {
+        limitReceipt = economy.consumeLimit(senderJid, { pushName: message?.pushName ?? null });
+        if (!limitReceipt.ok) {
+          if (cooldownKey) cooldowns.delete(cooldownKey);
+          await context.reply('⛔ Limit harian kamu sudah habis. Tunggu reset pukul 00.00 WIB atau beli tambahan Limit melalui .shop.');
+          return;
+        }
+        // Persist the pending reservation before expensive work starts. If the
+        // process is killed mid-job, startup recovery can now refund it.
+        await economy.persist();
+      }
+      if (command.cost > 0 && !context.isOwner) {
+        payment = economy.spendCoins(senderJid, command.cost, `command:${command.name}`);
+        if (!payment.ok) {
+          if (limitReceipt?.ok && economy.refundLimit(senderJid, limitReceipt)) await economy.persist();
+          if (cooldownKey) cooldowns.delete(cooldownKey);
+          await context.reply(`Coin tidak cukup. Butuh ${payment.required} 🪙, saldo kamu ${payment.balance} 🪙.`);
+          return;
+        }
+      }
+      repositories.commands.increment(command.name, senderJid);
+      slowReactionTimer = setTimeout(async () => { slowReactionShown = true; await safeReact(context, '⏳'); }, slowCommandDelay);
+      commandStartedAt = Date.now();
+      logger.debug('Command execution started.', { pid: process.pid, chatId, messageId, command: command.name });
+      await command.execute(context);
+      if (limitReceipt?.ok && !limitReceiptDelegated) {
+        if (!economy.commitLimit(senderJid, limitReceipt)) throw new Error('Limit reservation could not be committed after command execution.');
+        await economy.persist();
+      }
+      assistantResult.executed = true;
+      assistantResult.status = 'ok';
+      assistantResult.summary = 'Command .' + command.name + ' berhasil dijalankan melalui dispatcher asli SkyVerse.';
+      const commandDurationMs = Date.now() - commandStartedAt;
+      logger.success(`Bot = ${command.name} selesai`, { pid: process.pid, chatId, messageId, durationMs: commandDurationMs });
+      if (command.name === 'tictactoe') {
+        const game = getTicTacToe(chatId);
+        if (game) scheduleTicTacToeTimeout(chatId, game.lastActionAt);
+      }
+      if (slowReactionShown) void safeReact(context, '✅');
+
+    } catch (error) {
+      const code = errorCode(error);
+      const friendly = userInputMessage(error);
+      if (commandStartedAt !== null) {
+        logger.error('Command execution failed.', {
+          pid: process.pid, chatId, messageId, command: command.name,
+          durationMs: Date.now() - commandStartedAt, code,
+        });
+      }
+      if (payment?.ok) {
+        try { economy.addCoins(senderJid, payment.spent, `refund:command:${command.name}`); } catch (refundError) { logger.error(`Error refund = ${refundError?.message ?? String(refundError)}`); }
+      }
+      if (limitReceipt?.ok && !limitReceiptDelegated) {
+        try {
+          if (economy.refundLimit(senderJid, limitReceipt)) await economy.persist();
+        } catch (refundError) {
+          logger.error(`Limit refund failed for ${command.name}: ${refundError?.message ?? String(refundError)}`);
+        }
+      }
+      if (cooldownKey) cooldowns.delete(cooldownKey);
+      reportError(logger, error, { context: 'command-execution', details: { command: command.name, code } });
+      if (slowReactionShown) void safeReact(context, '❌');
+      const safeError = friendly || formatCommandError(error);
+      assistantResult.status = 'error';
+      assistantResult.summary = safeError;
+      // Deliver a deterministic fallback immediately. Gemini is supplemental and
+      // must never hold a message worker or become a prerequisite for user feedback.
+      try { await context.reply(safeError); }
+      catch (replyError) {
+        logger.error('Command fallback error reply failed.', {
+          command: command.name, chatId, messageId,
+          error: replyError?.message ?? String(replyError),
+        });
+      }
+      if (!assistantDispatch) {
+      void assistant.explainCommandError({
+        commandName: command.name, safeMessage: safeError, chatId, senderJid,
+        send: (text) => context.reply('🧠 *Penjelasan tambahan*\n' + text),
+      }).catch((assistantError) => {
+        logger.warn('Assistant error explanation failed.', { error: assistantError?.message ?? String(assistantError) });
+      });
+      }
+    } finally { if (slowReactionTimer) clearTimeout(slowReactionTimer); }
+      })();
+      return assistantResult;
+    }
     const botIds = [socket.user?.id, socket.user?.lid, socket.user?.pn].filter(Boolean).map((jid) => String(jid).split(':')[0]);
     const quotedParticipant = String(quotedContext?.participant ?? '').split(':')[0];
     const mentionedBot = getMentionedJids(message).some((jid) => botIds.includes(String(jid).split(':')[0]));
@@ -799,8 +1039,55 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (plainText && !plainText.startsWith(config.prefix)) {
       // Assistant calls are deliberately detached from the per-chat message queue.
       // A slow Gemini response must not block commands or later messages in this chat.
+      const originalContext = {
+        registry,
+        message,
+        socket,
+        sock: socket,
+        chatId,
+        senderJid,
+        senderPhoneJid,
+        isGroup: isGroupChat,
+        isOwner: identity.isOwner(senderPhoneJid || senderJid),
+        prefix: config.prefix,
+        messageType: currentMediaType,
+        quoted: quotedMessage ? {
+          type: quotedMediaType,
+          text: getQuotedMessageText(message).slice(0, 350),
+        } : null,
+        getIsAdmin: async () => {
+          if (!isGroupChat || !senderJid) return false;
+          try {
+            const metadata = await getCachedGroupMetadata(socket, chatId);
+            return isGroupAdminParticipant(metadata?.participants, senderJid, senderPhoneJid);
+          } catch {
+            return false;
+          }
+        },
+        dispatchCommand: async ({ command, rawArgs, flags, onMessageSent }) => {
+          if (!flags?.isAssistantDispatch || flags?.aiDepth !== 1 || !command?.name) {
+            return {
+              executed: false,
+              status: 'blocked',
+              summary: 'Assistant dispatch tidak memiliki flag eksekusi yang valid.',
+            };
+          }
+          const preservedRawArgs = String(rawArgs ?? '').replace(/\r\n?/g, '\n');
+          const rawCommand = config.prefix + command.name + (preservedRawArgs ? ' ' + preservedRawArgs : '');
+          const assistantParsed = Object.freeze({
+            raw: rawCommand,
+            rawText: rawCommand,
+            rawArgs: preservedRawArgs,
+            name: command.name,
+            args: preservedRawArgs.trim() ? preservedRawArgs.trim().split(/\s+/) : [],
+            argumentText: preservedRawArgs,
+            quotedText: getQuotedMessageText(message),
+          });
+          return runCommand(assistantParsed, { assistantDispatch: true, onMessageSent });
+        },
+      };
       void assistant.handleIncoming({
-        text: plainText, chatId, senderJid, mentionedBot, replyToBot,
+        text: plainText, chatId, senderJid, mentionedBot, replyToBot, originalContext,
         send: (text) => socket.sendMessage(chatId, { text }, { quoted: message }),
       }).catch((error) => {
         logger.warn('SkyVerse Assistant handler failed.', { error: error?.message ?? String(error) });
@@ -972,178 +1259,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
     const parsed = parseIncomingMessage(message, config.prefix);
     if (!parsed) return;
-    logger.info(`${instanceNumber ? '[JadiBot +' + instanceNumber + ']' : '[SkyVerse Utama]'} Dari ${displaySender(senderJid, senderPhoneJid, chatId)} = ${parsed.raw}`, { pid: process.pid, chatId, messageId, instance: instanceNumber ? 'jadibot' : 'primary', instanceNumber });
-    const command = registry.resolve(parsed.name);
-    if (!command) {
-      const suggestions = registry.suggest(parsed.name);
-      await socket.sendMessage(chatId, {
-        text: suggestions.length
-          ? [
-            'Command tidak ditemukan.',
-            '╭───〔 *Mungkin maksud kamu:* 〕───',
-            ...suggestions.map(({ name, score }) => `│ ${config.prefix}${name} (${score}%)`),
-            '╰────────────────────',
-            `Ketik ${config.prefix}menu untuk melihat command yang tersedia.`,
-          ].join('\n')
-          : `Command tidak ditemukan. Ketik ${config.prefix}menu untuk melihat daftar command.`,
-      }, { ...(isGroupChat ? { quoted: message } : {}) });
-      return;
-    }
-    const executionKey = JSON.stringify([
-      createIngressDeduplicationKey({
-        primaryRuntime,
-        instanceNumber,
-        chatId,
-        messageId,
-        participantId: message.key?.participant ?? message.key?.participantAlt ?? null,
-        messageTimestamp: message.messageTimestamp ?? null,
-      }),
-      command.name,
-    ]);
-    if (!commandExecutionSeen.claim(executionKey)) {
-      logger.warn('Duplicate command execution blocked by engine guard.', {
-        pid: process.pid, chatId, messageId, command: command.name,
-        participantId: message.key?.participant ?? message.key?.participantAlt ?? null,
-        messageTimestamp: message.messageTimestamp?.toString?.() ?? message.messageTimestamp ?? null,
-        runtime: primaryRuntime ? 'primary' : 'jadibot',
-        instanceNumber,
-      });
-      return;
-    }
-    if (isPrivateChat && command.category === 'group') {
-      await socket.sendMessage(chatId, { text: 'Command ini hanya dapat digunakan di dalam grup WhatsApp.' });
-      return;
-    }
-    if (isChannelChat && command.name !== 'delete') {
-      await socket.sendMessage(chatId, { text: 'Di WhatsApp Channel, command yang didukung saat ini hanya .delete.' });
-      return;
-    }
-
-    let limitReceipt = null;
-    let limitReceiptDelegated = false;
-    const context = createMessageContext({ socket, message, command, registry, identity, config, parsed, providers, repositories, economy, premium, groupModeration, jadibotManager, resolveGroupMetadata: () => getCachedGroupMetadata(socket, chatId), getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, sbe, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null, getLimitReceipt: () => limitReceipt, onLimitEnqueue: () => { limitReceiptDelegated = true; } });
-    let permission;
-    try {
-      permission = await context.permissionLevel(command.permission);
-    } catch (error) {
-      logger.warn('Command permission could not be verified.', {
-        chatId, messageId, command: command.name,
-        code: error?.code ?? null, error: error?.message ?? String(error),
-      });
-      try {
-        await context.reply('⚠️ SkyVerse tidak dapat memverifikasi status admin grup saat ini. Command tidak dijalankan; coba lagi sebentar.');
-      } catch (replyError) {
-        logger.warn('Permission verification notice could not be delivered.', {
-          chatId, messageId, command: command.name,
-          error: replyError?.message ?? String(replyError),
-        });
-      }
-      return;
-    }
-    if ((PERMISSION_ORDER[permission] ?? 0) < (PERMISSION_ORDER[command.permission] ?? 0)) { await context.reply('Kamu tidak memiliki izin untuk menggunakan command ini.'); return; }
-    if (command.access === 'premium' && !context.isOwner && !context.isPremium) {
-      await context.reply('🔒 *Command Premium*\nCommand ini hanya tersedia untuk member Premium. Ketik .premium untuk informasi pembelian.');
-      return;
-    }
-    if (command.cost > 0 && !context.isOwner) {
-      const wallet = economy.getWallet(senderJid);
-      if (wallet.coins < command.cost) { await context.reply(`Coin tidak cukup. Butuh ${command.cost} 🪙, saldo kamu ${wallet.coins} 🪙.`); return; }
-    }
-    if (parsed.args.length < command.minArgs || (command.maxArgs !== null && parsed.args.length > command.maxArgs)) {
-      const usage = command.usage ? `${config.prefix}${command.usage}` : `${config.prefix}${command.name}`;
-      await context.reply(`Format penggunaan tidak sesuai.\n\nUsage: ${usage}`); return;
-    }
-    let cooldownKey = null;
-    if (command.cooldown > 0 && !context.isOwner) {
-      cooldownKey = `${command.name}:${senderJid ?? chatId}`;
-      const until = cooldowns.get(cooldownKey) ?? 0;
-      if (until > Date.now()) { await context.reply(`Tunggu ${Math.ceil((until - Date.now()) / 1000)} detik sebelum memakai command ini lagi.`); return; }
-      setBoundedCacheEntry(cooldowns, cooldownKey, Date.now() + command.cooldown, MAX_COOLDOWNS);
-    }
-
-    let slowReactionTimer = null;
-    let slowReactionShown = false;
-    let payment = null;
-    let commandStartedAt = null;
-    try {
-      const isStickerFollowUp = command.name === 'sticker'
-        && ['confirm', 'cancel'].includes(String(parsed.args[0] ?? '').trim().toLowerCase());
-      if (command.limitCost > 0 && !isStickerFollowUp) {
-        limitReceipt = economy.consumeLimit(senderJid, { pushName: message?.pushName ?? null });
-        if (!limitReceipt.ok) {
-          if (cooldownKey) cooldowns.delete(cooldownKey);
-          await context.reply('⛔ Limit harian kamu sudah habis. Tunggu reset pukul 00.00 WIB atau beli tambahan Limit melalui .shop.');
-          return;
-        }
-        // Persist the pending reservation before expensive work starts. If the
-        // process is killed mid-job, startup recovery can now refund it.
-        await economy.persist();
-      }
-      if (command.cost > 0 && !context.isOwner) {
-        payment = economy.spendCoins(senderJid, command.cost, `command:${command.name}`);
-        if (!payment.ok) {
-          if (limitReceipt?.ok && economy.refundLimit(senderJid, limitReceipt)) await economy.persist();
-          if (cooldownKey) cooldowns.delete(cooldownKey);
-          await context.reply(`Coin tidak cukup. Butuh ${payment.required} 🪙, saldo kamu ${payment.balance} 🪙.`);
-          return;
-        }
-      }
-      repositories.commands.increment(command.name, senderJid);
-      slowReactionTimer = setTimeout(async () => { slowReactionShown = true; await safeReact(context, '⏳'); }, slowCommandDelay);
-      commandStartedAt = Date.now();
-      logger.debug('Command execution started.', { pid: process.pid, chatId, messageId, command: command.name });
-      await command.execute(context);
-      if (limitReceipt?.ok && !limitReceiptDelegated) {
-        if (!economy.commitLimit(senderJid, limitReceipt)) throw new Error('Limit reservation could not be committed after command execution.');
-        await economy.persist();
-      }
-      const commandDurationMs = Date.now() - commandStartedAt;
-      logger.success(`Bot = ${command.name} selesai`, { pid: process.pid, chatId, messageId, durationMs: commandDurationMs });
-      if (command.name === 'tictactoe') {
-        const game = getTicTacToe(chatId);
-        if (game) scheduleTicTacToeTimeout(chatId, game.lastActionAt);
-      }
-      if (slowReactionShown) void safeReact(context, '✅');
-
-    } catch (error) {
-      const code = errorCode(error);
-      const friendly = userInputMessage(error);
-      if (commandStartedAt !== null) {
-        logger.error('Command execution failed.', {
-          pid: process.pid, chatId, messageId, command: command.name,
-          durationMs: Date.now() - commandStartedAt, code,
-        });
-      }
-      if (payment?.ok) {
-        try { economy.addCoins(senderJid, payment.spent, `refund:command:${command.name}`); } catch (refundError) { logger.error(`Error refund = ${refundError?.message ?? String(refundError)}`); }
-      }
-      if (limitReceipt?.ok && !limitReceiptDelegated) {
-        try {
-          if (economy.refundLimit(senderJid, limitReceipt)) await economy.persist();
-        } catch (refundError) {
-          logger.error(`Limit refund failed for ${command.name}: ${refundError?.message ?? String(refundError)}`);
-        }
-      }
-      if (cooldownKey) cooldowns.delete(cooldownKey);
-      reportError(logger, error, { context: 'command-execution', details: { command: command.name, code } });
-      if (slowReactionShown) void safeReact(context, '❌');
-      const safeError = friendly || formatCommandError(error);
-      // Deliver a deterministic fallback immediately. Gemini is supplemental and
-      // must never hold a message worker or become a prerequisite for user feedback.
-      try { await context.reply(safeError); }
-      catch (replyError) {
-        logger.error('Command fallback error reply failed.', {
-          command: command.name, chatId, messageId,
-          error: replyError?.message ?? String(replyError),
-        });
-      }
-      void assistant.explainCommandError({
-        commandName: command.name, safeMessage: safeError, chatId, senderJid,
-        send: (text) => context.reply('🧠 *Penjelasan tambahan*\n' + text),
-      }).catch((assistantError) => {
-        logger.warn('Assistant error explanation failed.', { error: assistantError?.message ?? String(assistantError) });
-      });
-    } finally { if (slowReactionTimer) clearTimeout(slowReactionTimer); }
+    await runCommand(parsed);
   }
 
   async function handleDeletedMessages(socket, keys) {
