@@ -26,6 +26,9 @@ export function formatAssistantAnswer(value, limit = 1600) {
     .slice(0, limit);
 }
 const redact = (value) => clean(value, 400).replace(/https?:\/\/\S+/gi, '[URL disamarkan]').replace(/\b(?:Bearer|Basic)\s+\S+/gi, '[kredensial disamarkan]').replace(/(?:api[_-]?key|token|secret|password)\s*[:=]\s*\S+/gi, '[rahasia disamarkan]');
+function containsUnstructuredToolCall(value) {
+  return /<call:[a-z0-9_.-]+:[a-z0-9_.-]+\\b[\\s\\S]*?\\/>|<function_call\\b|<tool_call\\b|\\bfunctionCall\\s*[:=]/i.test(String(value ?? ''));
+}
 
 export function detectAssistantIntent({ text, commands = [], mentionedBot = false, replyToBot = false }) {
   const value = clean(text);
@@ -298,6 +301,11 @@ export function createSkyVerseAssistant({ config, logger, registry, fetchImpl = 
         const answer = formatAssistantAnswer(parts.map((part) => part.text ?? '').join(' '), 1600);
         if (!answer) {
           await sendSafely(send, 'Maaf, SkyVerse Assistant belum dapat menyusun jawaban. Coba tulis ulang permintaanmu.');
+          return true;
+        }
+        if (containsUnstructuredToolCall(answer)) {
+          logger.warn('SkyVerse Assistant returned an unstructured tool-call marker; execution was not attempted.', { model });
+          await sendSafely(send, 'SkyVerse belum menerima pemanggilan command dalam format yang valid. Command tidak dijalankan; coba ulangi permintaanmu dengan lebih spesifik.');
           return true;
         }
         await sendSafely(send, answer);
