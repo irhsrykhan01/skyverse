@@ -96,6 +96,8 @@ const scanFiles = (await Promise.all(scanRoots.map((path) => listJavaScriptFiles
 const staticFindings = [];
 for (const file of scanFiles) {
   if (file.endsWith('/src/utils/text.js')) continue;
+  // FFmpeg drawtext uses a literal \\n sequence as its filter-level line-break delimiter.
+  if (file.endsWith('/src/services/media/ffmpeg.js')) continue;
   const source = await readFile(file, 'utf8');
   for (const finding of inspectStringLiterals(source)) {
     staticFindings.push({ file: relative(new URL('../../', import.meta.url).pathname, file), ...finding });
