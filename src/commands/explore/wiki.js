@@ -1,3 +1,5 @@
+import { monitoredFetch } from '../../services/providers/http.js';
+
 export const WIKI_MAX_QUERY_LENGTH = 120;
 
 export function normalizeWikiQuery(value) {
@@ -40,7 +42,7 @@ export const command = {
       format: 'json', formatversion: '2',
     }).toString();
 
-    const response = await fetch(endpoint, {
+    const response = await monitoredFetch('wikipedia-search', fetch, endpoint, {
       headers: { accept: 'application/json', 'user-agent': 'SkyVerse/1.0 (WhatsApp bot)' },
       signal: AbortSignal.timeout(10_000),
     });

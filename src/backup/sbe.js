@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import initSqlJs from 'sql.js';
 import { performance } from 'node:perf_hooks';
+import { monitoredFetch } from '../services/providers/http.js';
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const WASM_DIR = join(MODULE_DIR, '../../node_modules/sql.js/dist');
@@ -49,7 +50,7 @@ function missingFile(error) {
 }
 
 async function readJson(url, headers = {}) {
-  const response = await fetch(url, {
+  const response = await monitoredFetch('backblaze-b2', fetch, url, {
     method: 'GET',
     headers,
     signal: AbortSignal.timeout(30_000),
@@ -113,7 +114,7 @@ async function authorize(config) {
 
 async function downloadByName(auth, fileName) {
   const url = auth.downloadUrl + '/file/' + encodeURIComponent(auth.bucketName) + '/' + encodeFileName(fileName);
-  const response = await fetch(url, {
+  const response = await monitoredFetch('backblaze-b2', fetch, url, {
     headers: { Authorization: auth.token },
     signal: AbortSignal.timeout(120_000),
   });
@@ -147,7 +148,7 @@ async function uploadObject(auth, fileName, bytes, contentType, logger = null) {
       const url = new URL(auth.apiUrl + '/b2api/' + API_VERSION + '/b2_get_upload_url');
       url.searchParams.set('bucketId', auth.bucketId);
       const upload = await readJson(url, { Authorization: auth.token });
-      const response = await fetch(upload.uploadUrl, {
+      const response = await monitoredFetch('backblaze-b2', fetch, upload.uploadUrl, {
         method: 'POST',
         headers: {
           Authorization: upload.authorizationToken,

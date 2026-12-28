@@ -31,6 +31,36 @@ export function reportProviderFailure(provider, {
   });
 }
 
+export function reportProviderSuccess(provider) {
+  emitProviderEvent('onSuccess', { provider: String(provider ?? 'unknown') });
+}
+
+export async function monitoredFetch(provider, fetchImpl, input, options = {}, { reportSuccess = true } = {}) {
+  if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');
+  try {
+    const response = await fetchImpl(input, options);
+    if (response?.ok === false) {
+      const status = Number(response.status) || null;
+      reportProviderFailure(provider, {
+        code: 'HTTP_ERROR',
+        status,
+        retryable: status === 408 || status === 425 || status === 429 || (status !== null && status >= 500),
+      });
+    } else if (reportSuccess) {
+      reportProviderSuccess(provider);
+    }
+    return response;
+  } catch (error) {
+    const timeout = error?.name === 'AbortError' || error?.name === 'TimeoutError';
+    reportProviderFailure(provider, {
+      code: timeout ? 'TIMEOUT' : 'NETWORK_ERROR',
+      status: null,
+      retryable: true,
+    });
+    throw error;
+  }
+}
+
 function header(headers, name) {
   try {
     return headers?.get?.(name) ?? null;

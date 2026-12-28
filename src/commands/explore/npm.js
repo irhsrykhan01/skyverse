@@ -1,3 +1,5 @@
+import { monitoredFetch } from '../../services/providers/http.js';
+
 export const NPM_MAX_PACKAGE_LENGTH = 214;
 
 export function normalizeNpmPackage(value) {
@@ -43,7 +45,7 @@ export const command = {
   async execute(ctx) {
     const name = normalizeNpmPackage(ctx.parsed.args[0]);
     const endpoint = new URL(`https://registry.npmjs.org/${encodeURIComponent(name).replace('%2F', '%2F')}`);
-    const response = await fetch(endpoint, {
+    const response = await monitoredFetch('npm-registry', fetch, endpoint, {
       headers: { accept: 'application/vnd.npm.install-v1+json', 'user-agent': 'SkyVerse/1.0' },
       signal: AbortSignal.timeout(10_000),
     });

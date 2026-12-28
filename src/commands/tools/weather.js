@@ -1,3 +1,5 @@
+import { monitoredFetch } from '../../services/providers/http.js';
+
 const WEATHER_CODES = new Map([
   [0, 'Cerah'], [1, 'Cerah berawan'], [2, 'Berawan sebagian'], [3, 'Mendung'],
   [45, 'Berkabut'], [48, 'Kabut tebal'],
@@ -12,7 +14,8 @@ const WEATHER_CODES = new Map([
 ]);
 
 async function getJson(url, label) {
-  const response = await fetch(url, {
+  const hostname = new URL(url).hostname;
+  const response = await monitoredFetch('open-meteo:' + hostname, fetch, url, {
     headers: { accept: 'application/json', 'user-agent': 'SkyVerse/1.0' },
     signal: AbortSignal.timeout(10_000),
   });

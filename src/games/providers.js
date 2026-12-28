@@ -1,3 +1,5 @@
+import { monitoredFetch } from '../services/providers/http.js';
+
 const DAY = 24 * 60 * 60 * 1000;
 const IMAGE_HOSTS = ['images.dog.ceo', 'raw.githubusercontent.com', 'rickandmortyapi.com', 'flagcdn.com'];
 
@@ -140,7 +142,7 @@ async function requestJson(value, allowedHosts) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 7000);
     try {
-      const response = await fetch(url, {
+      const response = await monitoredFetch('game-api:' + url.hostname, fetch, url, {
         method: 'GET',
         signal: controller.signal,
         redirect: 'error',

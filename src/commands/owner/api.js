@@ -12,15 +12,29 @@ function formatTimestamp(value) {
   }) + ' WIB';
 }
 
-function getProviderStatuses(providers) {
+function getProviderStatuses(providers, snapshot) {
   if (typeof providers?.getStatus === 'function') {
     const rows = providers.getStatus();
     return Array.isArray(rows) ? rows : [];
   }
-  return Object.entries(providers ?? {}).flatMap(([category, provider]) => {
-    const rows = typeof provider?.getStatus === 'function' ? provider.getStatus() : [];
-    return rows.map((row) => ({ ...row, provider: category + ':' + row.provider }));
+  const rows = Object.entries(providers ?? {}).flatMap(([category, provider]) => {
+    const providerRows = typeof provider?.getStatus === 'function' ? provider.getStatus() : [];
+    return providerRows.map((row) => ({ ...row, provider: category + ':' + row.provider }));
   });
+  const known = new Set(rows.map((row) => safeProviderName(row.provider)));
+  for (const failure of snapshot?.activeFailures ?? []) {
+    const provider = safeProviderName(failure.provider);
+    if (!known.has(provider)) {
+      rows.push({
+        provider,
+        state: 'failed',
+        failures: Number(failure.count) || 1,
+        retryInMs: 0,
+      });
+      known.add(provider);
+    }
+  }
+  return rows;
 }
 
 export function formatApiWatchdogStatus(snapshot, providerStatuses = []) {
@@ -42,7 +56,7 @@ export function formatApiWatchdogStatus(snapshot, providerStatuses = []) {
   } else {
     for (const row of rows.slice(0, 12)) {
       const name = safeProviderName(row.provider);
-      const state = ['open', 'half-open', 'closed'].includes(row.state) ? row.state : 'unknown';
+      const state = ['open', 'half-open', 'closed', 'failed'].includes(row.state) ? row.state : 'unknown';
       const retry = state === 'open' && Number(row.retryInMs) > 0
         ? ' — coba lagi ' + Math.ceil(Number(row.retryInMs) / 1000) + ' dtk'
         : '';
@@ -119,7 +133,7 @@ export const command = {
     const action = String(args[0] ?? 'status').toLowerCase();
     const watchdog = ctx.apiWatchdog;
     const snapshot = watchdog?.getSnapshot?.() ?? { history: [], activeFailures: [], notifications: {} };
-    const statuses = getProviderStatuses(ctx.providers);
+    const statuses = getProviderStatuses(ctx.providers, snapshot);
 
     if (action === 'status' || action === 'dashboard') {
       await ctx.reply(formatApiWatchdogStatus(snapshot, statuses));

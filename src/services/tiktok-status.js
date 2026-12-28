@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { config } from '../config/index.js';
+import { monitoredFetch, reportProviderFailure, reportProviderSuccess } from './providers/http.js';
 import { runProcess } from './media/ffmpeg.js';
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -182,10 +183,10 @@ export function createTikTokStatusService({
     const remaining = REQUEST_GAP_MS - (now() - lastApiRequestAt);
     if (remaining > 0) await wait(remaining);
     lastApiRequestAt = now();
-    const response = await fetchImpl(url, {
+    const response = await monitoredFetch('tiktok-status-feed', fetchImpl, url, {
       headers: { ...VIDEO_HEADERS, accept: 'application/json, text/plain, */*' },
       signal: AbortSignal.timeout(18_000),
-    });
+    }, { reportSuccess: false });
     if (!response.ok) {
       const error = new Error(response.status === 429
         ? 'TikTok sedang membatasi permintaan. Coba lagi beberapa saat.'
@@ -198,9 +199,12 @@ export function createTikTokStatusService({
       throw new Error('Respons TikWM tidak memiliki format JSON yang valid.');
     }
     if (Number(payload.code) !== 0) {
+      reportProviderFailure('tiktok-status-feed', { code: 'PROVIDER_REJECTED' });
       throw new Error(String(payload.msg ?? 'TikWM tidak menyediakan video saat ini.'));
     }
-    return parseTikwmFeedPayload(payload);
+    const videos = parseTikwmFeedPayload(payload);
+    reportProviderSuccess('tiktok-status-feed');
+    return videos;
   }
 
   async function getFeed({ keyword = null, count = 20 } = {}) {

@@ -1,3 +1,5 @@
+import { monitoredFetch } from '../../services/providers/http.js';
+
 const MAX_TEXT_BYTES = 500;
 
 export function validateTranslationText(value) {
@@ -40,7 +42,7 @@ export const command = {
 
     const url = new URL('https://api.mymemory.translated.net/get');
     url.search = new URLSearchParams({ q: text, langpair: `${source.toLowerCase()}|${target.toLowerCase()}` }).toString();
-    const response = await fetch(url, {
+    const response = await monitoredFetch('mymemory-translate', fetch, url, {
       headers: { accept: 'application/json', 'user-agent': 'SkyVerse/1.0' },
       signal: AbortSignal.timeout(12_000),
     });

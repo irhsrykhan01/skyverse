@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApiWatchdog } from '../services/api-watchdog.js';
-import { createProviderHttpClient, setProviderHttpObserver } from '../services/providers/http.js';
+import { createProviderHttpClient, monitoredFetch, setProviderHttpObserver } from '../services/providers/http.js';
 import { createCommandRegistry } from '../commands/registry.js';
 import { formatApiErrors, formatApiWatchdogStatus } from '../commands/owner/api.js';
 
@@ -95,13 +95,40 @@ try {
   assert.doesNotMatch(apiFile, /BODY_SECRET|HEADER_SECRET|URL_SECRET/);
   assert.doesNotMatch(apiFile, /authorization|X-Api-Key|Bearer /i);
 
+  const directFailure = await monitoredFetch(
+    'fixture-direct-api',
+    async () => new Response('upstream failed', { status: 502 }),
+    'https://fixture.invalid/direct?token=' + secrets[2],
+    { headers: { authorization: 'Bearer ' + secrets[1] } },
+  );
+  assert.equal(directFailure.status, 502);
+  await watchdog.flush();
+  assert.ok(watchdog.getSnapshot().activeFailures.some((entry) => entry.provider === 'fixture-direct-api'));
+  assert.equal(sent.length, 3, 'Direct fetch HTTP failures must notify the owner PM.');
+  assert.equal(sent[2].jid, ownerJid);
+  assert.doesNotMatch(sent[2].payload.text, /BODY_SECRET|HEADER_SECRET|URL_SECRET|authorization|https?:\/\//i);
+
+  const directRecovery = await monitoredFetch(
+    'fixture-direct-api',
+    async () => new Response('ok', { status: 200 }),
+    'https://fixture.invalid/direct',
+  );
+  assert.equal(directRecovery.status, 200);
+  await watchdog.flush();
+  assert.ok(!watchdog.getSnapshot().activeFailures.some((entry) => entry.provider === 'fixture-direct-api'));
+  assert.equal(sent.length, 4, 'Direct fetch recovery must notify the owner PM once.');
+  assert.equal(watchdog.getSnapshot().history.at(-1).type, 'recovery');
+  const persistedAfterDirectApi = JSON.parse(await readFile(statePath, 'utf8'));
+  assert.equal(persistedAfterDirectApi.history.length, 4);
+  assert.doesNotMatch(JSON.stringify(persistedAfterDirectApi), /BODY_SECRET|HEADER_SECRET|URL_SECRET/);
+
   restored = createApiWatchdog({
     config: { ownerNumber: '628123456789' },
     logger,
     filePath: statePath,
   });
   await restored.initialize();
-  assert.equal(restored.getSnapshot().history.length, 2, 'Sanitized API history must survive restart.');
+  assert.equal(restored.getSnapshot().history.length, 4, 'Sanitized API history must survive restart.');
   assert.equal(restored.getSnapshot().activeFailures.length, 0);
 
   const registry = await createCommandRegistry();

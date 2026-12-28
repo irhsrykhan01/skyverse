@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { buildAssistantToolRegistry, resolveAssistantTool } from './command-tools.js';
 import { executeCommandViaAssistant } from './command-executor.js';
+import { monitoredFetch, reportProviderFailure, reportProviderSuccess } from '../services/providers/http.js';
 
 const MAX_CACHE_ENTRIES = 300;
 const CACHE_TTL_MS = 600000;
@@ -211,7 +212,7 @@ export function createSkyVerseAssistant({
         requestBody.tools = [{ functionDeclarations }];
         requestBody.toolConfig = { functionCallingConfig: { mode: functionCallingMode } };
       }
-      const response = await fetchImpl(
+      const response = await monitoredFetch('gemini:' + model, fetchImpl,
         'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(config.geminiApiKey),
         {
           method: 'POST',
@@ -219,6 +220,7 @@ export function createSkyVerseAssistant({
           signal: controller.signal,
           body: JSON.stringify(requestBody),
         },
+        { reportSuccess: false },
       );
       if (!response?.ok) {
         logger.warn('SkyVerse Assistant Gemini request failed.', { status: response?.status ?? null, model });
@@ -226,11 +228,18 @@ export function createSkyVerseAssistant({
       }
       const payload = await response.json();
       if (!payload || typeof payload !== 'object' || !Array.isArray(payload.candidates)) {
+        reportProviderFailure('gemini:' + model, { code: 'INVALID_RESPONSE', status: response.status });
         logger.warn('SkyVerse Assistant Gemini returned an invalid response payload.', { model });
         return { ok: false, status: 'invalid_payload', payload: null };
       }
+      reportProviderSuccess('gemini:' + model);
       return { ok: true, status: response.status, payload };
     } catch (error) {
+      reportProviderFailure('gemini:' + model, {
+        code: error?.name === 'AbortError' || error?.name === 'TimeoutError' ? 'TIMEOUT'
+          : error instanceof TypeError ? 'NETWORK_ERROR' : 'INVALID_RESPONSE',
+        retryable: error?.name === 'AbortError' || error?.name === 'TimeoutError' || error instanceof TypeError,
+      });
       logger.warn('SkyVerse Assistant unavailable.', {
         error: error?.name === 'AbortError' ? 'timeout' : error instanceof TypeError ? 'network_error' : 'response_error',
         timeoutMs,

@@ -1,3 +1,5 @@
+import { monitoredFetch } from '../../services/providers/http.js';
+
 const MAX_QR_IMAGE_BYTES = 1024 * 1024;
 
 export function detectQrImageMime(buffer) {
@@ -34,7 +36,7 @@ export const command = {
     const mimetype = validateQrImage(media.buffer);
     const form = new FormData();
     form.set('file', new Blob([media.buffer], { type: mimetype }), 'skyverse-qr-image');
-    const response = await fetch('https://api.qrserver.com/v1/read-qr-code/', {
+    const response = await monitoredFetch('qrserver-read-qr', fetch, 'https://api.qrserver.com/v1/read-qr-code/', {
       method: 'POST',
       body: form,
       signal: AbortSignal.timeout(15_000),

@@ -1,4 +1,5 @@
 import { isIP } from 'node:net';
+import { monitoredFetch } from '../../services/providers/http.js';
 import { isPrivateAddress } from '../../services/providers/downloader-response.js';
 
 export function validatePublicUrl(value) {
@@ -35,7 +36,7 @@ export const command = {
     if (original.href.length > 2000) throw new Error('URL terlalu panjang (maksimal 2000 karakter).');
     const endpoint = new URL('https://is.gd/create.php');
     endpoint.search = new URLSearchParams({ format: 'simple', url: original.href }).toString();
-    const response = await fetch(endpoint, {
+    const response = await monitoredFetch('isgd-shortlink', fetch, endpoint, {
       headers: { accept: 'text/plain', 'user-agent': 'SkyVerse/1.0' },
       signal: AbortSignal.timeout(12_000),
     });
