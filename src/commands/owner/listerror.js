@@ -16,7 +16,7 @@ function formatRuntimeErrors(entries) {
     const summary = String(entry.summary ?? 'Detail tidak tersedia.')
       .replace(/https?:\/\/[^\s]+/gi, '[URL disembunyikan]')
       .replace(/\bBearer\s+\S+/gi, 'Bearer [REDACTED]')
-      .replace(/\b(api[_-]?key|access[_-]?token|authorization|password|secret)\b\s*[:=]\s*[^,\s]+/gi, '$1=[REDACTED]')
+      .replace(/\b(api[_-]?key|access[_-]?token|authorization|password|secret)\b\s*[:=]\s*[^,\s]+/gi, '[credential disembunyikan]')
       .replace(/\s+/g, ' ')
       .slice(0, 180);
     const date = new Date(Number(entry.lastAt) || Number(entry.at) || Date.now())

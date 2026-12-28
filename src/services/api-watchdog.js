@@ -52,7 +52,7 @@ function safeRuntimeText(value) {
   return String(value ?? 'Unknown error')
     .replace(/https?:\/\/[^\s"'\x60<>]+/gi, '[URL disembunyikan]')
     .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]')
-    .replace(/\b(api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|password|secret)\b\s*[:=]\s*["']?[^,\s"'&}]+/gi, '$1=[REDACTED]')
+    .replace(/\b(api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|password|secret)\b\s*[:=]\s*["']?[^,\s"'&}]+/gi, '[credential disembunyikan]')
     .replace(/\b[A-Za-z0-9_-]{36,}\b/g, '[data disembunyikan]')
     .replace(/(?:[A-Za-z]:\\|\/)(?:[\w.-]+[\\/]){2,}[\w.-]*/g, '[path disembunyikan]')
     .replace(/[\r\n\t]+/g, ' ')
