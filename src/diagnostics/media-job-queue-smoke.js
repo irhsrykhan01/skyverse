@@ -45,14 +45,61 @@ assert.equal(after.processedMessages - before.processedMessages, 8);
 assert.ok(reactions.filter((item) => item.emoji === '⏳').length >= 8, 'Every accepted job must be acknowledged immediately.');
 assert.ok(reactions.filter((item) => item.emoji === '✅').length >= 8, 'Every completed job must receive a completion reaction.');
 
-const failedContext = context(99);
+const runtimeEvents = [];
+const failedContext = {
+  ...context(99),
+  apiWatchdog: {
+    async recordRuntimeError(event) { runtimeEvents.push({ type: 'failure', ...event }); },
+    async resolveRuntimeErrors(event) { runtimeEvents.push({ type: 'recovery', ...event }); },
+  },
+};
 assert.equal(enqueueMediaJob(failedContext, async () => { throw new Error('synthetic media failure'); }), true);
 for (let attempt = 0; attempt < 2_000 && !replies.some((item) => item.index === 99); attempt += 1) await sleep(2);
 assert.ok(replies.some((item) => item.index === 99 && /synthetic media failure/.test(item.message)),
   'Failed background media jobs must send a deterministic error reply.');
 assert.ok(reactions.some((item) => item.index === 99 && item.emoji === '❌'),
   'Failed background media jobs must receive a failure reaction.');
+assert.equal(runtimeEvents.filter((event) => event.type === 'failure').length, 1,
+  'Unexpected media job failures must be reported to the runtime error center.');
+assert.equal(runtimeEvents[0].command, 'media-load-test');
 
+
+const successEvents = [];
+const successContext = {
+  ...context(98),
+  command: { name: 'saudio' },
+  apiWatchdog: {
+    async recordRuntimeError(event) { successEvents.push({ type: 'failure', ...event }); },
+    async resolveRuntimeErrors(event) { successEvents.push({ type: 'recovery', ...event }); },
+  },
+};
+assert.equal(enqueueMediaJob(successContext, async () => {}), true);
+for (let attempt = 0; attempt < 2_000; attempt += 1) {
+  const stats = getMediaJobQueueStats();
+  if (stats.activeWorkers === 0 && stats.pendingMessages === 0) break;
+  await sleep(2);
+}
+assert.deepEqual(successEvents, [{ type: 'recovery', command: 'saudio' }],
+  'A successful media command must resolve its active errors automatically.');
+
+const expectedInputEvents = [];
+const expectedInputContext = {
+  ...context(97),
+  apiWatchdog: {
+    async recordRuntimeError(event) { expectedInputEvents.push(event); },
+    async resolveRuntimeErrors() {},
+  },
+};
+const expectedInputError = new Error('USER_INPUT: unsupported media');
+expectedInputError.code = 'USER_INPUT';
+assert.equal(enqueueMediaJob(expectedInputContext, async () => { throw expectedInputError; }), true);
+for (let attempt = 0; attempt < 2_000; attempt += 1) {
+  const stats = getMediaJobQueueStats();
+  if (stats.activeWorkers === 0 && stats.pendingMessages === 0) break;
+  await sleep(2);
+}
+assert.deepEqual(expectedInputEvents, [],
+  'Expected user input errors must not create owner error alerts.');
 
 const presenceEvents = [];
 const slowContext = {

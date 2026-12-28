@@ -118,9 +118,32 @@ try {
   assert.ok(!watchdog.getSnapshot().activeFailures.some((entry) => entry.provider === 'fixture-direct-api'));
   assert.equal(sent.length, 4, 'Direct fetch recovery must notify the owner PM once.');
   assert.equal(watchdog.getSnapshot().history.at(-1).type, 'recovery');
+  await watchdog.recordRuntimeError({
+    source: 'media-job',
+    command: 'saudio',
+    code: 'FFMPEG_ERROR',
+    summary: 'ffmpeg failed api_key=' + secrets[1] + ' Bearer ' + secrets[1] + ' https://private.example.test/path?token=' + secrets[2],
+  });
+  await watchdog.flush();
+  assert.equal(sent.length, 5, 'A runtime media error must immediately notify the owner.');
+  assert.equal(sent[4].jid, ownerJid);
+  assert.match(sent[4].payload.text, /SKYVERSE BOT ERROR/);
+  assert.match(sent[4].payload.text, /Command: \.saudio/);
+  assert.doesNotMatch(sent[4].payload.text, /BODY_SECRET|HEADER_SECRET|URL_SECRET|private\.example|api_key=|Bearer HEADER_SECRET/i);
+  await watchdog.recordRuntimeError({
+    source: 'media-job',
+    command: 'saudio',
+    code: 'FFMPEG_ERROR',
+    summary: 'ffmpeg failed api_key=' + secrets[1] + ' Bearer ' + secrets[1] + ' https://private.example.test/path?token=' + secrets[2],
+  });
+  await watchdog.flush();
+  assert.equal(sent.length, 5, 'Repeated identical runtime errors must be deduplicated.');
+  assert.equal(watchdog.getRuntimeErrors()[0].count, 2);
+
   const persistedAfterDirectApi = JSON.parse(await readFile(statePath, 'utf8'));
   assert.equal(persistedAfterDirectApi.history.length, 4);
-  assert.doesNotMatch(JSON.stringify(persistedAfterDirectApi), /BODY_SECRET|HEADER_SECRET|URL_SECRET/);
+  assert.doesNotMatch(JSON.stringify(persistedAfterDirectApi), /BODY_SECRET|HEADER_SECRET|URL_SECRET|private\.example|api_key=|Bearer HEADER_SECRET/i);
+  assert.equal(persistedAfterDirectApi.runtimeErrors.length, 1);
 
   restored = createApiWatchdog({
     config: { ownerNumber: '628123456789' },
@@ -130,12 +153,17 @@ try {
   await restored.initialize();
   assert.equal(restored.getSnapshot().history.length, 4, 'Sanitized API history must survive restart.');
   assert.equal(restored.getSnapshot().activeFailures.length, 0);
+  assert.equal(restored.getRuntimeErrors().length, 1, 'Active runtime errors must survive restart.');
+  assert.equal(restored.getRuntimeErrors()[0].count, 2);
 
   const registry = await createCommandRegistry();
   const apiCommand = registry.resolve('api');
   assert.ok(apiCommand, 'The API Watchdog command must be registered.');
   assert.equal(apiCommand.permission, 'owner', 'API Watchdog commands must be owner-only.');
   assert.equal(registry.resolve('apiwatchdog')?.name, 'api');
+  const listErrorCommand = registry.resolve('listerror');
+  assert.ok(listErrorCommand, 'The owner error-list command must be registered.');
+  assert.equal(listErrorCommand.permission, 'owner', 'Runtime error details must be owner-only.');
 
   const providerFacade = {
     getStatus: () => client.getStatus().map((row) => ({ ...row, provider: 'downloader:' + row.provider })),
@@ -150,6 +178,16 @@ try {
     parsed: { args: [] },
     async reply(value) { replies.push(String(value)); },
   };
+
+  await listErrorCommand.execute(ctx);
+  const listedErrors = replies.pop();
+  assert.match(listedErrors, /SKYVERSE ERROR MONITOR/);
+  assert.match(listedErrors, /\.saudio/);
+  assert.doesNotMatch(listedErrors, /BODY_SECRET|HEADER_SECRET|URL_SECRET|private\.example|api_key=|Bearer HEADER_SECRET/i);
+  assert.equal(await restored.resolveRuntimeErrors({ command: 'saudio' }), 1);
+  assert.equal(restored.getRuntimeErrors().length, 0, 'A verified successful command must clear its active errors.');
+  await listErrorCommand.execute(ctx);
+  assert.match(replies.pop(), /Tidak ada error aktif/);
 
   await apiCommand.execute(ctx);
   assert.match(replies.pop(), /SKYVERSE API WATCHDOG/);
@@ -171,10 +209,10 @@ try {
   assert.match(statusText, /SKYVERSE API WATCHDOG/);
   assert.match(formatApiErrors([]), /Tidak ada kegagalan API/);
   const persisted = JSON.parse(await readFile(statePath, 'utf8'));
-  assert.equal(persisted.version, 1);
+  assert.equal(persisted.version, 2);
   assert.ok(Array.isArray(persisted.history));
   assert.ok(Array.isArray(persisted.activeFailures));
-  console.log('API Watchdog smoke tests passed: centralized failures, safe persistence, owner PM alerts, recovery, commands, and circuit reset.');
+  console.log('API Watchdog smoke tests passed: centralized API/runtime failures, safe persistence, owner PM alerts, recovery, .listerror, auto-resolution, and circuit reset.');
 } finally {
   setProviderHttpObserver(null);
   if (watchdog) await watchdog.flush();

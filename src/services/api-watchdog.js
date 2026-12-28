@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 const MAX_HISTORY = 200;
 const VALID_NOTIFICATION_STATES = new Set([
@@ -48,6 +48,51 @@ function safeHistoryEntry(entry, now) {
   };
 }
 
+function safeRuntimeText(value) {
+  return String(value ?? 'Unknown error')
+    .replace(/https?:\/\/[^\s"'\x60<>]+/gi, '[URL disembunyikan]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]')
+    .replace(/\b(api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|password|secret)\b\s*[:=]\s*["']?[^,\s"'&}]+/gi, '$1=[REDACTED]')
+    .replace(/\b[A-Za-z0-9_-]{36,}\b/g, '[data disembunyikan]')
+    .replace(/(?:[A-Za-z]:\\|\/)(?:[\w.-]+[\\/]){2,}[\w.-]*/g, '[path disembunyikan]')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, 220) || 'Error tidak memiliki detail aman.';
+}
+
+function safeRuntimeCommand(value) {
+  const command = String(value ?? 'unknown').trim().toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '').slice(0, 40);
+  return command || 'unknown';
+}
+
+function safeRuntimeSource(value) {
+  const source = String(value ?? 'runtime').trim().toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '').slice(0, 40);
+  return source || 'runtime';
+}
+
+function safeRuntimeEntry(entry, now) {
+  if (!entry || typeof entry !== 'object') return null;
+  const command = safeRuntimeCommand(entry.command);
+  const source = safeRuntimeSource(entry.source);
+  const code = safeCode(entry.code);
+  const summary = safeRuntimeText(entry.summary);
+  const id = createHash('sha256').update([source, command, code, summary].join('|')).digest('hex').slice(0, 24);
+  return {
+    id,
+    source,
+    command,
+    code,
+    summary,
+    at: safeTimestamp(entry.at, now),
+    lastAt: safeTimestamp(entry.lastAt, safeTimestamp(entry.at, now)),
+    count: Math.max(1, Math.min(1_000_000, Math.floor(Number(entry.count) || 1))),
+    notifiedAt: safeTimestamp(entry.notifiedAt, null),
+  };
+}
+
 function jakartaStartOfDay(timestamp) {
   const date = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jakarta',
@@ -79,6 +124,21 @@ function createAlertText(event) {
     ].join('\n');
   }
 
+  if (event.type === 'runtime_error') {
+    return [
+      '🚨 *SKYVERSE BOT ERROR*',
+      '',
+      'Error baru terdeteksi saat bot memproses pekerjaan.',
+      'Command: .' + safeRuntimeCommand(event.command),
+      'Sumber: ' + safeRuntimeSource(event.source),
+      'Kode: ' + safeCode(event.code),
+      'Detail: ' + safeRuntimeText(event.summary),
+      'Waktu: ' + formatTime(event.at),
+      '',
+      'Data pesan member, URL, dan kredensial tidak disertakan.',
+    ].join('\n');
+  }
+
   const status = safeStatus(event.status);
   return [
     '⚠️ *SKYVERSE API WATCHDOG*',
@@ -106,6 +166,7 @@ export function createApiWatchdog({
 
   let history = [];
   const activeFailures = new Map();
+  const runtimeErrors = new Map();
   let socket = null;
   let persistenceQueue = Promise.resolve();
   let notificationQueue = Promise.resolve();
@@ -119,9 +180,10 @@ export function createApiWatchdog({
 
   function currentDocument() {
     return {
-      version: 1,
+      version: 2,
       history: history.slice(-MAX_HISTORY),
       activeFailures: [...activeFailures.values()].map((item) => ({ ...item })),
+      runtimeErrors: [...runtimeErrors.values()].map((item) => ({ ...item })).slice(-100),
       notification: { ...notification },
     };
   }
@@ -149,7 +211,7 @@ export function createApiWatchdog({
     initialized = true;
     try {
       const parsed = JSON.parse(await readFile(storagePath, 'utf8'));
-      if (parsed?.version === 1) {
+      if (parsed?.version === 1 || parsed?.version === 2) {
         history = (Array.isArray(parsed.history) ? parsed.history : [])
           .map((entry) => safeHistoryEntry(entry, now()))
           .filter(Boolean)
@@ -161,6 +223,10 @@ export function createApiWatchdog({
             ...safe,
             notifiedAt: safeTimestamp(entry.notifiedAt, null),
           });
+        }
+        for (const entry of Array.isArray(parsed.runtimeErrors) ? parsed.runtimeErrors : []) {
+          const safe = safeRuntimeEntry(entry, now());
+          if (safe) runtimeErrors.set(safe.id, safe);
         }
         const stored = parsed.notification ?? {};
         notification.status = VALID_NOTIFICATION_STATES.has(stored.status)
@@ -204,6 +270,9 @@ export function createApiWatchdog({
         if (event.type === 'failure') {
           const active = activeFailures.get(safeProvider(event.provider));
           if (active) active.notifiedAt = notification.lastSentAt;
+        } else if (event.type === 'runtime_error') {
+          const active = runtimeErrors.get(String(event.id ?? ''));
+          if (active) active.notifiedAt = notification.lastSentAt;
         }
       } catch {
         notification.status = 'failed';
@@ -224,6 +293,9 @@ export function createApiWatchdog({
     if (socket && ownerJid) {
       for (const active of activeFailures.values()) {
         if (!active.notifiedAt) enqueueNotification({ ...active, type: 'failure' });
+      }
+      for (const active of runtimeErrors.values()) {
+        if (!active.notifiedAt) enqueueNotification({ ...active, type: 'runtime_error' });
       }
     }
     return Boolean(socket);
@@ -300,9 +372,56 @@ export function createApiWatchdog({
     return true;
   }
 
+  async function recordRuntimeError(event = {}) {
+    const safe = safeRuntimeEntry({
+      source: event.source,
+      command: event.command,
+      code: event.code ?? event.error?.code ?? event.error?.name,
+      summary: event.summary ?? event.error?.message ?? event.error,
+      at: event.at ?? now(),
+      lastAt: event.at ?? now(),
+      count: 1,
+    }, now());
+    const previous = runtimeErrors.get(safe.id);
+    if (previous) {
+      previous.count = Math.min(1_000_000, previous.count + 1);
+      previous.lastAt = safe.lastAt;
+      if (!previous.notifiedAt) await enqueueNotification({ ...previous, type: 'runtime_error' });
+      await persist();
+      return false;
+    }
+    runtimeErrors.set(safe.id, safe);
+    while (runtimeErrors.size > 100) runtimeErrors.delete(runtimeErrors.keys().next().value);
+    await persist();
+    await enqueueNotification({ ...safe, type: 'runtime_error' });
+    return true;
+  }
+
+  async function resolveRuntimeErrors({ command } = {}) {
+    const target = safeRuntimeCommand(command);
+    if (target === 'unknown') return 0;
+    let resolved = 0;
+    for (const [id, entry] of runtimeErrors) {
+      if (entry.command !== target) continue;
+      runtimeErrors.delete(id);
+      resolved += 1;
+    }
+    if (resolved) await persist();
+    return resolved;
+  }
+
+  function getRuntimeErrors({ limit = 15 } = {}) {
+    const safeLimit = Math.max(1, Math.min(50, Math.floor(Number(limit) || 15)));
+    return [...runtimeErrors.values()]
+      .sort((a, b) => b.lastAt - a.lastAt)
+      .slice(0, safeLimit)
+      .map((entry) => Object.freeze({ ...entry }));
+  }
+
   function getSnapshot() {
     return Object.freeze({
       history: history.map((entry) => Object.freeze({ ...entry })),
+      runtimeErrors: getRuntimeErrors({ limit: 100 }),
       activeFailures: [...activeFailures.values()].map((entry) => Object.freeze({
         type: 'failure',
         provider: entry.provider,
@@ -347,6 +466,9 @@ export function createApiWatchdog({
     recordSuccess,
     getSnapshot,
     getErrors,
+    recordRuntimeError,
+    resolveRuntimeErrors,
+    getRuntimeErrors,
     flush,
   });
 }

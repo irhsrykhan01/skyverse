@@ -257,6 +257,13 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       return false;
     },
     onError: (error, chatId, task) => {
+      const parsedErrorCommand = parseIncomingMessage(task?.message, config.prefix)?.name ?? 'unknown';
+      void apiWatchdog?.recordRuntimeError?.({
+        source: 'message-processing',
+        command: parsedErrorCommand,
+        code: error?.code ?? error?.name ?? 'MESSAGE_PROCESSING_ERROR',
+        summary: error?.message ?? String(error),
+      });
       reportError(logger, error, {
         context: 'message-processing',
         details: { chatId, messageId: task?.message?.key?.id },
@@ -979,6 +986,9 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         if (!economy.commitLimit(senderJid, limitReceipt)) throw new Error('Limit reservation could not be committed after command execution.');
         await economy.persist();
       }
+      if (!context.hasEnqueuedMedia?.()) {
+        await apiWatchdog?.resolveRuntimeErrors?.({ command: command.name });
+      }
       const commandDurationMs = Date.now() - commandStartedAt;
       logger.success(`Bot = ${command.name} selesai`, { pid: process.pid, chatId, messageId, durationMs: commandDurationMs });
       if (command.name === 'tictactoe') {
@@ -1010,6 +1020,14 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         }
       }
       if (cooldownKey) cooldowns.delete(cooldownKey);
+      if (!friendly && error?.code !== 'USER_INPUT') {
+        await apiWatchdog?.recordRuntimeError?.({
+          source: 'command-execution',
+          command: command.name,
+          code: error?.code ?? error?.name ?? code ?? 'COMMAND_EXECUTION_ERROR',
+          summary: error?.message ?? String(error),
+        });
+      }
       reportError(logger, error, { context: 'command-execution', details: { command: command.name, code } });
       if (slowReactionShown) void safeReact(context, '❌');
       const safeError = friendly || formatCommandError(error);

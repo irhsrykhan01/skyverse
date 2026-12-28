@@ -61,6 +61,12 @@ function pendingKey(ctx) {
   return ctx.chatId + ':' + ctx.senderJid;
 }
 
+function userInputError(message) {
+  const error = new Error(message);
+  error.code = 'USER_INPUT';
+  return error;
+}
+
 async function measureStage(stages, name, task) {
   const startedAt = Date.now();
   try {
@@ -95,7 +101,7 @@ export const command = {
     const destination = String(ctx.chatId ?? '').toLowerCase();
     if (ctx.isChannel || ctx.chatType === 'status'
       || destination.endsWith('@bot') || destination.endsWith('@meta.ai')) {
-      throw new Error('Sound Sticker tidak didukung di WhatsApp Channel, Status, atau chat bot. Gunakan grup atau chat pribadi.');
+      throw userInputError('Sound Sticker tidak didukung di WhatsApp Channel, Status, atau chat bot. Gunakan grup atau chat pribadi.');
     }
     ctx.media.enqueue(async () => {
       const startedAt = Date.now();
@@ -109,7 +115,7 @@ export const command = {
         const quotedMessage = getQuotedMessage(ctx.message);
         const directMedia = getDirectMediaContent(ctx.message);
         if (!directMedia && !quotedMessage) {
-          throw new Error('Kirim .saudio sebagai caption video/gambar/stiker/audio, atau reply media tersebut dengan .saudio. Untuk audio terpisah, kirim audio sebagai balasan ke media visual lalu reply audio itu dengan .saudio.');
+          throw userInputError('Kirim .saudio sebagai caption video/gambar/stiker/audio, atau reply media tersebut dengan .saudio. Untuk audio terpisah, kirim audio sebagai balasan ke media visual lalu reply audio itu dengan .saudio.');
         }
 
         const media = await measureStage(
@@ -162,20 +168,20 @@ export const command = {
         }
 
         if (!isAudioSource) {
-          throw new Error('Format belum didukung. Gunakan video, gambar, stiker, audio, atau Voice Note.');
+          throw userInputError('Format belum didukung. Gunakan video, gambar, stiker, audio, atau Voice Note.');
         }
 
         const visualMessage = getNestedVisual(quotedMessage)
           ?? pendingVisuals.get(pendingKey(ctx))?.visualMessage;
         if (!visualMessage) {
-          throw new Error('Audio ditemukan, tetapi tidak ada gambar/stiker/video sumber yang terhubung. Kirim audio sebagai balasan ke media visual, atau mulai dengan .saudio pada media visual terlebih dahulu.');
+          throw userInputError('Audio ditemukan, tetapi tidak ada gambar/stiker/video sumber yang terhubung. Kirim audio sebagai balasan ke media visual, atau mulai dengan .saudio pada media visual terlebih dahulu.');
         }
 
         const visual = await measureStage(stages, 'downloadVisual', () => ctx.media.download(visualMessage, { preferMessage: true }));
         sourceBytes += visual.buffer?.length ?? 0;
         if (!['image', 'sticker', 'video'].includes(visual.type)
           && !(visual.type === 'document' && /^(image|video)\//i.test(visual.mimetype ?? ''))) {
-          throw new Error('Media yang dibalas oleh audio bukan gambar, stiker, atau video yang didukung.');
+          throw userInputError('Media yang dibalas oleh audio bukan gambar, stiker, atau video yang didukung.');
         }
 
         const output = await measureStage(

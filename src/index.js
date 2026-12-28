@@ -318,6 +318,7 @@ process.stderr.on('error', (error) => handleOutputStreamError('stderr', error));
 async function shutdownAfterFatal(label, error) {
   if (fatalShutdownStarted) return;
   fatalShutdownStarted = true;
+  await apiWatchdog.recordRuntimeError({ source: 'fatal', command: 'runtime', code: error?.code ?? error?.name ?? 'FATAL_ERROR', summary: error?.message ?? String(error) });
   reportError(logger, error, { context: 'fatal', details: { label } });
 
   const forceExit = setTimeout(() => process.exit(1), 15_000);
@@ -339,6 +340,7 @@ process.on('uncaughtException', (error) => {
 });
 
 process.on('unhandledRejection', (reason) => {
+  void apiWatchdog.recordRuntimeError({ source: 'unhandled-rejection', command: 'runtime', code: reason?.code ?? reason?.name ?? 'UNHANDLED_REJECTION', summary: reason?.message ?? String(reason) });
   reportError(logger, reason, { context: 'unhandled-rejection' });
 });
 

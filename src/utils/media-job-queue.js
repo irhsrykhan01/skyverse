@@ -84,6 +84,7 @@ const mediaQueue = createFairMessageQueue({
     const { ctx, task } = job;
     try {
       await runWithAdaptivePresence(ctx, task);
+      await ctx.apiWatchdog?.resolveRuntimeErrors?.({ command: ctx.command?.name });
       if (ctx.limitReceipt?.ok && typeof ctx.economy?.commitLimit === 'function') {
         const committed = ctx.economy.commitLimit(ctx.senderJid, ctx.limitReceipt);
         if (!committed) throw new Error('Limit reservation could not be committed after media delivery.');
@@ -92,6 +93,14 @@ const mediaQueue = createFairMessageQueue({
       await ctx.react('✅').catch(() => {});
     } catch (error) {
       await refundLimit(ctx);
+      if (error?.code !== 'USER_INPUT') {
+        await ctx.apiWatchdog?.recordRuntimeError?.({
+          source: 'media-job',
+          command: ctx.command?.name ?? 'media',
+          code: error?.code ?? error?.name ?? 'MEDIA_JOB_ERROR',
+          summary: error?.message ?? String(error),
+        });
+      }
       console.error('[SkyVerse media queue] Job failed:', {
         command: ctx.command?.name ?? 'media',
         chatId: ctx.chatId,
