@@ -15,6 +15,8 @@ export function createRemoveBgProvider({
 
   return Object.freeze({
     getStatus: client.getStatus,
+    resetProvider: client.resetProvider,
+    resetAll: client.resetAll,
     async remove(buffer, { filename = 'image.jpg', mimeType = 'image/jpeg' } = {}) {
       if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
         throw new Error('Input gambar kosong.');

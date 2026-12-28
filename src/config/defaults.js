@@ -5,6 +5,7 @@ export const defaults = Object.freeze({
   logLevel: 'info',
   authPath: './sessions/whatsapp',
   databasePath: './data/skyverse.sqlite',
+  apiWatchdogPath: './data/api-watchdog.json',
   bratBaseUrl: 'https://aqul-brat.hf.space',
   removeBgBaseUrl: 'https://clearbackdrop.com/api/v1',
   downloaderBaseUrl: 'https://backend1.tioo.eu.org',

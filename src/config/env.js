@@ -25,6 +25,7 @@ export function loadConfig(env = process.env) {
     logLevel: clean(env.LOG_LEVEL) ?? defaults.logLevel,
     authPath: clean(env.AUTH_PATH) ?? defaults.authPath,
     databasePath: clean(env.DATABASE_PATH) ?? defaults.databasePath,
+    apiWatchdogPath: clean(env.API_WATCHDOG_PATH) ?? defaults.apiWatchdogPath,
     bratBaseUrl: clean(env.BRAT_BASE_URL) ?? defaults.bratBaseUrl,
     removeBgBaseUrl: clean(env.REMOVE_BG_BASE_URL) ?? defaults.removeBgBaseUrl,
     downloaderBaseUrl,

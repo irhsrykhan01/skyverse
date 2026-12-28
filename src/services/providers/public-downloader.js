@@ -1,4 +1,4 @@
-import { createProviderHttpClient } from './http.js';
+import { createProviderHttpClient, reportProviderFailure } from './http.js';
 
 const USER_AGENT = 'SkyVerseDownloader/1.0 (+WhatsApp bot)';
 const DEFAULT_SOCIAL_API_BASE = 'https://backend1.tioo.eu.org';
@@ -122,6 +122,7 @@ function apiError(data, provider) {
   const failed = data?.status === false || data?.success === false || data?.ok === false
     || String(data?.status ?? '').toLowerCase() === 'error';
   if (failed) {
+    reportProviderFailure(provider, { code: 'PROVIDER_REJECTED' });
     const detail = data?.message ?? data?.msg ?? data?.error?.message ?? data?.error;
     throw new Error(provider + ': ' + String(detail ?? 'Provider menolak permintaan.'));
   }
@@ -387,7 +388,7 @@ export function createPublicDownloaderProvider({
           retries,
           validate: (value) => Boolean(value && typeof value === 'object'),
         });
-        apiError(data, provider);
+        apiError(data, 'social-api:' + provider + ':' + index);
         return data;
       } catch (error) {
         failures.push(error);
@@ -414,7 +415,7 @@ export function createPublicDownloaderProvider({
       timeoutMs: TIKTOK_PROVIDER_TIMEOUT_MS,
       retries: 0,
     });
-    apiError(data, 'TikTok Worker');
+    apiError(data, 'tiktok-worker');
     const item = data?.data ?? data?.result ?? data;
     const video = item?.download_url ?? item?.video_url ?? item?.video ?? item?.play ?? item?.hdplay;
     const audio = item?.audio_url ?? item?.music_url ?? item?.music;
@@ -521,7 +522,7 @@ export function createPublicDownloaderProvider({
       validate: (value) => Boolean(value && typeof value === 'object'),
     };
     const data = await requestJson(client, 'newisty-youtube', url, options);
-    apiError(data, 'Newisty');
+    apiError(data, 'newisty-youtube');
     return data;
   }
 
@@ -598,31 +599,27 @@ export function createPublicDownloaderProvider({
   }
 
   async function saveDockMcpRequest(payload, sessionId = null) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(new Error('SaveDock MCP timeout.')), 7_000);
-    try {
-      const headers = {
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-      };
-      if (sessionId) headers['mcp-session-id'] = sessionId;
-      const response = await fetchImpl(SAVEDOCK_MCP_URL, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      });
-      const text = await response.text();
-      if (text.length > 1024 * 1024) throw new Error('SaveDock MCP response melewati batas ukuran.');
-      if (!response.ok) throw new Error('SaveDock MCP HTTP ' + response.status + (text ? ': ' + text.slice(0, 180) : '.'));
-      if (!text.trim()) return { result: null, sessionId: response.headers.get('mcp-session-id') ?? sessionId };
-      return {
-        result: parseMcpPayload(text, response.headers.get('content-type') ?? ''),
-        sessionId: response.headers.get('mcp-session-id') ?? sessionId,
-      };
-    } finally {
-      clearTimeout(timer);
+    const headers = {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+    };
+    if (sessionId) headers['mcp-session-id'] = sessionId;
+    const response = await client.requestBuffer('savedock-youtube', SAVEDOCK_MCP_URL, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      timeoutMs: 7_000,
+      maxBytes: 1024 * 1024,
+      retries: 0,
+    });
+    const text = response.data.toString('utf8');
+    if (!text.trim()) {
+      return { result: null, sessionId: response.headers.get('mcp-session-id') ?? sessionId };
     }
+    return {
+      result: parseMcpPayload(text, response.contentType),
+      sessionId: response.headers.get('mcp-session-id') ?? sessionId,
+    };
   }
 
   function mcpResultObject(result) {

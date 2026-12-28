@@ -6,6 +6,31 @@ const DEFAULT_COOLDOWN_MS = 30_000;
 
 const sleepDefault = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+let providerHttpObserver = null;
+export function setProviderHttpObserver(observer) {
+  providerHttpObserver = observer && typeof observer === 'object' ? observer : null;
+}
+function emitProviderEvent(type, event) {
+  try {
+    const result = providerHttpObserver?.[type]?.(event);
+    if (result && typeof result.then === 'function') result.catch(() => {});
+  } catch {
+    // Observability must never interrupt a provider request.
+  }
+}
+export function reportProviderFailure(provider, {
+  code = 'PROVIDER_RESPONSE_ERROR',
+  status = null,
+  retryable = false,
+} = {}) {
+  emitProviderEvent('onFailure', {
+    provider: String(provider ?? 'unknown'),
+    code: String(code ?? 'PROVIDER_RESPONSE_ERROR'),
+    status,
+    retryable: Boolean(retryable),
+  });
+}
+
 function header(headers, name) {
   try {
     return headers?.get?.(name) ?? null;
@@ -197,10 +222,9 @@ export function createProviderHttpClient({
           const buffer = await readBoundedBody(response, responseLimit);
           const status = Number(response.status) || 0;
           if (!response.ok) {
-            const preview = buffer.toString('utf8').replace(/\s+/g, ' ').trim().slice(0, 240);
             const retryDelay = retryAfterMs(header(response.headers, 'retry-after'), now());
             throw new ProviderHttpError(
-              `Provider request failed with HTTP ${status}.${preview ? ` ${preview}` : ''}`,
+              `Provider request failed with HTTP ${status}.`,
               {
                 provider,
                 code: 'HTTP_ERROR',
@@ -240,6 +264,7 @@ export function createProviderHttpClient({
 
           state.failures = 0;
           state.openUntil = 0;
+          emitProviderEvent('onSuccess', { provider });
           return Object.freeze({ data, contentType, status, headers: response.headers });
         } catch (error) {
           lastError = error instanceof ProviderHttpError
@@ -274,7 +299,14 @@ export function createProviderHttpClient({
         state.openUntil = 0;
       }
 
-      throw lastError ?? new ProviderHttpError('Provider request failed.', { provider });
+      const finalError = lastError ?? new ProviderHttpError('Provider request failed.', { provider });
+      if (!options.signal?.aborted) {
+        emitProviderEvent('onFailure', {
+          provider, code: finalError.code ?? 'PROVIDER_ERROR',
+          status: finalError.status, retryable: finalError.retryable,
+        });
+      }
+      throw finalError;
     } finally {
       if (isProbe) state.probeInFlight = false;
     }
@@ -304,5 +336,16 @@ export function createProviderHttpClient({
     }));
   }
 
-  return Object.freeze({ request, requestJson, requestBuffer, getStatus });
+  function resetProvider(providerName) {
+    const name = String(providerName ?? '');
+    if (!circuits.has(name)) return false;
+    circuits.delete(name);
+    return true;
+  }
+  function resetAll() {
+    const count = circuits.size;
+    circuits.clear();
+    return count;
+  }
+  return Object.freeze({ request, requestJson, requestBuffer, getStatus, resetProvider, resetAll });
 }

@@ -11,6 +11,7 @@ import { createJadibotManager } from './services/jadibot/manager.js';
 import { createWhatsAppConnection } from './platform/whatsapp/index.js';
 import { createIdentity } from './security/identity.js';
 import { createProviderManager } from './services/providers/manager.js';
+import { createApiWatchdog } from './services/api-watchdog.js';
 import { EconomyManager } from './economy/manager.js';
 import { migrateEconomySchema } from './economy/schema.js';
 import { migrateGameSchema } from './games/schema.js';
@@ -25,7 +26,8 @@ import { getAttpRenderStats } from './platform/whatsapp/attp-canvas.js';
 
 const logger = createLogger(config.logLevel);
 const identity = createIdentity({ config });
-const providers = createProviderManager(config);
+const apiWatchdog = createApiWatchdog({ config, logger });
+const providers = createProviderManager(config, { apiWatchdog });
 let lifecycle = null;
 let processLockRelease = null;
 let bootstrapPromise = null;
@@ -41,6 +43,7 @@ const runtimeResources = {
   whatsapp: null,
   messageEngine: null,
   runtimeMonitor: null,
+  apiWatchdog: null,
 };
 
 async function releaseRuntimeLock() {
@@ -161,6 +164,8 @@ async function main() {
 
   const database = await createDatabase(config.databasePath, logger);
   runtimeResources.database = database;
+  runtimeResources.apiWatchdog = apiWatchdog;
+  await apiWatchdog.initialize();
   if (shutdownRequested) return;
 
   const sbe = createSBE({ config, database, logger });
@@ -197,6 +202,7 @@ async function main() {
     economy,
     premium,
     providers,
+    apiWatchdog,
     database,
     sbe,
     attendance,
@@ -221,6 +227,7 @@ async function main() {
     config,
     logger,
     onSocket: async (socket) => {
+      apiWatchdog.attachSocket(socket);
       messageEngine.attach(socket);
       jadibotManager.setPrimarySocket(socket);
     },

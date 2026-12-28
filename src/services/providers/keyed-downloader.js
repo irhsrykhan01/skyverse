@@ -1,4 +1,4 @@
-import { createProviderHttpClient } from './http.js';
+import { createProviderHttpClient, reportProviderFailure } from './http.js';
 
 const FASTSAVER_BASE_URL = 'https://api.fastsaver.io/v1';
 const BOXLAND_BASE_URL = 'https://boxland.app/api/v1';
@@ -210,7 +210,12 @@ export function createKeyedDownloaderProvider({
     const data = await requestJson('fastsaver:' + platform, endpoint, {
       headers: { accept: 'application/json', 'X-Api-Key': fastKey, 'user-agent': 'SkyVerseDownloader/2.0' },
     });
-    return normalizeFastSaver(data, platform);
+    try {
+      return normalizeFastSaver(data, platform);
+    } catch (error) {
+      reportProviderFailure('fastsaver:' + platform, { code: 'INVALID_RESPONSE' });
+      throw error;
+    }
   }
 
   async function boxlandFetch(sourceUrl, platform) {
@@ -221,7 +226,12 @@ export function createKeyedDownloaderProvider({
       timeoutMs: 45_000,
       headers: { accept: 'application/json', 'X-API-Key': boxKey, 'user-agent': 'SkyVerseDownloader/2.0' },
     });
-    return normalizeBoxland(data, platform);
+    try {
+      return normalizeBoxland(data, platform);
+    } catch (error) {
+      reportProviderFailure('boxland:' + platform, { code: 'INVALID_RESPONSE' });
+      throw error;
+    }
   }
 
   async function social(sourceUrl, platform) {
@@ -258,6 +268,7 @@ export function createKeyedDownloaderProvider({
       timeoutMs: 45_000,
     });
     if (!data?.ok || !isHttpUrl(data.download_url)) {
+      reportProviderFailure('fastsaver:youtube', { code: 'INVALID_RESPONSE' });
       throw new Error(String(data?.detail ?? data?.message ?? 'FastSaver tidak mengembalikan download_url YouTube.'));
     }
     return buildResult({

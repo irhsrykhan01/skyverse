@@ -142,7 +142,7 @@ function createTrackedSocket(socket, onMessageSent) {
   });
 }
 
-export function createMessageEngine({ config, logger, identity, registry, repositories, economy, premium, providers, database, sbe, attendance, reminders, jadibotManager, primaryRuntime = true, instanceNumber = null, ingressCoordinator = null, commandExecutionCoordinator = null }) {
+export function createMessageEngine({ config, logger, identity, registry, repositories, economy, premium, providers, apiWatchdog = null, database, sbe, attendance, reminders, jadibotManager, primaryRuntime = true, instanceNumber = null, ingressCoordinator = null, commandExecutionCoordinator = null }) {
   const assistant = createSkyVerseAssistant({ config, logger, registry });
   const seen = createMessageDeduplicator({ ttlMs: 60_000, maxEntries: MAX_SEEN_MESSAGES });
   // Ingress idempotency prevents duplicate upsert deliveries from triggering
@@ -903,7 +903,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
     let limitReceipt = null;
     let limitReceiptDelegated = false;
-    const context = createMessageContext({ socket: commandSocket, message, command, registry, identity, config, parsed, providers, repositories, economy, premium, groupModeration, jadibotManager, resolveGroupMetadata: () => getCachedGroupMetadata(socket, chatId), getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, sbe, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null, getLimitReceipt: () => limitReceipt, onLimitEnqueue: () => { limitReceiptDelegated = true; } });
+    const context = createMessageContext({ socket: commandSocket, message, command, registry, identity, config, parsed, providers, apiWatchdog, repositories, economy, premium, groupModeration, jadibotManager, resolveGroupMetadata: () => getCachedGroupMetadata(socket, chatId), getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, sbe, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null, getLimitReceipt: () => limitReceipt, onLimitEnqueue: () => { limitReceiptDelegated = true; } });
     let permission;
     try {
       permission = await context.permissionLevel(command.permission);

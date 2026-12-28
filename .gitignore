@@ -50,6 +50,7 @@ build/
 
 # SkyVerse runtime secrets and state
 sessions/
+data/api-watchdog.json
 data/*.db*
 data/*.sqlite*
 data/*.db-journal
