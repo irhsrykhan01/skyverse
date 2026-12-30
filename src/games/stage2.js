@@ -22,7 +22,7 @@ async function getDictionary() {
 
 const timers = new Map();
 const activeWords = new Set();
-const MAX_CACHE = 80;
+const MAX_CACHE = Math.max(ECONOMY_GAME_RULES.games.caklontong.historySize, ECONOMY_GAME_RULES.games.family100.historySize);
 const normalize = (value) => String(value ?? '').normalize('NFKD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const canonical = (value, repositories) => {
   const raw = String(value ?? '').trim().replace(/:\\d+@/, '@');
@@ -134,18 +134,20 @@ export async function startStage2Game(ctx, game) {
   const data = await loadStage2Data();
   if (game === 'caklontong') {
     const q = pickUnused(db, ctx.chatId, game, data.caklontong);
-    const state = { id: q.id, question: q.soal, answer: q.jawaban, aliases: q.aliases ?? [], description: q.deskripsi, starter: canonical(ctx.senderPhoneJid ?? ctx.senderJid, ctx.repositories), hinted: false, reward: 25 + Math.floor(Math.random() * 26) };
-    saveSession(db, ctx.chatId, game, state, now, now + 45000);
+    const rules = ECONOMY_GAME_RULES.games.caklontong;
+    const state = { id: q.id, question: q.soal, answer: q.jawaban, aliases: q.aliases ?? [], description: q.deskripsi, starter: canonical(ctx.senderPhoneJid ?? ctx.senderJid, ctx.repositories), hinted: false, reward: rules.rewardMin + Math.floor(Math.random() * (rules.rewardMax - rules.rewardMin + 1)) };
+    saveSession(db, ctx.chatId, game, state, now, now + rules.durationMs);
     await ctx.reply('🧩 *CAKLONTONG*\n' + q.soal + '\n\n⏳ 45 detik. Ketik .hint untuk petunjuk atau .nyerah setelah 10 detik.');
-    schedule('group', ctx.chatId, 45000, async () => expireGroup(ctx.socket, db, ctx.chatId, game));
+    schedule('group', ctx.chatId, rules.durationMs, async () => expireGroup(ctx.socket, db, ctx.chatId, game));
     return;
   }
   if (game === 'family100') {
     const q = pickUnused(db, ctx.chatId, game, data.family100);
     const state = { id: q.id, question: q.soal, slots: q.jawaban.map((a) => ({ answer: a.jawaban ?? a, aliases: a.aliases ?? [], by: null })), contributors: [], starter: canonical(ctx.senderPhoneJid ?? ctx.senderJid, ctx.repositories), extended: false, scoreAt: 0 };
-    saveSession(db, ctx.chatId, game, state, now, now + 90000);
+    const rules = ECONOMY_GAME_RULES.games.family100;
+    saveSession(db, ctx.chatId, game, state, now, now + rules.durationMs);
     await ctx.reply('👨‍👩‍👧‍👦 *FAMILY 100*\n' + q.soal + '\n\nTemukan ' + state.slots.length + ' jawaban. Waktu 90 detik. .nyerah tersedia setelah 20 detik.');
-    schedule('group', ctx.chatId, 90000, async () => expireGroup(ctx.socket, db, ctx.chatId, game));
+    schedule('group', ctx.chatId, rules.durationMs, async () => expireGroup(ctx.socket, db, ctx.chatId, game));
     return;
   }
   if (game === 'sambungkata') {
@@ -155,15 +157,16 @@ export async function startStage2Game(ctx, game) {
     const starters = [...dictionary].filter((word) => (endings.get(word.at(-1)) ?? 0) >= 5);
     const word = starters[Math.floor(Math.random() * starters.length)];
     const state = { players: [], turn: 0, lives: {}, used: [word], words: 0, phase: 'lobby', starter: canonical(ctx.senderPhoneJid ?? ctx.senderJid, ctx.repositories) };
-    saveSession(db, ctx.chatId, game, state, now, now + 30000);
+    const rules = ECONOMY_GAME_RULES.games.sambungkata;
+    saveSession(db, ctx.chatId, game, state, now, now + rules.durationMs);
     await ctx.reply('🔤 *SAMBUNG KATA*\nLobby dibuka 30 detik. Ketik .join untuk ikut (2–8 pemain).\nKata awal: *' + word + '*');
-    schedule('group', ctx.chatId, 30000, async () => {
+    schedule('group', ctx.chatId, rules.durationMs, async () => {
       const session = getSession(db, ctx.chatId);
       if (!session || session.game !== game || session.state.phase !== 'lobby') return;
-      if (session.state.players.length < 2) { deleteSession(db, ctx.chatId); return ctx.socket.sendMessage(ctx.chatId, { text: 'Lobby dibatalkan: minimal 2 pemain berbeda.' }); }
+      if (session.state.players.length < rules.minPlayers) { deleteSession(db, ctx.chatId); return ctx.socket.sendMessage(ctx.chatId, { text: 'Lobby dibatalkan: minimal 2 pemain berbeda.' }); }
       const next = { ...session.state, phase: 'playing', turn: 0, playerCount: session.state.players.length, players: session.state.players.slice(0, 8) };
-      for (const player of next.players) next.lives[player] = 2;
-      updateSession(db, ctx.chatId, next, Date.now() + 20000);
+      for (const player of next.players) next.lives[player] = rules.lives;
+      updateSession(db, ctx.chatId, next, Date.now() + rules.turnMs);
       await ctx.socket.sendMessage(ctx.chatId, { text: '🚦 Mulai! Giliran @' + next.players[0].split('@')[0] + '. Sambungkan dari huruf *' + next.used.at(-1).at(-1) + '*.', mentions: [next.players[0]] });
       scheduleWordTurn(ctx.socket, db, ctx.chatId);
     });
@@ -188,7 +191,8 @@ function scheduleWordTurn(socket, db, chatId) {
     else state.turn = (state.turn + 1) % state.players.length;
     if (state.players.length < 2) {
       const winner = state.players[0];
-      const reward = state.words >= 6 ? Math.min(100, 30 + 10 * (state.playerCount ?? (state.players.length + 1))) : 0;
+      const rules = ECONOMY_GAME_RULES.games.sambungkata;
+      const reward = state.words >= rules.minWordsForReward ? Math.min(rules.rewardMax, rules.rewardBase + rules.rewardPerPlayer * (state.playerCount ?? (state.players.length + 1))) : 0;
       const paid = winner && reward ? creditGame(db, winner, reward, 'game:sambungkata:win') : null;
       deleteSession(db, chatId);
       return socket.sendMessage(chatId, { text: '🏁 Sambung Kata selesai. Pemenang: ' + (winner ?? 'tidak ada') + '. Reward: ' + (paid?.added ?? 0) + ' Coin.' });
@@ -261,7 +265,7 @@ export async function settleStage2Duel(socket, db, duelId) {
         const user = db.get('SELECT coins FROM users WHERE jid=?', [winner]);
         const balance = Number(user?.coins);
         const gross = current.stake * 2;
-        const tax = Math.floor(current.stake * 0.1);
+        const tax = Math.floor(current.stake * ECONOMY_GAME_RULES.games.suit.taxRate);
         const payout = gross - tax;
         if (Number.isSafeInteger(balance) && Number.isSafeInteger(balance + payout)) {
           db.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [balance + payout, Date.now(), winner]);
@@ -349,7 +353,7 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
   const state = session.state;
   if (raw.toLowerCase() === '.join' && session?.game === 'sambungkata' && session.state.phase === 'lobby') {
     if (session.state.players.includes(sender)) return true;
-    if (session.state.players.length >= 8) return true;
+    if (session.state.players.length >= ECONOMY_GAME_RULES.games.sambungkata.maxPlayers) return true;
     session.state.players.push(sender);
     updateSession(db, chatId, session.state);
     await socket.sendMessage(chatId, { text: 'Kamu bergabung ke lobby Sambung Kata. Pemain: ' + session.state.players.length + '/8.' }, { quoted: message });
@@ -366,7 +370,7 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
     if (!['caklontong', 'family100'].includes(session.game)) return false;
     const elapsed = Date.now() - session.started_at;
     const allowed = sender === state.starter || isAdmin;
-    const wait = session.game === 'family100' ? 20000 : 10000;
+    const wait = session.game === 'family100' ? ECONOMY_GAME_RULES.games.family100.giveUpAfterMs : ECONOMY_GAME_RULES.games.caklontong.giveUpAfterMs;
     if (!allowed || elapsed < wait) return true;
     if (session.game === 'caklontong') await socket.sendMessage(chatId, { text: 'Jawaban: *' + state.answer + '*\nPenjelasan: ' + state.description }, { quoted: message });
     else await socket.sendMessage(chatId, { text: 'Jawaban Family100:\n' + state.slots.map((slot) => '• ' + slot.answer).join('\n') }, { quoted: message });
@@ -399,13 +403,14 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
     await socket.sendMessage(chatId, { react: { text: '✅', key: message.key } }).catch(() => {});
     const now = Date.now();
     if (state.slots.every((slot) => slot.by)) {
-      const reward = state.slots.length * 15 + (state.contributors.length >= 2 ? 30 : 0);
+      const rules = ECONOMY_GAME_RULES.games.family100;
+      const reward = state.slots.length * rules.rewardPerSlot + (state.contributors.length >= 2 ? rules.sweepBonus : 0);
       const paid = finishAndPay(db, chatId, session.game, state.contributors, reward);
       await socket.sendMessage(chatId, { text: '🏆 Semua jawaban ditemukan!\n' + state.slots.map((slot, i) => (i + 1) + '. ' + slot.answer + ' — @' + slot.by.split('@')[0]).join('\n') + '\nReward dibagi rata: ' + paid.map((item) => item.amount).join(', ') + ' Coin.', mentions: state.contributors }, { quoted: message });
-    } else if (now - state.scoreAt >= 2500) {
+    } else if (now - state.scoreAt >= ECONOMY_GAME_RULES.games.family100.scoreThrottleMs) {
       state.scoreAt = now; updateSession(db, chatId, state);
       await socket.sendMessage(chatId, { text: '📊 ' + state.slots.filter((slot) => slot.by).length + '/' + state.slots.length + ' jawaban ditemukan.' }, { quoted: message });
-      if (!state.extended && session.expires_at - now < 10000) { state.extended = true; updateSession(db, chatId, state, session.expires_at + 15000); schedule('group', chatId, 15000, () => expireGroup(socket, db, chatId, session.game)); }
+      if (!state.extended && session.expires_at - now < 10000) { state.extended = true; updateSession(db, chatId, state, session.expires_at + ECONOMY_GAME_RULES.games.family100.extensionMs); schedule('group', chatId, ECONOMY_GAME_RULES.games.family100.extensionMs, () => expireGroup(socket, db, chatId, session.game)); }
     }
     return true;
   }
@@ -425,7 +430,8 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
     }
     if (state.players.length < 2) {
       const winner = state.players[0];
-      const reward = state.words >= 6 ? Math.min(100, 30 + 10 * (state.playerCount ?? state.players.length)) : 0;
+      const rules = ECONOMY_GAME_RULES.games.sambungkata;
+      const reward = state.words >= rules.minWordsForReward ? Math.min(rules.rewardMax, rules.rewardBase + rules.rewardPerPlayer * (state.playerCount ?? state.players.length)) : 0;
       const paid = winner && reward ? creditGame(db, winner, reward, 'game:sambungkata:win') : null;
       deleteSession(db, chatId);
       await socket.sendMessage(chatId, { text: '🏁 Sambung Kata selesai. Pemenang: ' + (winner ?? 'tidak ada') + '. Reward: ' + (paid?.added ?? 0) + ' Coin.' });
@@ -444,7 +450,7 @@ export async function joinStage2Game(ctx) {
   if (!session || session.game !== 'sambungkata' || session.state.phase !== 'lobby') return ctx.reply('Tidak ada lobby Sambung Kata yang terbuka.');
   const jid = canonical(ctx.senderPhoneJid ?? ctx.senderJid, ctx.repositories);
   if (session.state.players.includes(jid)) return ctx.reply('Kamu sudah terdaftar.');
-  if (session.state.players.length >= 8) return ctx.reply('Lobby sudah penuh (8 pemain).');
+  if (session.state.players.length >= ECONOMY_GAME_RULES.games.sambungkata.maxPlayers) return ctx.reply('Lobby sudah penuh (8 pemain).');
   session.state.players.push(jid);
   updateSession(db, ctx.chatId, session.state);
   return ctx.reply('Kamu bergabung. Pemain: ' + session.state.players.length + '/8.');
