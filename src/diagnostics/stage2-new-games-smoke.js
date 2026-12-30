@@ -148,7 +148,7 @@ try {
   state.turn = 0;
   state.used = ['rumah'];
   state.words = 5;
-  state.lives = { [p2]: 2, [p3]: 2 };
+  state.lives = { [p2]: 2, [p3]: 1 };
   database.exec('UPDATE stage2_sessions SET state_json=? WHERE chat_id=?', [JSON.stringify(state), group]);
   await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p2, senderPhoneJid: p2, text: 'hujan dua', isGroup: true, repositories, database });
   state = JSON.parse(database.get('SELECT state_json FROM stage2_sessions WHERE chat_id=?', [group]).state_json);
@@ -159,7 +159,7 @@ try {
   await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p2, senderPhoneJid: p2, text: 'Hujan', isGroup: true, repositories, database });
   state = JSON.parse(database.get('SELECT state_json FROM stage2_sessions WHERE chat_id=?', [group]).state_json);
   assert.equal(state.lives[p2], 1, 'Uppercase input must fail the strict lowercase-only word rule.');
-  await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p2, senderPhoneJid: p2, text: 'zzzzzzzz', isGroup: true, repositories, database });
+  await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p3, senderPhoneJid: p3, text: 'zzzzzzzz', isGroup: true, repositories, database });
   assert.equal(database.get('SELECT 1 FROM stage2_sessions WHERE chat_id=?', [group]), undefined,
     'Player elimination must end the session when only one player remains.');
   assert.equal(economy.getCoins(p3), beforeSambungP3, 'A game ending before six valid words must not pay a reward.');
