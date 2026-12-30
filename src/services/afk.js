@@ -17,6 +17,10 @@ export function createAfkService(repositories) {
     const ids = new Set([normalizeJid(context?.senderJid), normalizeJid(context?.senderPhoneJid)].filter(Boolean));
     const sender = normalizeJid(context?.senderJid);
     const current = sender ? repositories.users.get(sender) : null;
+    if (sender?.endsWith('@s.whatsapp.net')) {
+      const mappedLid = repositories.users.getLidByPhoneJid?.(sender);
+      if (mappedLid) ids.add(normalizeJid(mappedLid));
+    }
     const phoneSource = context?.senderPhoneJid ?? current?.number
       ?? (sender?.endsWith('@s.whatsapp.net') ? sender : null);
     const phoneNumber = normalizePhoneNumber(phoneSource);
