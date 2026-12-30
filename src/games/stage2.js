@@ -181,7 +181,7 @@ async function expireGroup(socket, db, chatId, game) {
   deleteSession(db, chatId);
 }
 function scheduleWordTurn(socket, db, chatId) {
-  schedule('group', chatId, 20000, async () => {
+  schedule('group', chatId, ECONOMY_GAME_RULES.games.sambungkata.turnMs, async () => {
     const session = getSession(db, chatId);
     if (!session || session.game !== 'sambungkata' || session.state.phase !== 'playing') return;
     const state = session.state;
@@ -198,7 +198,7 @@ function scheduleWordTurn(socket, db, chatId) {
       return socket.sendMessage(chatId, { text: '🏁 Sambung Kata selesai. Pemenang: ' + (winner ?? 'tidak ada') + '. Reward: ' + (paid?.added ?? 0) + ' Coin.' });
     }
     state.turn %= state.players.length;
-    updateSession(db, chatId, state, Date.now() + 20000);
+    updateSession(db, chatId, state, Date.now() + ECONOMY_GAME_RULES.games.sambungkata.turnMs);
     await socket.sendMessage(chatId, { text: '⏰ Waktu giliran habis. Nyawa ' + player.split('@')[0] + ' berkurang. Giliran @' + state.players[state.turn].split('@')[0] + '.', mentions: [state.players[state.turn]] });
     scheduleWordTurn(socket, db, chatId);
   });
@@ -213,21 +213,21 @@ export async function startSuitChallenge(ctx, targetJid, stake) {
   const player = canonical(ctx.senderPhoneJid ?? ctx.senderJid, ctx.repositories);
   const target = canonical(targetJid, ctx.repositories);
   if (!player || !target || player === target) return ctx.reply('Target tidak valid atau sama dengan akun sendiri.');
-  if (!Number.isSafeInteger(stake) || stake < 0 || (stake !== 0 && (stake < 25 || stake > 250))) return ctx.reply('Taruhan harus 0 untuk mode santai atau 25–250 Coin untuk mode bertaruh.');
+  if (!Number.isSafeInteger(stake) || stake < 0 || (stake !== 0 && (stake < ECONOMY_GAME_RULES.games.suit.minStake || stake > ECONOMY_GAME_RULES.games.suit.maxStake))) return ctx.reply('Taruhan harus 0 untuk mode santai atau 25–250 Coin untuk mode bertaruh.');
   if (stake > 0 && (ctx.economy.isOwnerAccount(player) || ctx.economy.isOwnerAccount(target))) return ctx.reply('Owner tidak dapat ikut duel bertaruh.');
   if (ctx.economy.getCoins(player) < stake || ctx.economy.getCoins(target) < stake) return ctx.reply('Saldo kedua pemain tidak cukup untuk taruhan.');
   const duelId = randomUUID(), now = Date.now();
   let ok = false;
   db.transaction(() => {
     if (db.get('SELECT 1 FROM stage2_player_locks WHERE player_jid IN (?,?)', [player, target])) return;
-    db.exec('INSERT INTO stage2_suit_duels(duel_id,chat_id,player1,player2,stake,status,choices_json,created_at,expires_at) VALUES(?,?,?,?,?,"pending","{}",?,?)', [duelId, ctx.chatId, player, target, stake, now, now + 45000]);
+    db.exec('INSERT INTO stage2_suit_duels(duel_id,chat_id,player1,player2,stake,status,choices_json,created_at,expires_at) VALUES(?,?,?,?,?,"pending","{}",?,?)', [duelId, ctx.chatId, player, target, stake, now, now + ECONOMY_GAME_RULES.games.suit.acceptMs]);
     db.exec('INSERT INTO stage2_player_locks(player_jid,duel_id) VALUES(?,?)', [player, duelId]);
     db.exec('INSERT INTO stage2_player_locks(player_jid,duel_id) VALUES(?,?)', [target, duelId]);
     ok = true;
   });
   if (!ok) return ctx.reply('Salah satu pemain masih memiliki duel .suit aktif.');
   await ctx.reply('🥊 Undangan .suit untuk @' + target.split('@')[0] + '. Balas .suit terima atau .suit tolak dalam 45 detik. Taruhan: ' + stake + ' Coin.', { sendOptions: { mentions: [target] } });
-  schedule('duel', duelId, 45000, async () => cancelDuel(ctx.socket, db, duelId, 'Undangan .suit kedaluwarsa.'));
+  schedule('duel', duelId, ECONOMY_GAME_RULES.games.suit.acceptMs, async () => cancelDuel(ctx.socket, db, duelId, 'Undangan .suit kedaluwarsa.'));
 }
 async function cancelDuel(socket, db, duelId, reason) {
   db.transaction(() => {
@@ -337,12 +337,12 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
         }
         db.exec('INSERT INTO suit_pair_limits(pair_key,day_wib,duel_count,updated_at) VALUES(?,?,1,?) ON CONFLICT(pair_key,day_wib) DO UPDATE SET duel_count=duel_count+1,updated_at=excluded.updated_at', [pairKey, dayWib, Date.now()]);
       }
-      db.exec("UPDATE stage2_suit_duels SET status='choosing',expires_at=? WHERE duel_id=?", [Date.now() + 60000, duel.duel_id]);
+      db.exec("UPDATE stage2_suit_duels SET status='choosing',expires_at=? WHERE duel_id=?", [Date.now() + ECONOMY_GAME_RULES.games.suit.chooseMs, duel.duel_id]);
       ok = true;
     });
     if (!ok) { const pairKey = [duel.player1, duel.player2].sort().join(':'); const dayWib = getEconomyDay(Date.now()); const pair = db.get('SELECT duel_count FROM suit_pair_limits WHERE pair_key=? AND day_wib=?', [pairKey, dayWib]); if (Number(pair?.duel_count ?? 0) >= ECONOMY_GAME_RULES.games.suit.pairLimitPerWibDay) { await cancelDuel(socket, db, duel.duel_id, 'Batas duel bertaruh pasangan ini sudah mencapai 5 kali hari ini (WIB).'); return true; } await cancelDuel(socket, db, duel.duel_id, 'Duel batal: saldo tidak valid atau tidak cukup.'); return true; }
     clearTimer('duel', duel.duel_id);
-    schedule('duel', duel.duel_id, 60000, async () => settleStage2Duel(socket, db, duel.duel_id));
+    schedule('duel', duel.duel_id, ECONOMY_GAME_RULES.games.suit.chooseMs, async () => settleStage2Duel(socket, db, duel.duel_id));
     for (const jid of [duel.player1, duel.player2]) {
       try { await socket.sendMessage(jid, { text: 'Pilih rahasia: balas pesan ini dengan batu, gunting, atau kertas. Waktu 60 detik.' }); }
       catch { await socket.sendMessage(duel.chat_id, { text: 'DM gagal untuk @' + jid.split('@')[0] + '. Pemain harus membuka PM bot dan kirim pesan terlebih dahulu.', mentions: [jid] }); }
