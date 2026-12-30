@@ -424,10 +424,18 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
       const reward = state.slots.length * rules.rewardPerSlot + (state.contributors.length >= 2 ? rules.sweepBonus : 0);
       const paid = finishAndPay(db, chatId, session.game, state.contributors, reward);
       await socket.sendMessage(chatId, { text: '🏆 Semua jawaban ditemukan!\n' + state.slots.map((slot, i) => (i + 1) + '. ' + slot.answer + ' — @' + slot.by.split('@')[0]).join('\n') + '\nReward dibagi rata: ' + paid.map((item) => item.amount).join(', ') + ' Coin.', mentions: state.contributors }, { quoted: message });
-    } else if (now - state.scoreAt >= ECONOMY_GAME_RULES.games.family100.scoreThrottleMs) {
-      state.scoreAt = now; updateSession(db, chatId, state);
-      await socket.sendMessage(chatId, { text: '📊 ' + state.slots.filter((slot) => slot.by).length + '/' + state.slots.length + ' jawaban ditemukan.' }, { quoted: message });
-      if (!state.extended && session.expires_at - now < 10000) { state.extended = true; updateSession(db, chatId, state, session.expires_at + ECONOMY_GAME_RULES.games.family100.extensionMs); schedule('group', chatId, ECONOMY_GAME_RULES.games.family100.extensionMs, () => expireGroup(socket, db, chatId, session.game)); }
+    } else {
+      if (!state.extended && session.expires_at - now < 10000) {
+        state.extended = true;
+        const extendedExpiry = session.expires_at + ECONOMY_GAME_RULES.games.family100.extensionMs;
+        updateSession(db, chatId, state, extendedExpiry);
+        schedule('group', chatId, Math.max(1, extendedExpiry - now), () => expireGroup(socket, db, chatId, session.game));
+      }
+      if (now - state.scoreAt >= ECONOMY_GAME_RULES.games.family100.scoreThrottleMs) {
+        state.scoreAt = now;
+        updateSession(db, chatId, state);
+        await socket.sendMessage(chatId, { text: '📊 ' + state.slots.filter((slot) => slot.by).length + '/' + state.slots.length + ' jawaban ditemukan.' }, { quoted: message });
+      }
     }
     return true;
   }
