@@ -14,6 +14,7 @@ import {
   getTicTacToe,
 } from '../games/tictactoe.js';
 import { isMathQuizReply, answerMathQuiz } from '../games/mathquiz.js';
+import { handleStage2Message } from '../games/stage2.js';
 import { formatCommandError } from '../utils/errors.js';
 import { reportError } from '../utils/error-handler.js';
 import { createMessageDeduplicator } from '../utils/idempotency.js';
@@ -1148,6 +1149,14 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
     const senderPhoneJid = resolveSenderPhoneJid(message, senderJid, (jid) => lidToPn.get(jid) ?? null);
     if (isPrivateChat) {
+      const handledStage2Private = await handleStage2Message({
+        socket, message, chatId, senderJid, senderPhoneJid,
+        text: getMessageText(message), isGroup: false, repositories,
+        database: economy?.database,
+      });
+      if (handledStage2Private) return;
+    }
+    if (isPrivateChat) {
       const storedNumber = repositories.users.get(senderJid)?.number ?? null;
       const senderNumber = senderPhoneJid?.endsWith('@s.whatsapp.net')
         ? senderPhoneJid.split('@')[0].replace(/\\D/g, '')
@@ -1175,6 +1184,21 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
     const plainText = getMessageText(message);
     if (isGroupChat && await enforceGroupModeration(socket, message, chatId, senderJid, senderPhoneJid, plainText)) return;
+    if (isGroupChat && plainText) {
+      let stage2Admin = false;
+      if (plainText.trim().toLowerCase() === '.nyerah') {
+        try {
+          const metadata = await getCachedGroupMetadata(socket, chatId);
+          stage2Admin = isGroupAdminParticipant(metadata?.participants, senderJid, senderPhoneJid);
+        } catch {}
+      }
+      const handledStage2Group = await handleStage2Message({
+        socket, message, chatId, senderJid, senderPhoneJid,
+        text: plainText, isGroup: true, isAdmin: stage2Admin,
+        repositories, database: economy?.database,
+      });
+      if (handledStage2Group) return;
+    }
     const quotedContext = getContextInfo(message);
 
     const quotedMessage = quotedContext?.quotedMessage ?? null;
