@@ -223,7 +223,7 @@ async function createTebakGambarQuestion(repository, chatId) {
         continue;
       }
       const parsed = assertAllowedUrl(imageUrl, IMAGE_HOSTS);
-      await fetchGameImage(parsed.href);
+      const image = await fetchGameImage(parsed.href);
       used.add(index);
       repository.setCache(historyKey, [...used].slice(-ECONOMY_GAME_RULES.games.imageQuestionHistorySize),
         Date.now() + 30 * DAY);
@@ -232,6 +232,8 @@ async function createTebakGambarQuestion(repository, chatId) {
         answer,
         acceptedAnswers: [answer],
         imageUrl: parsed.href,
+        imageBuffer: image.buffer,
+        imageMimetype: image.mimetype,
       };
     } catch (error) {
       lastError = error;
