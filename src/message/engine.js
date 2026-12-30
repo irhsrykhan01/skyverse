@@ -635,7 +635,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       const poll = messageContent.pollCreationMessage ?? messageContent.pollCreationMessageV2 ?? messageContent.pollCreationMessageV3;
       summary = '[Polling] ' + (poll.name ?? poll.question ?? 'Pertanyaan polling');
     }
-    summary = String(summary || '[Jenis pesan tidak didukung]').slice(0, 500);
+    summary = String(summary || '[Jenis pesan tidak didukung]');
 
     const now = Date.now();
     const timestamp = Number(message.messageTimestamp);
