@@ -1,6 +1,7 @@
 import { getGroupTarget, findGroupParticipant, participantMatchesAny } from './group-target.js';
 import { canonicalPhoneJid } from '../security/bans.js';
 import { resolveUserDisplay } from '../security/user-display.js';
+import { normalizeMessageContent } from '@whiskeysockets/baileys';
 
 function numberJid(value, repositories) {
   return canonicalPhoneJid(value, repositories) ?? (String(value ?? '').endsWith('@s.whatsapp.net') ? phoneInput(String(value).split('@')[0]) : null);
@@ -149,11 +150,13 @@ async function setgc(ctx) {
     await ctx.socket.groupUpdateDescription(ctx.chatId,value==='-'?'':value); return ctx.reply('Deskripsi grup berhasil diperbarui.');
   }
   if(mode==='pp') {
-    const quoted=ctx.message?.message?.extendedTextMessage?.contextInfo?.quotedMessage;
-    const imageMessage=ctx.message?.message?.imageMessage ?? quoted?.imageMessage;
+    const content=normalizeMessageContent(ctx.message?.message ?? {});
+    const contextInfo=content?.extendedTextMessage?.contextInfo ?? content?.imageMessage?.contextInfo ?? null;
+    const quoted=contextInfo?.quotedMessage ? normalizeMessageContent(contextInfo.quotedMessage) : null;
+    const imageMessage=content?.imageMessage ?? quoted?.imageMessage;
     if(!imageMessage) throw new Error('Kirim atau reply gambar untuk mengubah foto grup.');
     if(Number(imageMessage.fileLength ?? 0)>5*1024*1024) throw new Error('Ukuran gambar maksimal 5 MB.');
-    const mediaMessage=quoted?.imageMessage ? {message:quoted} : ctx.message;
+    const mediaMessage=quoted?.imageMessage ? {...ctx.message,message:contextInfo.quotedMessage} : ctx.message;
     let buffer=await ctx.media.download(mediaMessage);
     if(!Buffer.isBuffer(buffer)||buffer.length===0||buffer.length>5*1024*1024) throw new Error('Gambar tidak valid atau melebihi 5 MB.');
     try {
