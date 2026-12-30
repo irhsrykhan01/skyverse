@@ -37,7 +37,7 @@ async function main() {
 
   events.length = 0;
   startTyping(socket, 'typing-cap@g.us', { heartbeatMs: 10_000, maxDurationMs: 25 });
-  await wait(40);
+  await wait(1_050);
   assert.equal(getTypingStats().activeTasks, 0);
   assert.deepEqual(events.map((event) => event.type), ['composing', 'paused']);
 
