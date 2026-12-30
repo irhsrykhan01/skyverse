@@ -13,6 +13,7 @@ import { createIdentity } from './security/identity.js';
 import { createProviderManager } from './services/providers/manager.js';
 import { createApiWatchdog } from './services/api-watchdog.js';
 import { EconomyManager } from './economy/manager.js';
+import { cleanupGameTimers } from './games/manager.js';
 import { migrateEconomySchema } from './economy/schema.js';
 import { migrateGameSchema } from './games/schema.js';
 import { migrateAttendanceSchema, createAttendanceService } from './services/attendance.js';
@@ -61,6 +62,7 @@ async function cleanupRuntime(reason = 'unknown') {
   if (cleanupPromise) return cleanupPromise;
 
   cleanupPromise = (async () => {
+    cleanupGameTimers();
     if (lifecycle) {
       await lifecycle.stop(reason);
       return;
