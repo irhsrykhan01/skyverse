@@ -48,13 +48,18 @@ try {
   database = await createDatabase(join(root, 'stage3.sqlite'), { info() {}, warn() {}, error() {} });
   migrateEconomySchema(database);
   const execStatements = [];
-  const originalExec = database.exec;
-  database.exec = (sql, params) => {
-    execStatements.push(String(sql));
-    assert.equal((String(sql).match(/;/g) ?? []).length, 0, 'Each database.exec call must contain one SQL statement only.');
-    return originalExec(sql, params);
-  };
-  migrateBanSchema(database);
+  const migrationDatabase = new Proxy(database, {
+    get(target, property) {
+      if (property === 'exec') return (sql, params) => {
+        execStatements.push(String(sql));
+        assert.equal((String(sql).match(/;/g) ?? []).length, 0, 'Each database.exec call must contain one SQL statement only.');
+        return target.exec(sql, params);
+      };
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  migrateBanSchema(migrationDatabase);
   assert.ok(database.get("SELECT 1 FROM schema_migrations WHERE migration_id='security.banned-users.v1'"));
   assert.ok(database.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='banned_users'"));
   assert.ok(execStatements.some((sql) => sql.startsWith('CREATE TABLE IF NOT EXISTS banned_users')));
