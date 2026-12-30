@@ -112,7 +112,7 @@ function userInputMessage(error) {
 
 function unwrapMessageContent(value) {
   let content = value?.message ?? value ?? {};
-  const wrappers = ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'viewOnceMessageV2Extension', 'documentWithCaptionMessage', 'editedMessage'];
+  const wrappers = ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'viewOnceMessageV2Extension', 'documentWithCaptionMessage', 'editedMessage', 'associatedChildMessage'];
   const visited = new Set();
   for (let depth = 0; depth < 8; depth += 1) {
     if (!content || typeof content !== 'object' || visited.has(content)) break;
