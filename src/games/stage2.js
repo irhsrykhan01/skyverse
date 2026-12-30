@@ -9,14 +9,13 @@ async function loadStage2Data() {
   if (!stage2DataPromise) stage2DataPromise = Promise.all([
     import('./caklontong-bank.json', { with: { type: 'json' } }),
     import('./family100-bank.json', { with: { type: 'json' } }),
-    import('./sambungkata-words.json', { with: { type: 'json' } }),
-  ]).then(([caklontong, family100, words]) => ({ caklontong: caklontong.default, family100: family100.default, words: words.default }));
+  ]).then(([caklontong, family100]) => ({ caklontong: caklontong.default, family100: family100.default }));
   return stage2DataPromise;
 }
 async function getDictionary() {
   if (!dictionaryCache) {
-    const data = await loadStage2Data();
-    dictionaryCache = new Set(data.words.filter((word) => typeof word === 'string' && /^[a-z]{3,}$/.test(word)));
+    const data = await import('./sambungkata-words.json', { with: { type: 'json' } });
+    dictionaryCache = new Set(data.default.filter((word) => typeof word === 'string' && /^[a-z]{3,}$/.test(word)));
   }
   return dictionaryCache;
 }
@@ -247,11 +246,6 @@ async function settleDuel(socket, db, duelId) {
     const p1 = choices[current.player1], p2 = choices[current.player2];
     if (!p1 || !p2 || p1 === p2) {
       if (current.stake > 0) {
-        const pairKey = [current.player1, current.player2].sort().join(':');
-        const dayWib = getEconomyDay(Date.now());
-        const pair = db.get('SELECT duel_count FROM suit_pair_limits WHERE pair_key=? AND day_wib=?', [pairKey, dayWib]);
-        if (Number(pair?.duel_count ?? 0) >= ECONOMY_GAME_RULES.games.suit.pairLimitPerWibDay) return;
-        db.exec('INSERT INTO suit_pair_limits(pair_key,day_wib,duel_count,updated_at) VALUES(?,?,1,?) ON CONFLICT(pair_key,day_wib) DO UPDATE SET duel_count=duel_count+1,updated_at=excluded.updated_at', [pairKey, dayWib, Date.now()]);
         for (const jid of [current.player1, current.player2]) {
           const user = db.get('SELECT coins FROM users WHERE jid=?', [jid]);
           const balance = Number(user?.coins);
@@ -323,6 +317,10 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
       const current = db.get("SELECT * FROM stage2_suit_duels WHERE duel_id=? AND status='pending'", [duel.duel_id]);
       if (!current) return;
       if (current.stake > 0) {
+        const pairKey = [current.player1, current.player2].sort().join(':');
+        const dayWib = getEconomyDay(Date.now());
+        const pair = db.get('SELECT duel_count FROM suit_pair_limits WHERE pair_key=? AND day_wib=?', [pairKey, dayWib]);
+        if (Number(pair?.duel_count ?? 0) >= ECONOMY_GAME_RULES.games.suit.pairLimitPerWibDay) return;
         for (const jid of [current.player1, current.player2]) {
           const user = db.get('SELECT coins,coin_unlimited FROM users WHERE jid=?', [jid]);
           const balance = Number(user?.coins);
@@ -333,6 +331,7 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
           db.exec('UPDATE users SET coins=coins-?,updated_at=? WHERE jid=?', [current.stake, Date.now(), jid]);
           db.exec("INSERT INTO economy_transactions(user_jid,type,amount,balance_after,reason,created_at) VALUES(?,'debit',?,?,?,?)", [jid, current.stake, balance - current.stake, 'game:suit:escrow', Date.now()]);
         }
+        db.exec('INSERT INTO suit_pair_limits(pair_key,day_wib,duel_count,updated_at) VALUES(?,?,1,?) ON CONFLICT(pair_key,day_wib) DO UPDATE SET duel_count=duel_count+1,updated_at=excluded.updated_at', [pairKey, dayWib, Date.now()]);
       }
       db.exec("UPDATE stage2_suit_duels SET status='choosing',expires_at=? WHERE duel_id=?", [Date.now() + 60000, duel.duel_id]);
       ok = true;
