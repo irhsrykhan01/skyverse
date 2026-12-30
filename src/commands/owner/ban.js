@@ -24,7 +24,7 @@ export const command = {
     if (target === owner || ctx.identity?.isOwner?.(target)) return ctx.reply('Owner selalu kebal dan tidak dapat di-ban.');
     if (target === canonicalPhoneJid(ctx.senderPhoneJid ?? ctx.senderJid, ctx.repositories)) return ctx.reply('Kamu tidak dapat memblokir akun sendiri.');
     if (bot && target === bot) return ctx.reply('Akun bot tidak dapat di-ban.');
-    const reason = ctx.parsed.rawArgs.replace(/^\S+\s*/, '').trim().slice(0, 300) || '-';
+    const reason = ctx.parsed.rawArgs.replace(/^\S+\s*/, '').trim().replace(/@[a-z.]+/gi, '[ID]').slice(0, 300) || '-';
     const db = ctx.economy.database;
     db.exec('INSERT INTO banned_users(user_jid,reason,banned_by,banned_at) VALUES(?,?,?,?) ON CONFLICT(user_jid) DO UPDATE SET reason=excluded.reason,banned_by=excluded.banned_by,banned_at=excluded.banned_at',
       [target, reason, canonicalPhoneJid(ctx.senderPhoneJid ?? ctx.senderJid, ctx.repositories) ?? 'owner', Date.now()]);
