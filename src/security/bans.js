@@ -34,7 +34,7 @@ export function isBanned(database, jid) {
 }
 
 export function shouldBlockBannedSender({ database, senderJid, senderPhoneJid, repositories, identity }) {
-  if (identity?.isOwner?.(senderPhoneJid || senderJid)) return false;
   const canonical = canonicalPhoneJid(senderPhoneJid ?? senderJid, repositories);
+  if (identity?.isOwner?.(senderPhoneJid || canonical || senderJid)) return false;
   return Boolean(canonical && isBanned(database, canonical));
 }
