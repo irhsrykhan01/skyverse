@@ -407,6 +407,7 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
     return true;
   }
   if (session.game === 'sambungkata' && state.phase === 'playing') {
+    if (!/^[a-z]{3,}$/i.test(raw)) return false;
     if (sender !== state.players[state.turn]) return true;
     const word = raw.toLowerCase();
     const dictionary = await getDictionary();
