@@ -21,15 +21,17 @@ export const command = {
     if (!ctx.isGroup) return ctx.reply('Command .afklist hanya dapat digunakan di grup.');
     const db = ctx.economy.database;
     const rows = db.all("SELECT s.scope_id,s.value,u.number,u.push_name FROM settings s LEFT JOIN users u ON u.jid=s.scope_id WHERE s.scope='user' AND s.key='user.afk'");
+    const seen = new Set();
     const active = rows.flatMap((row) => {
       try {
         const state = JSON.parse(row.value ?? '{}');
         if (!state.enabled || !Number.isFinite(Number(state.startedAt))) return [];
         const jid = canonicalPhoneJid(state.pn_jid ?? row.scope_id, ctx.repositories);
-        if (!jid) return [];
+        if (!jid || seen.has(jid)) return [];
         const member = db.get('SELECT 1 AS found FROM economy_group_members WHERE group_jid=? AND user_jid IN (?,?) LIMIT 1',
           [ctx.chatId, row.scope_id, jid]);
         if (!member) return [];
+        seen.add(jid);
         const name = String(row.push_name ?? '').replace(/[@\n\r]/g, ' ').trim() || '+' + (row.number ?? jid.split('@')[0]);
         return [{ name, number: '+' + jid.split('@')[0], reason: String(state.reason ?? '').replace(/[\r\n]+/g, ' ').trim() || '-', startedAt: Number(state.startedAt) }];
       } catch { return []; }
