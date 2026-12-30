@@ -19,6 +19,12 @@ try {
   });
   migrateEconomySchema(database);
   migrateGameSchema(database);
+  for (const table of ['economy_cooldowns', 'economy_daily_limits', 'suit_pair_limits', 'game_words_cache']) {
+    assert.equal(database.get(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+      [table],
+    )?.name, table, 'Idempotent migrations must create ' + table + '.');
+  }
   const repositories = createRepositories(database);
   const economy = new EconomyManager({
     repositories,
@@ -73,6 +79,14 @@ try {
   ]);
   assert.equal(race.filter((result) => result.ok).length, 1,
     'Concurrent steal requests must serialize to one attempt through the attacker cooldown.');
+
+  const owner = '628999999999@s.whatsapp.net';
+  economy.ensureUser(owner);
+  database.exec('UPDATE users SET coins=1000 WHERE jid=?', [owner]);
+  assert.equal(economy.steal(attacker, owner, { rules: ECONOMY_GAME_RULES.steal }).reason, 'protected',
+    'Owner account must be protected from steal.');
+  assert.equal(economy.steal(owner, victim, { rules: ECONOMY_GAME_RULES.steal }).reason, 'protected',
+    'Owner must not be allowed to steal.');
 
   const infinityAttacker = '628777777778@s.whatsapp.net';
   const infinityVictim = '628777777779@s.whatsapp.net';
