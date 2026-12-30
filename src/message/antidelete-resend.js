@@ -9,6 +9,7 @@ const WRAPPERS = Object.freeze([
   'documentWithCaptionMessage',
   'editedMessage',
   'groupMentionedMessage',
+  'associatedChildMessage',
   'botInvokeMessage',
 ]);
 
