@@ -25,6 +25,20 @@ function unwrapContent(value) {
   return content;
 }
 
+function hasViewOnceWrapper(value) {
+  let content = value?.message ?? value ?? {};
+  const visited = new Set();
+  for (let depth = 0; depth < 12; depth += 1) {
+    if (!content || typeof content !== 'object' || visited.has(content)) break;
+    visited.add(content);
+    if (content.viewOnceMessage || content.viewOnceMessageV2 || content.viewOnceMessageV2Extension) return true;
+    const wrapper = WRAPPERS.find((name) => content?.[name]?.message && typeof content[name].message === 'object');
+    if (!wrapper) break;
+    content = content[wrapper].message;
+  }
+  return false;
+}
+
 function hasViewOnce(value, cachedFlag = false) {
   if (cachedFlag) return true;
   let content = value?.message ?? value ?? {};
@@ -140,9 +154,7 @@ function describeUnknownMessage(content) {
 
 async function relayOriginal(socket, destination, original) {
   if (typeof socket.relayMessage !== 'function' || !original?.message) return false;
-  await socket.relayMessage(destination, original.message, {
-    messageId: original.key?.id,
-  });
+  await socket.relayMessage(destination, original.message, {});
   return true;
 }
 
@@ -170,12 +182,12 @@ export async function resendCachedWhatsAppMessage({
   }
 
   if (viewOnce && !['imageMessage', 'videoMessage', 'ptvMessage', 'audioMessage'].includes(type)) {
-    try {
-      if (await relayOriginal(socket, destination, original)) {
-        return { sent: true, type, relayed: true, viewOnce: true };
+    if (hasViewOnceWrapper(original)) {
+      try {
+        if (await relayOriginal(socket, destination, original)) return { sent: true, type, relayed: true, viewOnce: true };
+      } catch (error) {
+        logger?.warn?.('Anti-delete View Once raw relay failed.', { type, error: error?.message ?? String(error) });
       }
-    } catch (error) {
-      logger?.warn?.('Anti-delete View Once raw relay failed.', { type, error: error?.message ?? String(error) });
     }
     return {
       sent: false,
