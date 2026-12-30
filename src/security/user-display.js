@@ -45,6 +45,7 @@ export function resolveUserDisplay({
     user?.push_name, user?.name, user?.username,
     contact?.name, contact?.notify, contact?.pushName,
     participant?.name, participant?.notify,
+    lidMapping?.display_name,
     pushName,
   ];
   const name = nameCandidates.map(cleanDisplayText).find(Boolean) ?? null;
@@ -52,7 +53,7 @@ export function resolveUserDisplay({
 
   const mapped = typeof lidMapping === 'function' ? lidMapping(jid) : lidMapping;
   const resolvedPhone = [phoneJid, pnJid, participant?.pn, participant?.phoneNumber,
-    participant?.id, contact?.pn, contact?.phoneNumber, contact?.phone, mapped,
+    participant?.id, contact?.pn, contact?.phoneNumber, contact?.phone, lidMapping?.pn_jid, mapped,
     user?.number ? String(user.number) + '@s.whatsapp.net' : null,
     phoneNumber ? String(phoneNumber).replace(/^\+/, '') + '@s.whatsapp.net' : null,
     jid?.endsWith('@s.whatsapp.net') ? jid : null,

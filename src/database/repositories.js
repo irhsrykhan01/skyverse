@@ -53,10 +53,10 @@ export function createRepositories(database) {
 
   function upsertIdentityMapping({ lid, pnJid = null, displayName = null }) {
     const normalizedLid = typeof lid === 'string' ? lid.trim() : '';
-    const normalizedPn = typeof pnJid === 'string' ? pnJid.trim().replace(/:\\d+@/, '@') : null;
-    const safePn = normalizedPn && /^[1-9][0-9]{7,14}@s\\.whatsapp\\.net$/.test(normalizedPn) ? normalizedPn : null;
+    const normalizedPn = typeof pnJid === 'string' ? pnJid.trim().replace(/:\d+@/, '@') : null;
+    const safePn = normalizedPn && /^[1-9][0-9]{7,14}@s\.whatsapp\.net$/.test(normalizedPn) ? normalizedPn : null;
     const safeName = typeof displayName === 'string'
-      ? displayName.replace(/[\\u0000-\\u001F\\u007F-\\u009F]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 48) || null
+      ? displayName.replace(/[\u0000-\u001F\u007F-\u009F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 48) || null
       : null;
     if (!normalizedLid.endsWith('@lid') || (!safePn && !safeName)) return false;
     database.exec(
