@@ -218,15 +218,21 @@ export async function resendCachedWhatsAppMessage({
           reason: 'Pesan sekali lihat gagal dipulihkan dalam format sekali lihat. Media tidak dikirim ulang sebagai file permanen.',
         };
       }
-      try {
-        await socket.sendMessage(destination, { forward: original, force: true });
-        return { sent: true, type, forwarded: true, mediaFallback: true };
-      } catch (forwardError) {
-        return {
-          sent: false,
-          reason: 'Media tidak dapat diunduh atau diteruskan. ' + (forwardError?.message ?? String(forwardError)),
-        };
+      if (error?.code !== 'ANTIDELETE_MEDIA_TOO_LARGE') {
+        try {
+          await socket.sendMessage(destination, { forward: original, force: true });
+          return { sent: true, type, forwarded: true, mediaFallback: true };
+        } catch (forwardError) {
+          return {
+            sent: false,
+            reason: 'Media tidak dapat diunduh atau diteruskan. ' + (forwardError?.message ?? String(forwardError)),
+          };
+        }
       }
+      return {
+        sent: false,
+        reason: 'Media melewati batas ukuran resend anti-delete dan tidak dikirim ulang.',
+      };
     }
   }
 
