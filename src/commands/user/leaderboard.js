@@ -17,7 +17,7 @@ export const command = {
     const lines = ['🏆 *SKYVERSE COIN LEADERBOARD*'];
     rows.forEach((row, index) => {
       const identity = resolveUserDisplay({ jid: row.jid, user: row, pushName: row.push_name ?? null });
-      const coins = Number(row.coins || 0).toLocaleString('id-ID');
+      const coins = ctx.economy.formatCoinBalance(row.jid, row.coins);
       lines.push((index + 1) + '. ' + identity.label + ' — ' + coins + ' 🪙');
     });
     await ctx.reply(lines.join('\n'), { sendOptions: { mentions: rows.map((row) => row.jid) } });
