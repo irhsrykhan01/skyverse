@@ -11,6 +11,9 @@ import { ECONOMY_CONFIG, UNLIMITED_SYMBOL, getEconomyDay } from '../economy/conf
 import { buildMenuBody } from '../commands/general/menu.js';
 import { command as balanceCommand } from '../commands/economy/balance.js';
 import { command as transactionsCommand } from '../commands/economy/transactions.js';
+import { command as shopCommand } from '../commands/economy/shop.js';
+import { command as buyCommand } from '../commands/economy/buy.js';
+import { command as profileCommand } from '../commands/user/profile.js';
 
 const root = await mkdtemp(join(tmpdir(), 'skyverse-economy-regression-'));
 const databasePath = join(root, 'economy-regression.sqlite');
@@ -246,11 +249,14 @@ try {
   assert.equal(ownerBuy.price, 0);
   assert.equal(economy.getCoins(ownerJid), ownerStoredBalance);
   const ownerRecipient = '628999999998@s.whatsapp.net';
+  const ownerRecipientBalance = economy.getCoins(ownerRecipient);
   const ownerTransfer = economy.transfer(ownerJid, ownerRecipient, 100);
-  assert.equal(ownerTransfer.ok, true);
-  assert.equal(ownerTransfer.fee, 0);
-  assert.equal(ownerTransfer.totalDebit, 0);
+  assert.equal(ownerTransfer.ok, false,
+    'An unlimited Coin account must not mint transferable Coin into an ordinary wallet.');
+  assert.equal(ownerTransfer.reason, 'unlimited_sender_transfer_blocked');
   assert.equal(economy.getCoins(ownerJid), ownerStoredBalance);
+  assert.equal(economy.getCoins(ownerRecipient), ownerRecipientBalance,
+    'A blocked unlimited-to-regular transfer must not credit the recipient.');
   const regularSender = '628999999997@s.whatsapp.net';
   economy.getWallet(regularSender);
   database.exec('UPDATE users SET coins=200 WHERE jid=?', [regularSender]);
@@ -281,9 +287,135 @@ try {
   await transactionsCommand.execute({ economy, senderJid: ownerJid, reply: async (message) => ownerHistoryReply.push(message) });
   assert.match(ownerHistoryReply[0], /Saldo setelah transaksi: ∞/);
 
+
+  // Unlimited Coin is virtual: displays and purchase receipts use the same
+  // central formatter while the persisted integer balance remains untouched.
+  const infiniteCoinJid = '628999999996@s.whatsapp.net';
+  economy.getWallet(infiniteCoinJid);
+  database.exec('UPDATE users SET coins=777,coin_unlimited=1 WHERE jid=?', [infiniteCoinJid]);
+  const infiniteCoinBefore = database.get('SELECT coins FROM users WHERE jid=?', [infiniteCoinJid]).coins;
+  const infiniteCoinWallet = economy.getWallet(infiniteCoinJid);
+  assert.equal(infiniteCoinWallet.coinDisplay, UNLIMITED_SYMBOL);
+  assert.equal(infiniteCoinWallet.limitUnlimited, false);
+  assert.equal(economy.formatCoinBalance(infiniteCoinJid), UNLIMITED_SYMBOL);
+  const infiniteCoinSpend = economy.spendCoins(infiniteCoinJid, 250, 'shop:non-limit-fixture');
+  assert.equal(infiniteCoinSpend.ok, true);
+  assert.equal(infiniteCoinSpend.unlimited, true);
+  assert.equal(database.get('SELECT coins FROM users WHERE jid=?', [infiniteCoinJid]).coins, infiniteCoinBefore,
+    'A non-limit purchase through spendCoins must not debit an unlimited wallet.');
+
+  const infiniteBalanceReply = [];
+  await balanceCommand.execute({
+    economy,
+    senderJid: infiniteCoinJid,
+    reply: async (message) => infiniteBalanceReply.push(message),
+  });
+  assert.match(infiniteBalanceReply[0], /Coin: ∞/);
+  const infiniteShopReply = [];
+  await shopCommand.execute({
+    economy,
+    senderJid: infiniteCoinJid,
+    config: { prefix: '.' },
+    reply: async (message) => infiniteShopReply.push(message),
+  });
+  assert.match(infiniteShopReply[0], /Saldo Coin: ∞/);
+  const infiniteBuyReply = [];
+  await buyCommand.execute({
+    economy,
+    senderJid: infiniteCoinJid,
+    parsed: { args: ['5'] },
+    message: { pushName: 'Infinite Coin User' },
+    reply: async (message) => infiniteBuyReply.push(message),
+  });
+  assert.match(infiniteBuyReply[0], /Saldo Coin: ∞/);
+  assert.doesNotMatch(infiniteBuyReply[0], /777/,
+    'Shop receipts must not expose the raw stored balance for unlimited Coin.');
+  assert.equal(database.get('SELECT coins FROM users WHERE jid=?', [infiniteCoinJid]).coins, infiniteCoinBefore,
+    'Buying a limit with unlimited Coin must not debit the stored integer balance.');
+  assert.equal(database.get('SELECT bonus_limit FROM economy_wallets WHERE user_jid=?', [infiniteCoinJid]).bonus_limit, 5,
+    'Unlimited Coin may purchase a normal finite Limit wallet.');
+
+  // Active Premium grants unlimited Limit, even when Coin remains finite.
+  database.exec('CREATE TABLE premium_memberships (jid TEXT PRIMARY KEY,status TEXT NOT NULL,expires_at INTEGER)');
+  const infiniteLimitJid = '628999999995@s.whatsapp.net';
+  economy.getWallet(infiniteLimitJid);
+  database.exec('UPDATE users SET coins=1250 WHERE jid=?', [infiniteLimitJid]);
+  database.exec(
+    "INSERT INTO premium_memberships (jid,status,expires_at) VALUES (?,'active',NULL)",
+    [infiniteLimitJid],
+  );
+  const infiniteLimitBefore = database.get('SELECT coins FROM users WHERE jid=?', [infiniteLimitJid]).coins;
+  const infiniteLimitBonusBefore = database.get('SELECT bonus_limit FROM economy_wallets WHERE user_jid=?', [infiniteLimitJid]).bonus_limit;
+  const infiniteLimitWallet = economy.getWallet(infiniteLimitJid);
+  assert.equal(infiniteLimitWallet.limitUnlimited, true);
+  assert.equal(infiniteLimitWallet.limitDisplay, UNLIMITED_SYMBOL);
+  assert.equal(infiniteLimitWallet.coinDisplay, '1.250');
+  const infiniteLimitBalanceReply = [];
+  await balanceCommand.execute({
+    economy,
+    senderJid: infiniteLimitJid,
+    reply: async (message) => infiniteLimitBalanceReply.push(message),
+  });
+  assert.match(infiniteLimitBalanceReply[0], /Coin: 1\.250/);
+  assert.match(infiniteLimitBalanceReply[0], /Limit: ∞/);
+  const infiniteLimitShopReply = [];
+  await shopCommand.execute({
+    economy,
+    senderJid: infiniteLimitJid,
+    config: { prefix: '.' },
+    reply: async (message) => infiniteLimitShopReply.push(message),
+  });
+  assert.match(infiniteLimitShopReply[0], /Status Limit kamu: Unlimited \(∞\)/);
+  const infiniteLimitBuyReply = [];
+  await buyCommand.execute({
+    economy,
+    senderJid: infiniteLimitJid,
+    parsed: { args: ['5'] },
+    message: { pushName: 'Premium Limit User' },
+    reply: async (message) => infiniteLimitBuyReply.push(message),
+  });
+  assert.match(infiniteLimitBuyReply[0], /Limit kamu sudah Unlimited \(∞\)/);
+  assert.equal(database.get('SELECT coins FROM users WHERE jid=?', [infiniteLimitJid]).coins, infiniteLimitBefore,
+    'Buying Limit while already unlimited must not debit Coin.');
+  assert.equal(database.get('SELECT bonus_limit FROM economy_wallets WHERE user_jid=?', [infiniteLimitJid]).bonus_limit, infiniteLimitBonusBefore,
+    'Buying Limit while already unlimited must not add finite bonus Limit.');
+
+  const normalBuyerJid = '628999999994@s.whatsapp.net';
+  economy.getWallet(normalBuyerJid);
+  database.exec('UPDATE users SET coins=1250 WHERE jid=?', [normalBuyerJid]);
+  const normalBuyReply = [];
+  await buyCommand.execute({
+    economy,
+    senderJid: normalBuyerJid,
+    parsed: { args: ['5'] },
+    message: { pushName: 'Normal Buyer' },
+    reply: async (message) => normalBuyReply.push(message),
+  });
+  assert.match(normalBuyReply[0], /Saldo Coin: 1\.100/);
+  assert.equal(database.get('SELECT coins FROM users WHERE jid=?', [normalBuyerJid]).coins, 1100,
+    'Normal wallet purchase must debit the configured price atomically.');
+  assert.equal(database.integrityCheck().ok, true,
+    'Unlimited and finite purchase scenarios must preserve SQLite integrity.');
+
+  const profileReply = [];
+  await profileCommand.execute({
+    senderJid: infiniteLimitJid,
+    message: { pushName: 'Premium Limit User' },
+    repositories: {
+      users: repositories.users,
+      commands: { userCommandUsage: () => 0 },
+      settings: { get: () => null },
+    },
+    premium: { getByJid: () => ({ active: true, expires_at: null }), getByNumber: () => null },
+    economy,
+    reply: async (message) => profileReply.push(message),
+  });
+  assert.match(profileReply[0], /Coin\s+: 1\.250/);
+  assert.match(profileReply[0], /Limit\s+: ∞/);
+
   assert.equal(database.integrityCheck().ok, true,
     'Economy regression scenarios must preserve SQLite integrity.');
-  console.log('Economy regression smoke passed: legacy migration preservation, concurrent hourly/daily claims, atomic concurrent transfer fees, redeem max-use, one-time game rewards, wallet/menu/history configuration sync.');
+  console.log('Economy regression smoke passed: legacy preservation, atomic claims/transfers/redeem/game rewards, centralized infinity display, unlimited purchase guards, finite shop debit, and anti-mint transfer protection.');
 } finally {
   if (database) await database.close().catch(() => {});
   await rm(root, { recursive: true, force: true });
