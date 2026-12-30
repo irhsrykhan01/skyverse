@@ -824,10 +824,11 @@ assert(channelCommands.length === 1 && channelCommands[0].name === 'delete', 'Ch
 assert(registry.resolve('h')?.name === 'help', 'Command aliases must resolve to their canonical command.');
 
 for (const required of ['menu', 'help', 'ping', 'info', 'owner', 'balance', 'claim', 'sticker', 'brat', 'bratvid', 'iqc', 'smeme', 'stickerwatermark', 'tomp3', 'tomp4', 'toimg', 'tovideo', 'tovn', 'texttoqr', 'hd', 'removebg', 'warn', 'unwarn', 'delete', 'instagram', 'youtube', 'ytmp3', 'pinterest', 'capcut', 'twitter', 'tictactoe', 'mathquiz']) assert(visibleNames.has(required), `Missing visible command: ${required}`);
-for (const removed of ['a2uitest', 'add', 'warnings', 'ytmp4', 'mediafire']) {
+for (const removed of ['a2uitest', 'warnings', 'ytmp4', 'mediafire']) {
   assert(!visibleNames.has(removed), `Removed command is still visible: ${removed}`);
   assert(registry.resolve(removed) === undefined, `Removed command is still resolvable: ${removed}`);
 }
+assert(visibleNames.has('add') && registry.resolve('add')?.category === 'admin', 'Stage 4 group add command must be visible in the admin category.');
 for (const command of visibleCommands) {
   assert(typeof command.execute === 'function', `Command ${command.name} has no execute().`);
   assert(['owner', 'admin', 'premium', 'npc'].includes(command.access), `Invalid access group: ${command.name}`);

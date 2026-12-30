@@ -204,15 +204,15 @@ try {
   assert.ok(sent.at(-1).payload.text.includes('tidak ditemukan'));
 
   const visible = registry.all({ includeHidden: false });
-  assert.equal(visible.length, 135, 'Total Command must be exactly 135.');
+  assert.equal(visible.length, 145, 'Total Command must be exactly 135.');
   for (const name of ['ban','unban','afklist','changelog','report','request','chinfo']) assert.ok(registry.resolve(name), 'Missing .' + name);
   const expected = { owner: ['ban','unban'], general: ['afklist','changelog','report','request'], system: ['chinfo'] };
   for (const [category,names] of Object.entries(expected)) {
     const actual = visible.filter((item)=>item.category===category && names.includes(item.name)).map((item)=>item.name);
     assert.deepEqual(actual,names);
   }
-  assert.equal(new Set(visible.map((item)=>item.name)).size, 135);
-  console.log('Stage 3 owner/general/system smoke tests passed: ban gate, AFK reuse, changelog, feedback cooldowns, newsletter metadata, and 135 commands.');
+  assert.equal(new Set(visible.map((item)=>item.name)).size, 145);
+  console.log('Stage 3 owner/general/system smoke tests passed: ban gate, AFK reuse, changelog, feedback cooldowns, newsletter metadata, and 145 commands.');
 } finally {
   await database?.close?.();
   await rm(root, { recursive: true, force: true });
