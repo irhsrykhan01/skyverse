@@ -158,7 +158,7 @@ try {
   database.exec('UPDATE stage2_sessions SET state_json=? WHERE chat_id=?', [JSON.stringify(state), group]);
   await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p2, senderPhoneJid: p2, text: 'hujan dua', isGroup: true, repositories, database });
   state = JSON.parse(database.get('SELECT state_json FROM stage2_sessions WHERE chat_id=?', [group]).state_json);
-  assert.equal(state.lives[p2], 1, 'Multi-word text must not be treated as a Sambung Kata turn.');
+  assert.equal(state.lives[p2], 2, 'Multi-word text must not be treated as a Sambung Kata turn or consume a life.');
   await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p3, senderPhoneJid: p3, text: 'hujan', isGroup: true, repositories, database });
   state = JSON.parse(database.get('SELECT state_json FROM stage2_sessions WHERE chat_id=?', [group]).state_json);
   assert.equal(state.words, 5, 'A non-current player cannot hijack the turn.');
