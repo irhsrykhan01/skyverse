@@ -514,6 +514,16 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     groupMessages.set(jid, messages);
     return cached;
   }
+  function removeCachedGroupMessage(chatId, messageId) {
+    const cache = groupMessages.get(chatId);
+    const entry = cache?.get(messageId);
+    if (!entry) return false;
+    cache.delete(messageId);
+    groupMessageCacheBytes = Math.max(0, groupMessageCacheBytes - (entry.bytes ?? 0));
+    if (!cache.size) groupMessages.delete(chatId);
+    return true;
+  }
+
   async function safeReact(context, emoji) { try { await context.react(emoji); } catch (error) { logger.debug('Progress reaction failed', { emoji, error: error?.message ?? String(error) }); } }
   async function handleAfkState(socket, message, chatId, senderJid, senderPhoneJid = null) {
     if (!senderJid || !chatId) return;
@@ -1430,9 +1440,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       if (handledDeletes.has(dedupKey)) continue;
       if (isBotInitiatedDelete(jid, id)) {
         handledDeletes.set(dedupKey, Date.now() + 120_000);
-        const removed = groupMessages.get(jid)?.get(id);
-        if (removed) groupMessageCacheBytes = Math.max(0, groupMessageCacheBytes - (removed.bytes ?? 0));
-        groupMessages.get(jid)?.delete(id);
+        removeCachedGroupMessage(jid, id);
         continue;
       }
       const settings = antidelete.get(jid);
@@ -1449,7 +1457,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       const revokerAliases = identityAliases(revoker);
       if (revokerKey.fromMe || [...revokerAliases].some((alias) => botAliases.has(alias))) {
         handledDeletes.set(dedupKey, Date.now() + 120_000);
-        groupMessages.get(jid)?.delete(id);
+        removeCachedGroupMessage(jid, id);
         continue;
       }
       let metadata;
@@ -1460,13 +1468,13 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }
       if (isGroupAdminParticipant(metadata?.participants, ...revokerAliases)) {
         handledDeletes.set(dedupKey, Date.now() + 120_000);
-        groupMessages.get(jid)?.delete(id);
+        removeCachedGroupMessage(jid, id);
         continue;
       }
       const originalSender = cached.senderJid ?? cached.message?.key?.participant ?? null;
       if (!originalSender || !identitiesMatch(revoker, originalSender)) {
         handledDeletes.set(dedupKey, Date.now() + 120_000);
-        groupMessages.get(jid)?.delete(id);
+        removeCachedGroupMessage(jid, id);
         continue;
       }
       handledDeletes.set(dedupKey, Date.now() + 120_000);
@@ -1493,7 +1501,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }
       const removed = groupMessages.get(jid)?.get(id);
       if (removed) groupMessageCacheBytes = Math.max(0, groupMessageCacheBytes - (removed.bytes ?? 0));
-      groupMessages.get(jid)?.delete(id);
+      removeCachedGroupMessage(jid, id);
     }
   }
 
