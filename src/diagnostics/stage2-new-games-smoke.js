@@ -41,9 +41,9 @@ const makeContext = (sender = p1) => ({
 try {
   database = await createDatabase(join(root, 'stage2.sqlite'), logger);
   database.exec("INSERT OR IGNORE INTO schema_migrations(migration_id,applied_at) VALUES('games.schema.v1',?)", [Date.now()]);
-  database.exec("INSERT OR IGNORE INTO schema_migrations(migration_id,applied_at) VALUES('games.schema.v2.word-cache',?)", [Date.now()]);
   migrateEconomySchema(database);
   migrateGameSchema(database);
+  assert.ok(database.get("SELECT 1 FROM schema_migrations WHERE migration_id='games.schema.v2.word-cache'"), 'The test database must pass through the v2 word-cache migration.');
   assert.ok(database.get("SELECT 1 FROM schema_migrations WHERE migration_id='games.schema.v3.stage2-games'"),
     'v2 to v3 forward migration must complete.');
   for (const table of ['stage2_sessions', 'stage2_suit_duels', 'stage2_player_locks', 'suit_pair_limits']) {
