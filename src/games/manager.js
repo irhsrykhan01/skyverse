@@ -1,7 +1,6 @@
 import { createGameQuestion, fetchGameImage } from './providers.js';
 import { ECONOMY_CONFIG } from '../economy/config.js';
 import { resolveUserDisplay } from '../security/user-display.js';
-import { cleanupStage2Timers } from './stage2.js';
 
 export const GAME_LABELS = Object.freeze({
   quiz: 'QUIZ',
@@ -20,7 +19,7 @@ export function cleanupGameTimers() {
   for (const timer of gameExpiryTimers.values()) clearTimeout(timer);
   const count = gameExpiryTimers.size;
   gameExpiryTimers.clear();
-  return count + cleanupStage2Timers();
+  return count;
 }
 
 function clearGameTimer(chatId) {
