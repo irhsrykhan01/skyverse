@@ -115,5 +115,5 @@ export function migrateEconomySchema(database) {
         CREATE INDEX IF NOT EXISTS idx_economy_daily_limits_day ON economy_daily_limits(limit_day);
       `);
     },
-  }  }]);
+  }]);
 }
