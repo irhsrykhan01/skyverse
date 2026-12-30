@@ -37,7 +37,7 @@ export async function submitFeedback(ctx, type) {
       origin = 'Grup: ' + String(metadata?.subject ?? ctx.chatId).replace(/[\r\n]+/g, ' ').slice(0, 100);
     } catch { origin = 'Grup: ' + ctx.chatId; }
   }
-  const name = String(ctx.message?.pushName ?? ctx.user?.push_name ?? 'Pengguna').replace(/[\r\n@]/g, ' ').trim().slice(0, 60) || 'Pengguna';
+  const name = String(ctx.message?.pushName ?? ctx.user?.push_name ?? 'Pengguna').replace(/@[a-z.]+/gi, '[ID]').replace(/[\r\n]/g, ' ').trim().slice(0, 60) || 'Pengguna';
   const heading = type === 'report' ? 'LAPORAN BUG SKYVERSE' : 'REQUEST FITUR SKYVERSE';
   const payload = '*' + heading + '*\n\nPengirim: ' + name + '\nNomor: +' + sender.split('@')[0] + '\nAsal: ' + origin + '\n\nIsi:\n' + validation.text;
   try {
