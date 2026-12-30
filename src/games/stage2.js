@@ -161,7 +161,7 @@ export async function startStage2Game(ctx, game) {
       const session = getSession(db, ctx.chatId);
       if (!session || session.game !== game || session.state.phase !== 'lobby') return;
       if (session.state.players.length < 2) { deleteSession(db, ctx.chatId); return ctx.socket.sendMessage(ctx.chatId, { text: 'Lobby dibatalkan: minimal 2 pemain berbeda.' }); }
-      const next = { ...session.state, phase: 'playing', turn: 0, players: session.state.players.slice(0, 8) };
+      const next = { ...session.state, phase: 'playing', turn: 0, playerCount: session.state.players.length, players: session.state.players.slice(0, 8) };
       for (const player of next.players) next.lives[player] = 2;
       updateSession(db, ctx.chatId, next, Date.now() + 20000);
       await ctx.socket.sendMessage(ctx.chatId, { text: '🚦 Mulai! Giliran @' + next.players[0].split('@')[0] + '. Sambungkan dari huruf *' + next.used.at(-1).at(-1) + '*.', mentions: [next.players[0]] });
@@ -185,9 +185,10 @@ function scheduleWordTurn(socket, db, chatId) {
     const player = state.players[state.turn];
     state.lives[player] -= 1;
     if (state.lives[player] <= 0) state.players.splice(state.turn, 1);
+    else state.turn = (state.turn + 1) % state.players.length;
     if (state.players.length < 2) {
       const winner = state.players[0];
-      const reward = state.words >= 6 ? Math.min(100, 30 + 10 * (state.players.length + 1)) : 0;
+      const reward = state.words >= 6 ? Math.min(100, 30 + 10 * (state.playerCount ?? (state.players.length + 1))) : 0;
       const paid = winner && reward ? creditGame(db, winner, reward, 'game:sambungkata:win') : null;
       deleteSession(db, chatId);
       return socket.sendMessage(chatId, { text: '🏁 Sambung Kata selesai. Pemenang: ' + (winner ?? 'tidak ada') + '. Reward: ' + (paid?.added ?? 0) + ' Coin.' });
@@ -416,13 +417,14 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
     if (!/^[a-z]{3,}$/.test(word) || word[0] !== previous.at(-1) || state.used.includes(word) || !dictionary.has(word)) {
       state.lives[sender] -= 1;
       if (state.lives[sender] <= 0) state.players.splice(state.turn, 1);
+      else state.turn = (state.turn + 1) % state.players.length;
     } else {
       state.used.push(word); state.words += 1;
       state.turn = (state.turn + 1) % state.players.length;
     }
     if (state.players.length < 2) {
       const winner = state.players[0];
-      const reward = state.words >= 6 ? Math.min(100, 30 + 10 * state.players.length) : 0;
+      const reward = state.words >= 6 ? Math.min(100, 30 + 10 * (state.playerCount ?? state.players.length)) : 0;
       const paid = winner && reward ? creditGame(db, winner, reward, 'game:sambungkata:win') : null;
       deleteSession(db, chatId);
       await socket.sendMessage(chatId, { text: '🏁 Sambung Kata selesai. Pemenang: ' + (winner ?? 'tidak ada') + '. Reward: ' + (paid?.added ?? 0) + ' Coin.' });
