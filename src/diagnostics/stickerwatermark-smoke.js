@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { getAudioStickerParts } from '../commands/sticker/stickerwatermark.js';
 import { createRecentMessageCache, unwrapWhatsAppMessage, isViewOnceWhatsAppMessage } from '../platform/whatsapp/message-cache.js';
+import { resendCachedWhatsAppMessage } from '../message/antidelete-resend.js';
 
 const visual = {
   mediaKey: Buffer.from('visual-media-key'),
@@ -157,4 +158,129 @@ assert.equal(boundedCache.remember(expiringMessage), true, 'Small cacheable entr
 await new Promise((resolve) => setTimeout(resolve, 10));
 assert.equal(boundedCache.get(expiringMessage.key), undefined, 'Entries must expire after their configured TTL.');
 
-console.log('Sticker watermark smoke tests passed: sound payload detection, outbound message caching, bounded cache, TTL, and View Once unwrap.');
+
+function makeResendSocket() {
+  return {
+    sent: [],
+    relayed: [],
+    async sendMessage(jid, payload) { this.sent.push({ jid, payload }); return { key: { id: 'sent' } }; },
+    async relayMessage(jid, message, options) { this.relayed.push({ jid, message, options }); return { key: { id: 'relayed' } }; },
+  };
+}
+const downloadBuffer = async () => Buffer.from('media-buffer');
+const destination = '120363000000000000@g.us';
+
+const multilineSocket = makeResendSocket();
+const multilineText = 'baris pertama\nbaris kedua\n\nbaris keempat';
+const multilineResult = await resendCachedWhatsAppMessage({
+  socket: multilineSocket,
+  destination,
+  cached: { message: { key: { id: 'TEXT' }, message: { conversation: multilineText } } },
+});
+assert.equal(multilineResult.sent, true, 'Text messages must be resent.');
+assert.equal(multilineSocket.sent[0].payload.text, multilineText, 'Text resend must preserve exact newlines.');
+
+const imageSocket = makeResendSocket();
+const imageResult = await resendCachedWhatsAppMessage({
+  socket: imageSocket,
+  destination,
+  cached: { message: { key: { id: 'IMAGE' }, message: { imageMessage: { mimetype: 'image/jpeg', caption: 'caption image' } } } },
+  downloadMedia: downloadBuffer,
+});
+assert.equal(imageResult.sent, true, 'Image messages must be resent.');
+assert.equal(imageSocket.sent[0].payload.mimetype, 'image/jpeg', 'Image MIME type must be preserved.');
+assert.equal(imageSocket.sent[0].payload.caption, 'caption image', 'Image caption must be preserved.');
+
+const gifSocket = makeResendSocket();
+await resendCachedWhatsAppMessage({
+  socket: gifSocket,
+  destination,
+  cached: { message: { key: { id: 'GIF' }, message: { videoMessage: { mimetype: 'video/mp4', caption: 'animated', gifPlayback: true } } } },
+  downloadMedia: downloadBuffer,
+});
+assert.equal(gifSocket.sent[0].payload.gifPlayback, true, 'GIF playback metadata must be preserved.');
+
+const ptvSocket = makeResendSocket();
+await resendCachedWhatsAppMessage({
+  socket: ptvSocket,
+  destination,
+  cached: { message: { key: { id: 'PTV' }, message: { ptvMessage: { mimetype: 'video/mp4' } } } },
+  downloadMedia: downloadBuffer,
+});
+assert.equal(ptvSocket.sent[0].payload.ptv, true, 'Video note messages must retain PTV mode.');
+
+const voiceSocket = makeResendSocket();
+const voiceResult = await resendCachedWhatsAppMessage({
+  socket: voiceSocket,
+  destination,
+  cached: {
+    isViewOnce: true,
+    message: { key: { id: 'VOICE-ONCE' }, message: { viewOnceMessageV2: { message: { audioMessage: {
+      mimetype: 'audio/ogg; codecs=opus', ptt: true, seconds: 4, waveform: Buffer.from([1, 2, 3]),
+    } } } } },
+  },
+  downloadMedia: downloadBuffer,
+});
+assert.equal(voiceResult.sent, true, 'View Once voice notes must be resent when a safe View Once payload can be built.');
+assert.equal(voiceSocket.sent[0].payload.viewOnce, true, 'View Once audio must never be resent as permanent media.');
+assert.equal(voiceSocket.sent[0].payload.ptt, true, 'Voice note PTT flag must be preserved.');
+assert.equal(voiceSocket.sent[0].payload.seconds, 4, 'Voice note duration must be preserved.');
+assert.deepEqual(voiceSocket.sent[0].payload.waveform, Buffer.from([1, 2, 3]), 'Voice note waveform must be preserved.');
+
+const failedViewOnceSocket = makeResendSocket();
+const failedViewOnce = await resendCachedWhatsAppMessage({
+  socket: failedViewOnceSocket,
+  destination,
+  cached: { isViewOnce: true, message: { key: { id: 'VIEW-ONCE-FAIL' }, message: { imageMessage: { viewOnce: true, mimetype: 'image/jpeg' } } } },
+  downloadMedia: async () => { throw new Error('media unavailable'); },
+});
+assert.equal(failedViewOnce.sent, false, 'A failed View Once media recovery must report failure.');
+assert.equal(failedViewOnceSocket.sent.length, 0, 'Failed View Once recovery must not send permanent media.');
+assert.equal(failedViewOnceSocket.relayed.length, 0, 'Failed View Once media recovery must not relay a permanent fallback.');
+
+const documentSocket = makeResendSocket();
+await resendCachedWhatsAppMessage({
+  socket: documentSocket,
+  destination,
+  cached: { message: { key: { id: 'DOCUMENT' }, message: { documentWithCaptionMessage: { message: { documentMessage: {
+    mimetype: 'application/pdf', fileName: 'report.pdf', caption: 'document caption',
+  } } } } } },
+  downloadMedia: downloadBuffer,
+});
+assert.equal(documentSocket.sent[0].payload.fileName, 'report.pdf', 'Document filename must be preserved.');
+assert.equal(documentSocket.sent[0].payload.caption, 'document caption', 'Document caption must be preserved.');
+
+for (const [name, payload] of [
+  ['sticker', { stickerMessage: { mimetype: 'image/webp', isAnimated: true } }],
+  ['sound sticker', { audioStickerMessage: { message: { stickerMessage: {}, audioMessage: { ptt: true } } }],
+  ['contact', { contactMessage: { displayName: 'Test', vcard: 'BEGIN:VCARD\\nEND:VCARD' } }],
+  ['contacts array', { contactsArrayMessage: { contacts: [] } }],
+  ['location', { locationMessage: { degreesLatitude: -6, degreesLongitude: 106, name: 'Place' } }],
+  ['live location', { liveLocationMessage: { degreesLatitude: -6, degreesLongitude: 106 } }],
+  ['poll v1', { pollCreationMessage: { name: 'Question', options: [{ optionName: 'A' }, { optionName: 'B' }] } }],
+  ['poll v2', { pollCreationMessageV2: { name: 'Question', options: [] } }],
+  ['poll v3', { pollCreationMessageV3: { name: 'Question', options: [] } }],
+  ['album', { albumMessage: { items: [] } }],
+  ['interactive', { interactiveMessage: { body: { text: 'Interactive' } } }],
+]) {
+  const relaySocket = makeResendSocket();
+  const result = await resendCachedWhatsAppMessage({
+    socket: relaySocket,
+    destination,
+    cached: { message: { key: { id: name }, message: payload } },
+  });
+  assert.equal(result.sent, true, name + ' must be relayed as its original native payload.');
+  assert.equal(relaySocket.relayed.length, 1, name + ' must use raw relay to preserve the original payload.');
+}
+
+const viewOnceDocumentSocket = makeResendSocket();
+const viewOnceDocument = await resendCachedWhatsAppMessage({
+  socket: viewOnceDocumentSocket,
+  destination,
+  cached: { isViewOnce: true, message: { key: { id: 'VO-DOCUMENT' }, message: { documentMessage: { fileName: 'secret.pdf' } } } },
+  downloadMedia: downloadBuffer,
+});
+assert.equal(viewOnceDocument.sent, false, 'Unsupported View Once document must fail closed.');
+assert.equal(viewOnceDocumentSocket.sent.length, 0, 'Unsupported View Once document must not become a permanent file.');
+
+console.log('Anti-delete resend smoke tests passed: multiline text, image/video/audio/document, View Once privacy, stickers, contacts, locations, polls, albums, and interactive fallback.');
