@@ -839,7 +839,7 @@ for (const name of ['tiktok', 'youtube', 'instagram', 'facebook', 'pinterest', '
   assert(registry.resolve(name)?.limitCost === 1, `Heavy command ${name} must consume one daily limit.`);
 }
 assert(registry.resolve('bomb')?.limitCost === 0, 'Bomb must keep its existing in-command limit consumption without double charging.');
-assert(registry.resolve('qc') === undefined, 'Disabled command qc is still resolvable.');
+assert(registry.resolve('qc')?.name === 'qc', 'QC sticker command must be enabled and resolvable.');
 assert(registry.resolve('bratvid')?.name === 'bratvid', 'Rebuilt bratvid command is not enabled.');
 const mediaMenuCommands = registry.byCategory().get('sticker-media') ?? [];
 assert(['toimg', 'tomp3', 'tomp4', 'tonote', 'tovideo', 'tovn'].every((name) => mediaMenuCommands.some((item) => item.name === name)), 'Media conversion commands must appear under the Media Tools menu.');

@@ -77,12 +77,12 @@ try {
   const gameNames = gameCommands.map((command) => command.name);
   assert.deepEqual(gameNames, [...gameNames].sort((left, right) => left.localeCompare(right)), 'GAMES commands must remain alphabetically sorted in the existing category.');
   assert.equal(commandRegistry.byCategory().has('games'), true, 'Use the existing GAMES category.');
-  assert.equal(commands.length, 152, 'Total Command must be exactly 152 after Stage 4 registration.');
+  assert.equal(commands.length, 156, 'Total Command must be exactly 156 after Stage 4 registration.');
   for (const name of ['caklontong', 'family100', 'sambungkata', 'suit']) {
     assert.ok(commandRegistry.resolve(name), 'Missing main command .' + name);
   }
   assert.equal(gameCommands.filter((command) => ['caklontong', 'family100', 'sambungkata', 'suit'].includes(command.name)).length, 4);
-  assert.equal(new Set(commands.map((command) => command.name)).size, 152);
+  assert.equal(new Set(commands.map((command) => command.name)).size, 156);
 
   const repos = createRepositories(database);
   economy = new EconomyManager({ repositories: repos, database, config: { ownerNumber: '628999999999' } });
