@@ -165,6 +165,8 @@ try {
   assert.equal(database.get('SELECT COUNT(*) AS count FROM stage2_player_locks WHERE duel_id=?', [duel.duel_id]).count, 2,
     'A duel must atomically lock both players.');
   await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p2, senderPhoneJid: p2, text: '.suit terima', isGroup: true, repositories, database });
+  assert.equal(economy.getCoins(p1), beforeSuit - 25, 'Player one stake must be escrowed on acceptance.');
+  assert.equal(economy.getCoins(p2), 975, 'Player two stake must be escrowed on acceptance.');
   await handleStage2Message({ socket, message: { key: { remoteJid: p1 } }, chatId: p1, senderJid: lid1, senderPhoneJid: p1, text: 'batu', isGroup: false, repositories, database });
   await handleStage2Message({ socket, message: { key: { remoteJid: p2 } }, chatId: p2, senderJid: p2, senderPhoneJid: p2, text: 'gunting', isGroup: false, repositories, database });
   assert.equal(economy.getCoins(p1), beforeSuit + 23, 'Winner must receive 2x stake less the 10% coin sink.');
