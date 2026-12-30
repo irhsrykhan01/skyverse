@@ -122,21 +122,34 @@ const rawMentionTemplate = /@\$\{[^}\n]{0,180}\.split\(['"]@['"]\)\[0\]/g;
 const rawMentionConcat = /['"]@['"]\s*\+\s*[^;\n]{0,180}\.split\(['"]@['"]\)\[0\]/g;
 const rawLidText = /['"`]@\d{10,16}['"`]/g;
 
-for (const root of ['commands', 'message', 'security']) {
-  for (const path of await walk(join(sourceRoot, root))) {
-    const source = await readFile(path, 'utf8');
-    scanned.push(relative(projectRoot, path));
-    for (const [pattern, label] of [
-      [rawMentionTemplate, 'raw @jid template display'],
-      [rawMentionConcat, 'raw @jid concatenated display'],
-      [rawLidText, 'literal raw LID/number display'],
-    ]) {
-      pattern.lastIndex = 0;
-      let match;
-      while ((match = pattern.exec(source))) {
-        const line = source.slice(0, match.index).split('\n').length;
-        violations.push(relative(projectRoot, path) + ':' + line + ' ' + label);
-      }
+for (const path of await walk(sourceRoot)) {
+  const sourcePath = relative(sourceRoot, path);
+  if (sourcePath.startsWith('diagnostics/')) continue;
+  const source = await readFile(path, 'utf8');
+  scanned.push(relative(projectRoot, path));
+  for (const [pattern, label] of [
+    [rawMentionTemplate, 'raw @jid template display'],
+    [rawMentionConcat, 'raw @jid concatenated display'],
+  ]) {
+    pattern.lastIndex = 0;
+    let match;
+    while ((match = pattern.exec(source))) {
+      const line = source.slice(0, match.index).split('\n').length;
+      violations.push(relative(projectRoot, path) + ':' + line + ' ' + label);
+    }
+  }
+  rawLidText.lastIndex = 0;
+  let lidMatch;
+  while ((lidMatch = rawLidText.exec(source))) {
+    const lineStart = source.lastIndexOf('\n', lidMatch.index) + 1;
+    const lineEnd = source.indexOf('\n', lidMatch.index);
+    const lineText = source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd);
+    const isNumericJid = /^['"`]@\d{10,16}['"`]$/i.test(lidMatch[0]);
+    const isUserFacingLid = /(?:text|caption|reply|sendMessage|push)/i.test(lineText)
+      && !/(?:endsWith|includes|RegExp|\.test\()/i.test(lineText);
+    if (isNumericJid || isUserFacingLid) {
+      const line = source.slice(0, lidMatch.index).split('\n').length;
+      violations.push(relative(projectRoot, path) + ':' + line + ' literal raw LID/number display');
     }
   }
 }
