@@ -418,12 +418,16 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
     return true;
   }
   if (session.game === 'sambungkata' && state.phase === 'playing') {
-    if (!/^[a-z]{3,}$/.test(raw)) return false;
+    if (!/^[A-Za-z]{3,}$/.test(raw)) return false;
     if (sender !== state.players[state.turn]) return true;
     const word = raw;
     const dictionary = await getDictionary();
     const previous = state.used.at(-1);
-    const valid = Boolean(previous) && word[0] === previous.at(-1) && !state.used.includes(word) && dictionary.has(word);
+    const formatValid = /^[a-z]{3,}$/.test(word);
+    const startsCorrectly = formatValid && Boolean(previous) && word[0] === previous.at(-1);
+    const unused = startsCorrectly && !state.used.includes(word);
+    const inDictionary = unused && dictionary.has(word);
+    const valid = formatValid && startsCorrectly && unused && inDictionary;
     if (!valid) {
       state.lives[sender] -= 1;
       if (state.lives[sender] <= 0) state.players.splice(state.turn, 1);
