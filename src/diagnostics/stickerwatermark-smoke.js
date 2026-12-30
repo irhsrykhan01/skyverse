@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { getAudioStickerParts } from '../commands/sticker/stickerwatermark.js';
-import { createRecentMessageCache } from '../platform/whatsapp/message-cache.js';
+import { createRecentMessageCache, unwrapWhatsAppMessage, isViewOnceWhatsAppMessage } from '../platform/whatsapp/message-cache.js';
 
 const visual = {
   mediaKey: Buffer.from('visual-media-key'),
@@ -116,4 +116,45 @@ assert.equal(
   'The sound marker must survive an incomplete content payload so .swm can refuse a silent downgrade.',
 );
 
-console.log('Sticker watermark smoke tests passed: sound payload detection, outbound message caching, and fail-closed handling.');
+const wrappedViewOnce = {
+  message: {
+    ephemeralMessage: {
+      message: {
+        viewOnceMessageV2Extension: {
+          message: { imageMessage: { viewOnce: true, caption: 'secret caption' } },
+        },
+      },
+    },
+  },
+};
+assert.deepEqual(
+  unwrapWhatsAppMessage(wrappedViewOnce),
+  { imageMessage: { viewOnce: true, caption: 'secret caption' } },
+  'The shared unwrap helper must unwrap nested ephemeral and View Once Extension containers.',
+);
+assert.equal(isViewOnceWhatsAppMessage(wrappedViewOnce), true, 'View Once wrapper metadata must be preserved.');
+assert.equal(
+  isViewOnceWhatsAppMessage({ message: { audioMessage: { viewOnce: true, ptt: true } } }),
+  true,
+  'Audio voice notes with the viewOnce property must be detected.',
+);
+
+const boundedCache = createRecentMessageCache({ maxEntries: 4, maxBytes: 256, maxEntryBytes: 64, ttlMs: 5 });
+assert.equal(
+  boundedCache.remember({
+    key: { remoteJid: '120363000000000000@g.us', id: 'TOO-LARGE' },
+    message: { audioStickerMessage: { media: Buffer.alloc(512) } },
+  }),
+  false,
+  'Oversized entries must be rejected before they consume the bounded cache.',
+);
+assert.equal(boundedCache.bytes, 0, 'Rejected oversized entries must not increase cache byte accounting.');
+const expiringMessage = {
+  key: { remoteJid: '120363000000000000@g.us', id: 'EXPIRES' },
+  message: { audioStickerMessage: { audioMessage: { mimetype: 'audio/ogg' } } },
+};
+assert.equal(boundedCache.remember(expiringMessage), true, 'Small cacheable entries must be accepted.');
+await new Promise((resolve) => setTimeout(resolve, 10));
+assert.equal(boundedCache.get(expiringMessage.key), undefined, 'Entries must expire after their configured TTL.');
+
+console.log('Sticker watermark smoke tests passed: sound payload detection, outbound message caching, bounded cache, TTL, and View Once unwrap.');
