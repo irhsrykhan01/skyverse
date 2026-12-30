@@ -272,7 +272,7 @@ export async function settleStage2Duel(socket, db, duelId) {
         const payout = gross - tax;
         if (Number.isSafeInteger(balance) && Number.isSafeInteger(balance + payout)) {
           db.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [balance + payout, Date.now(), winner]);
-          db.exec("INSERT INTO economy_transactions(user_jid,type,amount,balance_after,reason,created_at) VALUES(?,'credit',?,?,?,?)", [winner, payout, balance + payout, 'game:suit:payout', Date.now()]);
+          db.exec("INSERT INTO economy_transactions(user_jid,type,amount,balance_after,reason,created_at) VALUES(?,'credit',?,?,?,?)", [winner, gross, balance + gross, 'game:suit:payout:gross', Date.now()]);
           db.exec("INSERT INTO economy_transactions(user_jid,type,amount,balance_after,reason,created_at) VALUES(?,'debit',?,?,?,?)", [winner, tax, balance + payout, 'game:suit:tax-sink', Date.now()]);
         }
       }
