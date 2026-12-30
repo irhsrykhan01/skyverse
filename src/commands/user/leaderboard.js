@@ -1,3 +1,4 @@
+import { formatCoinDisplay } from '../../economy/config.js';
 import { resolveUserDisplay } from '../../security/user-display.js';
 
 export const command = {
@@ -17,7 +18,7 @@ export const command = {
     const lines = ['🏆 *SKYVERSE COIN LEADERBOARD*'];
     rows.forEach((row, index) => {
       const identity = resolveUserDisplay({ jid: row.jid, user: row, pushName: row.push_name ?? null });
-      const coins = ctx.economy.formatCoinBalance(row.jid, row.coins);
+      const coins = formatCoinDisplay(row.coins, ctx.economy.isCoinUnlimited?.(row.jid) ?? false);
       lines.push((index + 1) + '. ' + identity.label + ' — ' + coins + ' 🪙');
     });
     await ctx.reply(lines.join('\n'), { sendOptions: { mentions: rows.map((row) => row.jid) } });
