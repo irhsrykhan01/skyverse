@@ -36,7 +36,7 @@ import { withTimeout } from '../utils/with-timeout.js';
 import { resolveUserDisplay, formatWhatsAppMention } from '../security/user-display.js';
 import { resendCachedWhatsAppMessage } from './antidelete-resend.js';
 import { startTyping, withTyping, resetTyping } from '../utils/typing-presence.js';
-import { isBanned, canonicalPhoneJid } from '../security/bans.js';
+import { shouldBlockBannedSender } from '../security/bans.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -1149,8 +1149,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     if (!seen.claim(dedupKey)) return;
 
     const senderPhoneJid = resolveSenderPhoneJid(message, senderJid, (jid) => lidToPn.get(jid) ?? null);
-    const canonicalSender = canonicalPhoneJid(senderPhoneJid ?? senderJid, repositories);
-    if (!identity.isOwner(senderPhoneJid || senderJid) && canonicalSender && isBanned(database, canonicalSender)) return;
+    if (shouldBlockBannedSender({ database, senderJid, senderPhoneJid, repositories, identity })) return;
     if (isPrivateChat) {
       const handledStage2Private = await handleStage2Message({
         socket, message, chatId, senderJid, senderPhoneJid,
