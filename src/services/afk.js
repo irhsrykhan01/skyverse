@@ -5,7 +5,7 @@ const KEY = 'user.afk';
 function normalizeJid(value) {
   const raw = String(value ?? '').trim();
   if (!raw.includes('@')) return null;
-  return raw.replace(/:\\d+@/, '@');
+  return raw.replace(/:\d+@/, '@');
 }
 
 function isPhoneJid(value) {
@@ -64,7 +64,7 @@ export function createAfkService(repositories) {
       jid: canonicalJid,
       aliases: [...new Set([canonicalJid, ...aliases])],
       lid: canonicalJid.endsWith('@lid') ? canonicalJid : aliases.find((jid) => jid.endsWith('@lid')) ?? null,
-      pn_jid: isPhoneJid(context?.senderPhoneJid) ? context.senderPhoneJid : aliases.find(isPhoneJid) ?? null,
+      pn_jid: isPhoneJid(normalizeJid(context?.senderPhoneJid)) ? normalizeJid(context.senderPhoneJid) : aliases.find(isPhoneJid) ?? null,
       reason: String(reason).trim() || 'AFK',
       startedAt: Date.now(),
       forwardedCount: 0,
