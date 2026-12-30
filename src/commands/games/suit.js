@@ -26,7 +26,7 @@ export const command = {
     const mentioned = ctx.message?.message?.extendedTextMessage?.contextInfo?.mentionedJid ?? [];
     const target = mentioned.find(Boolean) ?? getReplyTarget(ctx.message);
     if (!target) return ctx.reply('Tag anggota grup atau reply pesan anggota yang ingin ditantang.');
-    const rawStake = ctx.parsed?.args?.[1] ?? '0';
+    const rawStake = [...(ctx.parsed?.args ?? [])].reverse().find((value) => /^\\d+$/.test(String(value))) ?? '0';
     if (!/^\d+$/.test(String(rawStake))) return ctx.reply('Taruhan harus berupa angka 0 atau 25–250 Coin.');
     const stake = Number(rawStake);
     await startSuitChallenge(ctx, target, stake);
