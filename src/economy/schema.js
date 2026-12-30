@@ -108,8 +108,10 @@ export function migrateEconomySchema(database) {
           expires_at INTEGER NOT NULL,
           updated_at INTEGER NOT NULL,
           PRIMARY KEY (user_jid, cooldown_key)
-        );
-        CREATE INDEX IF NOT EXISTS idx_economy_cooldowns_expiry ON economy_cooldowns(expires_at);
+        )
+      `);
+      db.exec('CREATE INDEX IF NOT EXISTS idx_economy_cooldowns_expiry ON economy_cooldowns(expires_at)');
+      db.exec(`
         CREATE TABLE IF NOT EXISTS economy_daily_limits (
           user_jid TEXT NOT NULL,
           limit_key TEXT NOT NULL,
@@ -117,14 +119,16 @@ export function migrateEconomySchema(database) {
           used INTEGER NOT NULL DEFAULT 0 CHECK (used >= 0),
           updated_at INTEGER NOT NULL,
           PRIMARY KEY (user_jid, limit_key, limit_day)
-        );
-        CREATE INDEX IF NOT EXISTS idx_economy_daily_limits_day ON economy_daily_limits(limit_day);
+        )
+      `);
+      db.exec('CREATE INDEX IF NOT EXISTS idx_economy_daily_limits_day ON economy_daily_limits(limit_day)');
+      db.exec(`
         CREATE TABLE IF NOT EXISTS suit_pair_limits (
           user_jid TEXT NOT NULL,
           opponent_jid TEXT NOT NULL,
           last_played_at INTEGER NOT NULL,
           PRIMARY KEY (user_jid, opponent_jid)
-        );
+        )
       `);
     },
   }]);
