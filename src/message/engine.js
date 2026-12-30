@@ -1292,7 +1292,6 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       updateTicTacToeMessage(chatId, sent.key.id);
       scheduleTicTacToeTimeout(chatId, game.lastActionAt);
       return;
-    }
     });
     const gameSessionReply = quotedStanzaId && plainText.trim() && !plainText.startsWith(config.prefix)
       ? isGameSessionReply(repositories, chatId, quotedStanzaId)
@@ -1319,7 +1318,6 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         await socket.sendMessage(chatId, { text: 'Sesi Math Quiz sudah berakhir. Mulai lagi dengan .mathquiz.' }, { quoted: message });
       }
       return;
-    }
     });
     const activeGame = quotedStanzaId ? isBombReply(senderJid, { chatId, stanzaId: quotedStanzaId }) : false;
     const tttReply = isGroupChat && quotedStanzaId
@@ -1390,8 +1388,6 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }, { quoted: message });
       if (!finalResult.result) updateTicTacToeMessage(chatId, sent?.key?.id ?? null);
       return;
-    }
-
     });
 
     if (!plainText.startsWith(config.prefix) && quotedStanzaId && /^\d+$/.test(plainText) && activeGame) return withTyping(socket, chatId, async () => {
@@ -1413,8 +1409,6 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         await socket.sendMessage(chatId, { text: [String(result.selected) + '\uFE0F → 💣', '', 'BOOM!! 💥💥', 'Game selesai!', 'Kali ini belum beruntung. Tidak ada Coin yang diberikan.'].join('\n') }, { quoted: message });
       }
       return;
-    }
-
     });
 
     const parsed = parseIncomingMessage(message, config.prefix);
