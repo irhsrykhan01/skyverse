@@ -1,4 +1,4 @@
-import { getGroupTarget, findGroupParticipant, participantMatchesAny } from './group-target.js';
+import { getGroupTarget, getMentionedJid, findGroupParticipant, participantMatchesAny } from './group-target.js';
 import { canonicalPhoneJid } from '../security/bans.js';
 import { resolveUserDisplay } from '../security/user-display.js';
 import { normalizeMessageContent } from '@whiskeysockets/baileys';
@@ -7,13 +7,20 @@ function numberJid(value, repositories) {
   return canonicalPhoneJid(value, repositories) ?? (String(value ?? '').endsWith('@s.whatsapp.net') ? phoneInput(String(value).split('@')[0]) : null);
 }
 function rawTarget(ctx) {
-  const mentioned = getGroupTarget(ctx.message, ctx.parsed.args);
+  const mentioned = getMentionedJid(ctx.message);
   if (mentioned) return mentioned;
-  const quoted = ctx.message?.message?.extendedTextMessage?.contextInfo?.participant
-    ?? ctx.message?.message?.imageMessage?.contextInfo?.participant;
-  if (quoted) return quoted;
-  const token = String(ctx.parsed.rawArgs ?? '').trim().split(/\s+/)[0];
-  return token || null;
+  const tokens = Array.isArray(ctx.parsed?.args) ? ctx.parsed.args.map(String) : String(ctx.parsed?.rawArgs ?? '').trim().split(/\s+/);
+  let digits = '';
+  for (const token of tokens) {
+    if (/^\d+(m|j|hr|d)$/i.test(token)) break;
+    if (token.includes('@')) return token;
+    const part = token.replace(/\D/g,'');
+    if (!part) break;
+    digits += part;
+    if (digits.length >= 10) break;
+  }
+  if (/^\d{10,15}$/.test(digits)) return digits;
+  return getGroupTarget(ctx.message,ctx.parsed?.args ?? []);
 }
 function phoneInput(value) {
   let digits = String(value ?? '').replace(/\D/g, '');
@@ -115,7 +122,15 @@ async function mute(ctx) {
   const duration = parseDuration(durationToken);
   if (durationToken && !duration) throw new Error('Durasi tidak valid. Gunakan 10m, 2j, 1hr, atau 3d.');
   const reasonParts=[...(ctx.parsed.args ?? [])].map(String);
-  if(reasonParts.length&&( /\d{7,}/.test(reasonParts[0]) || reasonParts[0].includes('@'))) reasonParts.shift();
+  if(reasonParts.length&&reasonParts[0].includes('@')) reasonParts.shift();
+  else {
+    let targetDigits='';
+    while(reasonParts.length&&/^\D*\d[\d\s()+.-]*$/.test(reasonParts[0])&&!/^\d+(m|j|hr|d)$/i.test(reasonParts[0])) {
+      targetDigits+=reasonParts[0].replace(/\D/g,'');
+      reasonParts.shift();
+      if(targetDigits.length>=10) break;
+    }
+  }
   const durationIndex=durationToken?reasonParts.findIndex((item)=>item===String(durationToken)): -1;
   if(durationIndex>=0) reasonParts.splice(durationIndex,1);
   const reason=reasonParts.join(' ').trim()||null;
