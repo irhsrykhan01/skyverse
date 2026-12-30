@@ -99,11 +99,13 @@ async function main() {
   events.length = 0;
   const capped = deferred();
   const cappedTask = withTyping(socket, 'typing-cap@g.us', () => capped.promise, {
-    heartbeatMs: 1_000,
+    heartbeatMs: 10_000,
     maxDurationMs: 1_000,
   });
   await wait(1_100);
   assert.equal(getTypingStats().activeTasks, 0);
+  assert.deepEqual(events.map((event) => event.type), ['composing', 'paused']);
+  await wait(1_100);
   assert.deepEqual(events.map((event) => event.type), ['composing', 'paused']);
   capped.resolve();
   await cappedTask;
