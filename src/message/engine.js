@@ -34,6 +34,7 @@ import { getTicTacToeSessionStats } from '../games/tictactoe.js';
 import { withTimeout } from '../utils/with-timeout.js';
 import { resolveUserDisplay, formatWhatsAppMention } from '../security/user-display.js';
 import { resendCachedWhatsAppMessage } from './antidelete-resend.js';
+import { startTyping, withTyping, resetTyping } from '../utils/typing-presence.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -1077,6 +1078,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
     let slowReactionTimer = null;
     let slowReactionShown = false;
+    let stopCommandTyping = null;
     let payment = null;
     let commandStartedAt = null;
     try {
@@ -1106,6 +1108,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       slowReactionTimer = setTimeout(async () => { slowReactionShown = true; await safeReact(context, '⏳'); }, slowCommandDelay);
       commandStartedAt = Date.now();
       logger.debug('Command execution started.', { pid: process.pid, chatId, messageId, command: command.name });
+      stopCommandTyping = startTyping(commandSocket, chatId, { isSocketActive: (candidate) => candidate === activeSocket || candidate === socket });
       await command.execute(context);
       if (limitReceipt?.ok && !limitReceiptDelegated) {
         if (!economy.commitLimit(senderJid, limitReceipt)) throw new Error('Limit reservation could not be committed after command execution.');
@@ -1175,7 +1178,10 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         logger.warn('Assistant error explanation failed.', { error: assistantError?.message ?? String(assistantError) });
       });
       }
-    } finally { if (slowReactionTimer) clearTimeout(slowReactionTimer); }
+    } finally {
+      if (slowReactionTimer) clearTimeout(slowReactionTimer);
+      stopCommandTyping?.();
+    }
       })();
       return assistantResult;
     }
