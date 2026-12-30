@@ -1,7 +1,7 @@
 import { extractInviteCode } from '../../services/newsletter.js';
 
 function normalizeMetadata(value, fallbackId) {
-  const data = value?.newsletterMetadata ?? value?.metadata ?? value ?? {};
+  const data = value?.newsletterMetadata ?? value?.metadata ?? value?.data ?? value?.result ?? value ?? {};
   const thread = data.thread_metadata ?? data.threadMetadata ?? {};
   return {
     id: data.id ?? fallbackId ?? '-',
@@ -42,7 +42,7 @@ export const command = {
         'Nama: ' + String(metadata.name || '-'),
         'ID: ' + String(metadata.id || '-'),
         'Pengikut: ' + String(metadata.subscribers ?? '-'),
-        'Deskripsi: ' + String(metadata.description || '-').replace(/[\r\n]+/g, ' ').slice(0, 500),
+        'Deskripsi: ' + String(metadata.description || '-').replace(/@[a-z.]+/gi, '[ID]').replace(/[\r\n]+/g, ' ').slice(0, 500),
         'Verifikasi/State: ' + String(metadata.verification || '-'),
       ];
       await ctx.reply(lines.join('\n'));
