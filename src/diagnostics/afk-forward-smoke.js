@@ -100,14 +100,14 @@ try {
       return { key: { id: 'mock-message-' + sent.length } };
     },
   };
-  const header = '📩 PESAN SAAT KAMU AFK\\nDari: Pengirim Tes\\nGrup: Grup Smoke\\nWaktu: 30 Des 2026 09.00 WIB';
-  const multiline = 'Baris pertama\\nBaris kedua\\n\\nBaris keempat';
+  const header = '📩 PESAN SAAT KAMU AFK\nDari: Pengirim Tes\nGrup: Grup Smoke\nWaktu: 30 Des 2026 09.00 WIB';
+  const multiline = 'Baris pertama\nBaris kedua\n\nBaris keempat';
   assert.equal(await deliverAfkForward({
     socket: mockSocket, phoneJid: pn, header, summary: multiline,
   }), true);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].destination, pn);
-  assert.equal(sent[0].payload.text, header + '\\n\\n' + multiline,
+  assert.equal(sent[0].payload.text, header + '\n\n' + multiline,
     'The PM text must preserve the full multiline body without escaped slash-n text.');
 
   sent.length = 0;
