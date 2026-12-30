@@ -41,10 +41,16 @@ const makeContext = (sender = p1) => ({
 try {
   database = await createDatabase(join(root, 'stage2.sqlite'), logger);
   migrateEconomySchema(database);
+  const legacyPair = ['628700000001@s.whatsapp.net', '628700000002@s.whatsapp.net'];
+  database.exec('INSERT INTO suit_pair_limits(user_jid,opponent_jid,last_played_at) VALUES(?,?,?)', [...legacyPair, Date.now()]);
   migrateGameSchema(database);
   assert.ok(database.get("SELECT 1 FROM schema_migrations WHERE migration_id='games.schema.v2.word-cache'"), 'The test database must pass through the v2 word-cache migration.');
   assert.ok(database.get("SELECT 1 FROM schema_migrations WHERE migration_id='games.schema.v3.stage2-games'"),
     'v2 to v3 forward migration must complete.');
+  assert.ok(database.get('SELECT 1 FROM suit_pair_limits WHERE user_jid=? AND opponent_jid=?', legacyPair),
+    'Existing economy Suit pair history must survive the Stage 2 schema upgrade.');
+  const pairColumns = new Set(database.all('PRAGMA table_info(suit_pair_limits)').map((column) => column.name));
+  assert.ok(pairColumns.has('day_wib') && pairColumns.has('duel_count'), 'Stage 2 pair limit columns must be added to the existing table.');
   for (const table of ['stage2_sessions', 'stage2_suit_duels', 'stage2_player_locks', 'suit_pair_limits']) {
     assert.equal(database.get("SELECT name FROM sqlite_master WHERE type='table' AND name=?", [table])?.name, table);
   }
@@ -187,8 +193,8 @@ try {
   await handleStage2Message({ socket, message: { key: { remoteJid: p2 } }, chatId: p2, senderJid: p2, senderPhoneJid: p2, text: 'gunting', isGroup: false, repositories, database });
   assert.equal(economy.getCoins(p1), beforeSuit + 23, 'Winner must receive 2x stake less the 10% coin sink.');
   assert.equal(database.get("SELECT amount FROM economy_transactions WHERE reason='game:suit:tax-sink' ORDER BY created_at DESC LIMIT 1").amount, 2, 'Ten percent of stake must be recorded as coin sink.');
-  assert.equal(database.get('SELECT COUNT(*) AS count FROM suit_pair_limits').count, 1);
-  assert.equal(database.get('SELECT duel_count FROM suit_pair_limits').duel_count, 1);
+  assert.equal(database.get('SELECT COUNT(*) AS count FROM suit_pair_limits WHERE user_jid=? AND opponent_jid=?', [p1, p2]).count, 1);
+  assert.equal(database.get('SELECT duel_count FROM suit_pair_limits WHERE user_jid=? AND opponent_jid=?', [p1, p2]).duel_count, 1);
   assert.equal(database.get('SELECT COUNT(*) AS count FROM stage2_player_locks').count, 0,
     'Finished duel must release player locks.');
 
@@ -202,7 +208,7 @@ try {
   }
   assert.equal(economy.getCoins(p1), afterWinP1, 'Tie rounds must refund player one completely.');
   assert.equal(economy.getCoins(p2), afterWinP2, 'Tie rounds must refund player two completely.');
-  assert.equal(database.get('SELECT duel_count FROM suit_pair_limits').duel_count, 5);
+  assert.equal(database.get('SELECT duel_count FROM suit_pair_limits WHERE user_jid=? AND opponent_jid=?', [p1, p2]).duel_count, 5);
   await startSuitChallenge(suitContext, p2, 25);
   await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p2, senderPhoneJid: p2, text: '.suit terima', isGroup: true, repositories, database });
   assert.equal(database.get("SELECT COUNT(*) AS count FROM stage2_suit_duels WHERE status='choosing'").count, 0,
