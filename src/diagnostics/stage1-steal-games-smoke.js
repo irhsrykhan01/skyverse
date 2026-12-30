@@ -17,6 +17,10 @@ try {
   database = await createDatabase(join(root, 'stage1.sqlite'), {
     info() {}, debug() {}, warn() {}, error() {},
   });
+  database.exec(
+    "INSERT OR IGNORE INTO schema_migrations(migration_id,applied_at) VALUES('economy.schema.v5.game-rules',?)",
+    [Date.now()],
+  );
   migrateEconomySchema(database);
   migrateGameSchema(database);
   for (const table of ['economy_cooldowns', 'economy_daily_limits', 'suit_pair_limits', 'game_words_cache']) {
