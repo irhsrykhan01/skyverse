@@ -254,7 +254,8 @@ try {
       'skyverse-sound-sticker': true,
     },
   });
-  const staticUserStickerSource = await addExif(await readFile(framePaths[0]), {
+  const rawStaticUserStickerSource = await readFile(framePaths[0]);
+  const staticUserStickerSource = await addExif(rawStaticUserStickerSource, {
     packname: 'User source pack',
     author: 'User source author',
     metadata: { 'sticker-pack-id': 'user-static-id', 'custom-user-field': 'preserve-static' },
@@ -266,12 +267,17 @@ try {
     metadata: { 'sticker-pack-id': 'user-animated-id', 'custom-user-field': 'preserve-animation' },
   });
   const originalPath = process.env.PATH;
+  let rawStaticUserWatermarked;
   let staticUserWatermarked;
   let userAnimatedWatermarked;
   let skyVerseWatermarked;
   let smallWatermarked;
   try {
     process.env.PATH = directory;
+    rawStaticUserWatermarked = await rewriteStickerExif(rawStaticUserStickerSource, {
+      packname: 'Raw user static updated',
+      author: 'Raw user static author',
+    });
     staticUserWatermarked = await rewriteStickerExif(staticUserStickerSource, {
       packname: 'User static updated',
       author: 'User static author',
@@ -292,6 +298,14 @@ try {
     if (originalPath === undefined) delete process.env.PATH;
     else process.env.PATH = originalPath;
   }
+  assert.ok(rawStaticUserWatermarked.length > 20, 'User static WebP without EXIF/VP8X must be watermarked with no anim_dump in PATH.');
+  assert.equal((await readStickerMetadata(rawStaticUserWatermarked))['sticker-pack-name'], 'Raw user static updated');
+  assert.ok(getChunkPayloads(rawStaticUserWatermarked, 'VP8X').length === 1,
+    'A static WebP without VP8X must receive one extended header for EXIF metadata.');
+  assert.deepEqual(getChunkPayloads(rawStaticUserStickerSource, 'VP8 '), getChunkPayloads(rawStaticUserWatermarked, 'VP8 '),
+    'Lossy static image payload must remain byte-identical after EXIF replacement.');
+  assert.deepEqual(getChunkPayloads(rawStaticUserStickerSource, 'VP8L'), getChunkPayloads(rawStaticUserWatermarked, 'VP8L'),
+    'Lossless static image payload must remain byte-identical after EXIF replacement.');
   assert.ok(staticUserWatermarked.length > 20, 'User-created static WebP must be watermarked with no anim_dump in PATH.');
   assert.equal((await readStickerMetadata(staticUserWatermarked))['sticker-pack-name'], 'User static updated');
   assert.equal((await readStickerMetadata(staticUserWatermarked))['custom-user-field'], 'preserve-static');
