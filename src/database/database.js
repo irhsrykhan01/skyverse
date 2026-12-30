@@ -171,6 +171,20 @@ export async function createDatabase(databasePath, logger) {
       usage_count INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
       PRIMARY KEY (user_jid, command)
     );
+    CREATE TABLE IF NOT EXISTS afk_inbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      afk_user_jid TEXT NOT NULL,
+      session_started_at INTEGER NOT NULL,
+      chat_id TEXT NOT NULL,
+      sender_jid TEXT NOT NULL,
+      sender_name TEXT NOT NULL,
+      group_name TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      reason TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_afk_inbox_session
+      ON afk_inbox (afk_user_jid, session_started_at, id);
     CREATE TABLE IF NOT EXISTS economy_transactions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_jid TEXT NOT NULL,
@@ -226,6 +240,10 @@ export async function createDatabase(databasePath, logger) {
     `);
     database.exec(
       "INSERT OR IGNORE INTO schema_migrations (migration_id, applied_at) VALUES ('core.schema.v1', ?)",
+      [Date.now()],
+    );
+    database.exec(
+      "INSERT OR IGNORE INTO schema_migrations (migration_id, applied_at) VALUES ('afk.inbox.v1', ?)",
       [Date.now()],
     );
     database.exec('COMMIT');
