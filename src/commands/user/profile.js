@@ -31,7 +31,9 @@ export const command = {
       if (afk?.enabled) afkText = `Ya — ${afk.reason || 'AFK'}`;
     } catch {}
 
-    const wallet = user ? ctx.economy.getWallet(target, { pushName: user.push_name ?? null }) : null;
+    const wallet = user && typeof ctx.economy?.getWallet === 'function'
+      ? ctx.economy.getWallet(target, { pushName: user.push_name ?? null })
+      : null;
     const identity = resolveUserDisplay({
       jid: target,
       user,
