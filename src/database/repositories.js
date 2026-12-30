@@ -136,6 +136,57 @@ export function createRepositories(database) {
     );
   }
 
+  function addAfkInbox(entry) {
+    const afkUserJid = String(entry?.afkUserJid ?? '').trim();
+    const sessionStartedAt = Number(entry?.sessionStartedAt);
+    const chatId = String(entry?.chatId ?? '').trim();
+    const senderJid = String(entry?.senderJid ?? '').trim();
+    if (!afkUserJid || !Number.isSafeInteger(sessionStartedAt) || sessionStartedAt <= 0 || !chatId || !senderJid) {
+      throw new TypeError('AFK inbox entry is invalid.');
+    }
+    const now = Number.isFinite(Number(entry.createdAt)) ? Number(entry.createdAt) : Date.now();
+    const clean = (value, max) => String(value ?? '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/g, ' ').slice(0, max);
+    database.transaction(() => {
+      database.exec('DELETE FROM afk_inbox WHERE created_at < ?', [now - 7 * 24 * 60 * 60 * 1000]);
+      database.exec(
+        `INSERT INTO afk_inbox
+          (afk_user_jid, session_started_at, chat_id, sender_jid, sender_name, group_name, summary, reason, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [afkUserJid, sessionStartedAt, chatId, senderJid, clean(entry.senderName, 80) || 'Anggota grup',
+          clean(entry.groupName, 100) || 'Grup', clean(entry.summary, 500) || '[Pesan tidak tersedia]',
+          clean(entry.reason, 200), now],
+      );
+      const overflow = database.all(
+        'SELECT id FROM afk_inbox WHERE afk_user_jid = ? AND session_started_at = ? ORDER BY id DESC LIMIT -1 OFFSET 50',
+        [afkUserJid, sessionStartedAt],
+      );
+      for (const row of overflow) database.exec('DELETE FROM afk_inbox WHERE id = ?', [row.id]);
+    });
+    return true;
+  }
+
+  function listAfkInbox(afkUserJid, sessionStartedAt, limit = 50) {
+    if (!afkUserJid || !Number.isSafeInteger(Number(sessionStartedAt))) return [];
+    return database.all(
+      `SELECT id, afk_user_jid, session_started_at, chat_id, sender_jid, sender_name,
+              group_name, summary, reason, created_at
+       FROM afk_inbox
+       WHERE afk_user_jid = ? AND session_started_at = ?
+       ORDER BY id DESC LIMIT ?`,
+      [afkUserJid, Number(sessionStartedAt), Math.max(1, Math.min(50, Number(limit) || 50))],
+    );
+  }
+
+  function clearAfkInbox(afkUserJid, sessionStartedAt) {
+    if (!afkUserJid || !Number.isSafeInteger(Number(sessionStartedAt))) return 0;
+    const rows = database.all(
+      'SELECT id FROM afk_inbox WHERE afk_user_jid = ? AND session_started_at = ?',
+      [afkUserJid, Number(sessionStartedAt)],
+    );
+    database.exec('DELETE FROM afk_inbox WHERE afk_user_jid = ? AND session_started_at = ?', [afkUserJid, Number(sessionStartedAt)]);
+    return rows.length;
+  }
+
   function stats() {
     return database.all('SELECT command, usage_count FROM command_stats ORDER BY usage_count DESC');
   }
@@ -573,6 +624,7 @@ export function createRepositories(database) {
       history: economyTransactions,
     }),
     settings: Object.freeze({ get: getSetting, set: setSetting }),
+    afkInbox: Object.freeze({ add: addAfkInbox, list: listAfkInbox, clear: clearAfkInbox }),
     games: Object.freeze({
       getSession: getGameSession,
       startSession: startGameSession,
