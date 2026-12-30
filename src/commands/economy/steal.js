@@ -45,7 +45,7 @@ export const command = {
       .filter((jid) => typeof jid === 'string' && jid.endsWith('@lid'))
       .map((lid) => ctx.repositories.users.getPhoneJidByLid?.(lid))
       .find(Boolean);
-    const candidateJids = [participant.id, participant.pn, participant.lid, target, mappedPhone]
+    const candidateJids = [participant.pn, mappedPhone, participant.id, participant.lid, target]
       .filter((jid) => typeof jid === 'string' && jid)
       .map((jid) => jid.replace(/:\\d+@/, '@'));
     const victimJid = candidateJids.find((jid) => ctx.repositories.users.get(jid))
