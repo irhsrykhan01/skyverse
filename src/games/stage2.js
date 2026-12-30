@@ -125,11 +125,11 @@ function finishAndPay(db, chatId, game, winners, baseReward) {
 }
 export async function startStage2Game(ctx, game) {
   if (!ctx.isGroup) return ctx.reply('Game ini hanya tersedia di grup.');
-  if (ctx.repositories.games.getSession(ctx.chatId) || getSession(ctx.repositories.database ?? ctx.database, ctx.chatId)) {
-    return ctx.reply('Masih ada sesi game aktif di grup ini.');
-  }
   const db = ctx.database?.raw ?? ctx.repositories.database ?? ctx.economy?.database;
   if (!db) return ctx.reply('Database game tidak tersedia.');
+  if (ctx.repositories.games.getSession(ctx.chatId) || getSession(db, ctx.chatId)) {
+    return ctx.reply('Masih ada sesi game aktif di grup ini.');
+  }
   const now = Date.now();
   const data = await loadStage2Data();
   if (game === 'caklontong') {
