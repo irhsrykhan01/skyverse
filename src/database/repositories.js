@@ -63,10 +63,10 @@ export function createRepositories(database) {
       `INSERT INTO user_identity_mappings (lid, pn_jid, display_name, updated_at)
        VALUES (?, ?, ?, ?)
        ON CONFLICT(lid) DO UPDATE SET
-         pn_jid = COALESCE(excluded.pn_jid, user_identity_mappings.pn_jid),
+         pn_jid = COALESCE(NULLIF(excluded.pn_jid, ''), user_identity_mappings.pn_jid),
          display_name = COALESCE(excluded.display_name, user_identity_mappings.display_name),
          updated_at = excluded.updated_at`,
-      [normalizedLid, safePn, safeName, Date.now()],
+      [normalizedLid, safePn ?? '', safeName, Date.now()],
     );
     return true;
   }
