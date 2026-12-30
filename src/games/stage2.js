@@ -29,7 +29,7 @@ const canonical = (value, repositories) => {
   if (!raw) return '';
   if (raw.endsWith('@s.whatsapp.net')) return raw;
   if (raw.endsWith('@lid')) { const mapped = repositories?.users?.getPhoneJidByLid?.(raw) ?? repositories?.users?.getIdentityMapping?.(raw)?.pn_jid ?? ''; return String(mapped).endsWith('@s.whatsapp.net') ? mapped : ''; }
-  return raw;
+  return '';
 };
 const timerKey = (kind, id) => kind + ':' + id;
 function schedule(kind, id, ms, callback) {
@@ -208,12 +208,10 @@ export async function startSuitChallenge(ctx, targetJid, stake) {
   const player = canonical(ctx.senderPhoneJid ?? ctx.senderJid, ctx.repositories);
   const target = canonical(targetJid, ctx.repositories);
   if (!player || !target || player === target) return ctx.reply('Target tidak valid atau sama dengan akun sendiri.');
-  if (stake > 0 && (!Number.isSafeInteger(stake) || stake < 25 || stake > 250)) return ctx.reply('Taruhan harus 25–250 Coin, atau 0 untuk mode santai.');
-  if (ctx.economy.isOwnerAccount(player) || (stake > 0 && ctx.economy.isOwnerAccount(target))) return ctx.reply('Owner tidak dapat ikut duel bertaruh.');
+  if (!Number.isSafeInteger(stake) || stake < 0 || (stake !== 0 && (stake < 25 || stake > 250))) return ctx.reply('Taruhan harus 0 untuk mode santai atau 25–250 Coin untuk mode bertaruh.');
+  if (stake > 0 && (ctx.economy.isOwnerAccount(player) || ctx.economy.isOwnerAccount(target))) return ctx.reply('Owner tidak dapat ikut duel bertaruh.');
   if (ctx.economy.getCoins(player) < stake || ctx.economy.getCoins(target) < stake) return ctx.reply('Saldo kedua pemain tidak cukup untuk taruhan.');
   const duelId = randomUUID(), now = Date.now();
-  const pairKey = [player, target].sort().join(':');
-  const dayWib = getEconomyDay(now);
   let ok = false;
   db.transaction(() => {
     if (db.get('SELECT 1 FROM stage2_player_locks WHERE player_jid IN (?,?)', [player, target])) return;
