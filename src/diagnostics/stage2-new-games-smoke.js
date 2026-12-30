@@ -90,6 +90,8 @@ try {
   await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p1, senderPhoneJid: p1, text: '.hint', isGroup: true, repositories, database });
   state = JSON.parse(database.get('SELECT state_json FROM stage2_sessions WHERE chat_id=?', [group]).state_json);
   assert.equal(state.reward, Math.floor(originalReward / 2), '.hint must halve the reward.');
+  await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p1, senderPhoneJid: p1, text: '.nyerah', isGroup: true, repositories, database, isAdmin: false });
+  assert.ok(database.get('SELECT 1 FROM stage2_sessions WHERE chat_id=?', [group]), 'Surrender before the minimum wait must be rejected.');
   database.exec('UPDATE stage2_sessions SET started_at=? WHERE chat_id=?', [Date.now() - 10001, group]);
   await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p2, senderPhoneJid: p2, text: '.nyerah', isGroup: true, repositories, database, isAdmin: false });
   assert.ok(database.get('SELECT 1 FROM stage2_sessions WHERE chat_id=?', [group]), 'Non-starter non-admin cannot surrender the game.');
