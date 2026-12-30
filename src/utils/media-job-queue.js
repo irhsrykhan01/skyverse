@@ -1,45 +1,15 @@
 import { formatCommandError } from './errors.js';
 import { createFairMessageQueue } from './message-queue.js';
+import { withTyping } from './typing-presence.js';
 
 const MAX_MEDIA_JOBS = 32;
 const MAX_MEDIA_JOBS_PER_CHAT = 8;
 
-const ADAPTIVE_PRESENCE_DELAY_MS = 450;
-
-// Only show composing when a media job is genuinely taking time. Fast jobs
-// finish without a typing indicator; presence failures never fail the job.
+// Media jobs share the global per-chat typing lifecycle with every other reply path.
 async function runWithAdaptivePresence(ctx, task) {
-  let finished = false;
-  let state = 'idle';
-  let presencePromise = null;
-  const timer = setTimeout(() => {
-    if (finished || typeof ctx?.sendPresence !== 'function') return;
-    presencePromise = Promise.resolve()
-      .then(() => ctx.sendPresence('composing'))
-      .then(() => {
-        state = 'composing';
-        if (finished) {
-          state = 'paused';
-          return ctx.sendPresence('paused');
-        }
-      })
-      .catch(() => {});
-  }, ADAPTIVE_PRESENCE_DELAY_MS);
-  timer.unref?.();
-
-  try {
-    return await task();
-  } finally {
-    finished = true;
-    clearTimeout(timer);
-    if (state === 'composing') {
-      state = 'paused';
-      void Promise.resolve(ctx.sendPresence('paused')).catch(() => {});
-    }
-    // If composing is still being sent, its continuation sends paused after it
-    // settles. Do not await a presence network round-trip on the media path.
-    void presencePromise;
-  }
+  return withTyping(ctx?.socket, ctx?.chatId, task, {
+    isSocketActive: (socket) => !ctx?.isSocketActive || ctx.isSocketActive(socket),
+  });
 }
 
 async function refundLimit(ctx) {
