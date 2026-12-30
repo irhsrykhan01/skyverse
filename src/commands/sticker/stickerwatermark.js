@@ -378,12 +378,23 @@ async function isExecutableAvailable(binary) {
   return false;
 }
 
-async function dumpAnimatedWebpFrames(inputPath, outputDirectory, prefix) {
-  if (!await isExecutableAvailable('anim_dump')) {
-    throw new Error('anim_dump tidak terpasang; watermark EXIF langsung tetap tersedia, tetapi kompresi animasi oversized memerlukan libwebp.');
+async function runOptionalMediaBinary(binary, args, options) {
+  if (!await isExecutableAvailable(binary)) {
+    throw new Error(`${binary} tidak terpasang; watermark EXIF langsung tetap tersedia, tetapi kompresi animasi oversized memerlukan libwebp.`);
   }
+  try {
+    return await runProcess(binary, args, options);
+  } catch (error) {
+    if (error?.code === 'ENOENT' || /spawn .* ENOENT/i.test(String(error?.message ?? error))) {
+      throw new Error(`${binary} tidak tersedia saat dibutuhkan; jalur watermark EXIF langsung tidak terpengaruh.`);
+    }
+    throw error;
+  }
+}
+
+async function dumpAnimatedWebpFrames(inputPath, outputDirectory, prefix) {
   await mkdir(outputDirectory, { recursive: true });
-  await runProcess('anim_dump', [
+  await runOptionalMediaBinary('anim_dump', [
     '-folder', outputDirectory,
     '-prefix', prefix,
     inputPath,
@@ -429,9 +440,6 @@ async function ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author })
       throw new Error('Jumlah frame hasil decode libwebp tidak cocok dengan container WebP sumber.');
     }
 
-    if (!await isExecutableAvailable('img2webp')) {
-      throw new Error('img2webp tidak terpasang; kompresi animasi oversized tidak tersedia. Watermark langsung tidak memerlukan binary ini.');
-    }
     const qualities = [90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25, 20, 15, 10, 5];
     let lastSize = originalWatermarked.length;
 
@@ -450,7 +458,7 @@ async function ensureAnimatedStickerWebpSize(sourceBuffer, { packname, author })
       }
       args.push('-o', outputPath);
 
-      await runProcess('img2webp', args, {
+      await runOptionalMediaBinary('img2webp', args, {
         timeoutMs: 60_000,
         queueWaitTimeoutMs: 15_000,
       });
