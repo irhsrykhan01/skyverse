@@ -10,7 +10,7 @@ import { EconomyManager } from '../economy/manager.js';
 import { createCommandRegistry } from '../commands/registry.js';
 import {
   startStage2Game, startSuitChallenge, handleStage2Message, joinStage2Game,
-  cleanupStage2Timers,
+  cleanupStage2Timers, settleStage2Duel,
 } from '../games/stage2.js';
 import { cleanupGameTimers } from '../games/manager.js';
 
@@ -141,30 +141,47 @@ try {
   const suitContext = makeContext(p1);
   const duelStart = sent.length;
   await startSuitChallenge(suitContext, p2, 25);
+  await startSuitChallenge(makeContext(p1), p3, 25);
+  assert.equal(database.get("SELECT COUNT(*) AS count FROM stage2_suit_duels WHERE status='pending'").count, 1, 'A player cannot open a second concurrent duel.');
   let duel = database.get("SELECT * FROM stage2_suit_duels WHERE status='pending' ORDER BY created_at DESC LIMIT 1");
   assert.ok(duel);
   assert.equal(database.get('SELECT COUNT(*) AS count FROM stage2_player_locks WHERE duel_id=?', [duel.duel_id]).count, 2,
     'A duel must atomically lock both players.');
   await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p2, senderPhoneJid: p2, text: '.suit terima', isGroup: true, repositories, database });
   await handleStage2Message({ socket, message: { key: { remoteJid: p1 } }, chatId: p1, senderJid: lid1, senderPhoneJid: p1, text: 'batu', isGroup: false, repositories, database });
-  await handleStage2Message({ socket, message: { key: { remoteJid: p2 } }, chatId: p2, senderJid: p2, senderPhoneJid: p2, text: 'batu', isGroup: false, repositories, database });
-  assert.equal(economy.getCoins(p1), beforeSuit, 'A tie must refund both escrowed stakes fully.');
+  await handleStage2Message({ socket, message: { key: { remoteJid: p2 } }, chatId: p2, senderJid: p2, senderPhoneJid: p2, text: 'gunting', isGroup: false, repositories, database });
+  assert.equal(economy.getCoins(p1), beforeSuit + 23, 'Winner must receive 2x stake less the 10% coin sink.');
+  assert.equal(database.get("SELECT amount FROM economy_transactions WHERE reason='game:suit:tax-sink' ORDER BY created_at DESC LIMIT 1").amount, 2, 'Ten percent of stake must be recorded as coin sink.');
   assert.equal(database.get('SELECT COUNT(*) AS count FROM suit_pair_limits').count, 1);
   assert.equal(database.get('SELECT duel_count FROM suit_pair_limits').duel_count, 1);
   assert.equal(database.get('SELECT COUNT(*) AS count FROM stage2_player_locks').count, 0,
     'Finished duel must release player locks.');
 
+  const afterWinP1 = economy.getCoins(p1);
+  const afterWinP2 = economy.getCoins(p2);
   for (let index = 1; index < 5; index += 1) {
     await startSuitChallenge(suitContext, p2, 25);
     await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p2, senderPhoneJid: p2, text: '.suit terima', isGroup: true, repositories, database });
     await handleStage2Message({ socket, message: { key: { remoteJid: p1 } }, chatId: p1, senderJid: p1, senderPhoneJid: p1, text: 'batu', isGroup: false, repositories, database });
     await handleStage2Message({ socket, message: { key: { remoteJid: p2 } }, chatId: p2, senderJid: p2, senderPhoneJid: p2, text: 'batu', isGroup: false, repositories, database });
   }
+  assert.equal(economy.getCoins(p1), afterWinP1, 'Tie rounds must refund player one completely.');
+  assert.equal(economy.getCoins(p2), afterWinP2, 'Tie rounds must refund player two completely.');
   assert.equal(database.get('SELECT duel_count FROM suit_pair_limits').duel_count, 5);
   await startSuitChallenge(suitContext, p2, 25);
   await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p2, senderPhoneJid: p2, text: '.suit terima', isGroup: true, repositories, database });
   assert.equal(database.get("SELECT COUNT(*) AS count FROM stage2_suit_duels WHERE status='choosing'").count, 0,
     'Sixth betting duel must be blocked by the daily pair limit.');
+
+  const beforeTimeoutP1 = economy.getCoins(p1);
+  const beforeTimeoutP3 = economy.getCoins(p3);
+  await startSuitChallenge(suitContext, p3, 25);
+  await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p3, senderPhoneJid: p3, text: '.suit terima', isGroup: true, repositories, database });
+  const timeoutDuel = database.get("SELECT duel_id FROM stage2_suit_duels WHERE player1=? AND player2=? AND status='choosing' ORDER BY created_at DESC LIMIT 1", [p1, p3]);
+  await handleStage2Message({ socket, message: { key: { remoteJid: p1 } }, chatId: p1, senderJid: lid1, senderPhoneJid: null, text: 'batu', isGroup: false, repositories, database });
+  await settleStage2Duel(socket, database, timeoutDuel.duel_id);
+  assert.equal(economy.getCoins(p1), beforeTimeoutP1, 'Timeout must refund player one escrow.');
+  assert.equal(economy.getCoins(p3), beforeTimeoutP3, 'Timeout must refund player two escrow.');
 
   const owner = '628999999999@s.whatsapp.net';
   await startSuitChallenge(suitContext, p1, 0);
