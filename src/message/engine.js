@@ -43,6 +43,8 @@ const MAX_SEEN_MESSAGES = 20_000;
 const MAX_COOLDOWNS = 10_000;
 const MAX_NEWSLETTER_MESSAGES = 2_000;
 const MAX_CACHED_GROUPS = 200;
+const MAX_GROUP_MESSAGE_BYTES = 512 * 1024;
+const MAX_GROUP_CACHE_BYTES = 32 * 1024 * 1024;
 const MAX_LID_MAPPINGS = 10_000;
 const MAX_MODERATION_NOTICES = 2_000;
 const CACHE_PRUNE_INTERVAL = 15_000;
@@ -109,15 +111,59 @@ function userInputMessage(error) {
 
 function unwrapMessageContent(value) {
   let content = value?.message ?? value ?? {};
-  for (let depth = 0; depth < 4; depth += 1) {
-    const wrapped = content?.ephemeralMessage?.message
-      ?? content?.viewOnceMessage?.message
-      ?? content?.viewOnceMessageV2?.message
-      ?? content?.documentWithCaptionMessage?.message;
-    if (!wrapped) break;
-    content = wrapped;
+  const wrappers = ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'viewOnceMessageV2Extension', 'documentWithCaptionMessage', 'editedMessage'];
+  const visited = new Set();
+  for (let depth = 0; depth < 8; depth += 1) {
+    if (!content || typeof content !== 'object' || visited.has(content)) break;
+    visited.add(content);
+    const wrapper = wrappers.find((name) => content?.[name]?.message && typeof content[name].message === 'object');
+    if (!wrapper) break;
+    content = content[wrapper].message;
   }
   return content;
+}
+
+function isViewOnceMessage(value) {
+  let content = value?.message ?? value ?? {};
+  const visited = new Set();
+  for (let depth = 0; depth < 8; depth += 1) {
+    if (!content || typeof content !== 'object' || visited.has(content)) break;
+    visited.add(content);
+    if (content.viewOnceMessage || content.viewOnceMessageV2 || content.viewOnceMessageV2Extension) return true;
+    const wrapper = ['ephemeralMessage', 'documentWithCaptionMessage', 'editedMessage'].find((name) => content?.[name]?.message);
+    if (wrapper) { content = content[wrapper].message; continue; }
+    break;
+  }
+  return Boolean(content?.imageMessage?.viewOnce || content?.videoMessage?.viewOnce || content?.audioMessage?.viewOnce);
+}
+
+function normalizeIdentityJid(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return null;
+  const at = raw.indexOf('@');
+  return at < 0 ? raw.split(':')[0] : raw.slice(0, at).split(':')[0] + '@' + raw.slice(at + 1).toLowerCase();
+}
+
+function estimateCacheBytes(value) {
+  const pending = [value];
+  const visited = new Set();
+  let bytes = 0;
+  let nodes = 0;
+  while (pending.length && nodes < 2_000 && bytes < 1_048_576) {
+    const current = pending.pop();
+    if (current == null) continue;
+    if (typeof current === 'string') { bytes += Math.min(Buffer.byteLength(current), 1_048_576 - bytes); continue; }
+    if (typeof current !== 'object' || visited.has(current)) continue;
+    visited.add(current);
+    nodes += 1;
+    if (Buffer.isBuffer(current) || current instanceof Uint8Array) { bytes += Math.min(current.byteLength, 1_048_576 - bytes); continue; }
+    const entries = Array.isArray(current) ? current.map((item) => ['', item]) : Object.entries(current);
+    for (const [key, child] of entries) {
+      bytes += Math.min(Buffer.byteLength(key) + 8, 1_048_576 - bytes);
+      if (pending.length < 2_000) pending.push(child);
+    }
+  }
+  return Math.min(1_048_576, bytes + nodes * 32);
 }
 
 function detectMessageMediaType(value) {
@@ -163,6 +209,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   const newsletterMessages = new Map();
   const groupMessages = new Map();
   const rememberedGroupMessages = new WeakSet();
+  let groupMessageCacheBytes = 0;
   const handledDeletes = new Map();
   const lidToPn = new Map();
   const seenTtl = 60_000;
@@ -357,8 +404,18 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     for (const [key, value] of newsletterMessages) if (value.expiresAt <= now) newsletterMessages.delete(key);
     for (const [key, expiresAt] of handledDeletes) if (expiresAt <= now) handledDeletes.delete(key);
     for (const [groupJid, messages] of groupMessages) {
-      for (const [id, value] of messages) if (value.expiresAt <= now) messages.delete(id);
-      while (messages.size > MAX_GROUP_CACHED_MESSAGES) messages.delete(messages.keys().next().value);
+      for (const [id, value] of messages) {
+        if (value.expiresAt <= now) {
+          messages.delete(id);
+          groupMessageCacheBytes = Math.max(0, groupMessageCacheBytes - (value.bytes ?? 0));
+        }
+      }
+      while (messages.size > MAX_GROUP_CACHED_MESSAGES) {
+        const oldestId = messages.keys().next().value;
+        const oldest = messages.get(oldestId);
+        messages.delete(oldestId);
+        groupMessageCacheBytes = Math.max(0, groupMessageCacheBytes - (oldest?.bytes ?? 0));
+      }
       if (!messages.size) groupMessages.delete(groupJid);
     }
   }
@@ -395,30 +452,59 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       cache = new Map();
       setBoundedCacheEntry(groupMessages, chatId, cache, MAX_CACHED_GROUPS);
     } else {
-      // Refresh this group's LRU position without changing its cached messages.
       groupMessages.delete(chatId);
       groupMessages.set(chatId, cache);
     }
-    cache.set(messageId, { message, senderJid, pushName: getPushName(message, senderJid, repositories), createdAt: Date.now(), expiresAt: Date.now() + settings.ttl });
-    while (cache.size > MAX_GROUP_CACHED_MESSAGES) cache.delete(cache.keys().next().value);
+    const estimatedBytes = estimateCacheBytes(message);
+    const mediaOmitted = estimatedBytes > MAX_GROUP_MESSAGE_BYTES;
+    let cachedMessage = message;
+    if (mediaOmitted) {
+      const content = unwrapMessageContent(message);
+      const text = getMessageText(message) || content?.imageMessage?.caption || content?.videoMessage?.caption || content?.documentMessage?.caption || '';
+      cachedMessage = { key: message.key, pushName: message.pushName ?? null, message: text ? { conversation: String(text).slice(0, 8_000) } : {} };
+    }
+    const previous = cache.get(messageId);
+    if (previous) groupMessageCacheBytes = Math.max(0, groupMessageCacheBytes - (previous.bytes ?? 0));
+    const bytes = Math.min(estimatedBytes, MAX_GROUP_MESSAGE_BYTES);
+    cache.set(messageId, {
+      message: cachedMessage, senderJid, pushName: getPushName(message, senderJid, repositories),
+      isViewOnce: isViewOnceMessage(message), mediaOmitted, createdAt: Date.now(),
+      expiresAt: Date.now() + settings.ttl, bytes,
+    });
+    groupMessageCacheBytes += bytes;
+    while (cache.size > MAX_GROUP_CACHED_MESSAGES) {
+      const oldestId = cache.keys().next().value;
+      const oldest = cache.get(oldestId);
+      cache.delete(oldestId);
+      groupMessageCacheBytes = Math.max(0, groupMessageCacheBytes - (oldest?.bytes ?? 0));
+    }
+    while (groupMessageCacheBytes > MAX_GROUP_CACHE_BYTES && groupMessages.size) {
+      const oldestGroupId = groupMessages.keys().next().value;
+      const oldestGroup = groupMessages.get(oldestGroupId);
+      const oldestId = oldestGroup?.keys().next().value;
+      if (!oldestGroup || oldestId === undefined) { groupMessages.delete(oldestGroupId); continue; }
+      const oldest = oldestGroup.get(oldestId);
+      oldestGroup.delete(oldestId);
+      groupMessageCacheBytes = Math.max(0, groupMessageCacheBytes - (oldest?.bytes ?? 0));
+      if (!oldestGroup.size) groupMessages.delete(oldestGroupId);
+    }
   }
   function resolveGroupMessage(key) {
     const jid = key?.remoteJid;
     const id = key?.id;
     if (!jid?.endsWith('@g.us') || !id) return null;
-
     const messages = groupMessages.get(jid);
     const cached = messages?.get(id);
     if (!cached) return null;
     if (cached.expiresAt <= Date.now()) {
       messages.delete(id);
+      groupMessageCacheBytes = Math.max(0, groupMessageCacheBytes - (cached.bytes ?? 0));
       if (!messages.size) groupMessages.delete(jid);
       return null;
     }
-
     groupMessages.delete(jid);
     groupMessages.set(jid, messages);
-    return cached.message;
+    return cached;
   }
   async function safeReact(context, emoji) { try { await context.react(emoji); } catch (error) { logger.debug('Progress reaction failed', { emoji, error: error?.message ?? String(error) }); } }
   async function handleAfkState(socket, message, chatId, senderJid, senderPhoneJid = null) {
@@ -1304,8 +1390,31 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     await runCommand(parsed);
   }
 
-  async function handleDeletedMessages(socket, keys) {
-    for (const key of keys ?? []) {
+  function identityAliases(jid) {
+    const aliases = new Set();
+    const pending = [jid];
+    while (pending.length && aliases.size < 8) {
+      const raw = pending.pop();
+      const normalized = normalizeIdentityJid(raw);
+      if (!normalized || aliases.has(normalized)) continue;
+      aliases.add(normalized);
+      const mapping = repositories.users.getIdentityMapping?.(normalized);
+      const mapped = lidToPn.get(normalized) ?? mapping?.pn_jid ?? mapping?.lid ?? null;
+      if (mapped) pending.push(mapped);
+    }
+    return aliases;
+  }
+
+  function identitiesMatch(left, right) {
+    const a = identityAliases(left);
+    const b = identityAliases(right);
+    return [...a].some((alias) => b.has(alias));
+  }
+
+  async function handleDeletedMessages(socket, events) {
+    for (const event of events ?? []) {
+      const key = event?.key ?? event;
+      const revokerKey = event?.revokerKey ?? null;
       const jid = key?.remoteJid;
       const id = key?.id;
       if (!jid?.endsWith('@g.us') || !id) continue;
@@ -1313,30 +1422,69 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       if (handledDeletes.has(dedupKey)) continue;
       if (isBotInitiatedDelete(jid, id)) {
         handledDeletes.set(dedupKey, Date.now() + 120_000);
+        const removed = groupMessages.get(jid)?.get(id);
+        if (removed) groupMessageCacheBytes = Math.max(0, groupMessageCacheBytes - (removed.bytes ?? 0));
         groupMessages.get(jid)?.delete(id);
         continue;
       }
       const settings = antidelete.get(jid);
       if (!settings.enabled) continue;
-      const original = resolveGroupMessage(key);
-      if (!original) continue;
+      const cached = resolveGroupMessage(key);
+      if (!cached) continue;
+      if (!revokerKey) continue;
+      const revoker = revokerKey.participant ?? revokerKey.participantAlt
+        ?? (revokerKey.fromMe ? socket.user?.id ?? socket.user?.pn ?? null : null);
+      if (!revoker) continue;
+      const botAliases = new Set([
+        ...identityAliases(socket.user?.id), ...identityAliases(socket.user?.pn), ...identityAliases(socket.user?.lid),
+      ]);
+      const revokerAliases = identityAliases(revoker);
+      if (revokerKey.fromMe || [...revokerAliases].some((alias) => botAliases.has(alias))) {
+        handledDeletes.set(dedupKey, Date.now() + 120_000);
+        groupMessages.get(jid)?.delete(id);
+        continue;
+      }
+      let metadata;
+      try { metadata = await getCachedGroupMetadata(socket, jid); }
+      catch (error) {
+        logger.warn('Anti-delete skipped because revoker permissions could not be verified.', { chatId: jid, messageId: id, error: error?.message ?? String(error) });
+        continue;
+      }
+      if (isGroupAdminParticipant(metadata?.participants, ...revokerAliases)) {
+        handledDeletes.set(dedupKey, Date.now() + 120_000);
+        groupMessages.get(jid)?.delete(id);
+        continue;
+      }
+      const originalSender = cached.senderJid ?? cached.message?.key?.participant ?? null;
+      if (!originalSender || !identitiesMatch(revoker, originalSender)) {
+        handledDeletes.set(dedupKey, Date.now() + 120_000);
+        groupMessages.get(jid)?.delete(id);
+        continue;
+      }
       handledDeletes.set(dedupKey, Date.now() + 120_000);
       const destination = settings.destination || jid;
-      const sender = original.key?.participant ?? key.participant ?? 'unknown';
+      const sender = cached.senderJid ?? originalSender;
       const senderTag = sender && sender.includes('@') ? resolveDisplayLabel(repositories, sender) : 'anggota grup';
       const info = [
         '🛡️ *SKYVERSE ANTI-DELETE*',
         `Pesan dari ${senderTag} telah dihapus untuk semua orang.`,
-        'Fitur Anti-Delete aktif: salinan pesan yang diterima bot akan diteruskan kembali ke sini, termasuk teks dan media yang masih tersedia.',
+        cached.mediaOmitted
+          ? 'Salinan media tidak disimpan karena melewati batas ukuran cache. Informasi teks/caption yang tersedia tetap ditampilkan.'
+          : cached.isViewOnce
+            ? 'Pesan asli terdeteksi sebagai View Once. Konten media tidak dijamin dapat dipulihkan setelah dihapus.'
+            : 'Fitur Anti-Delete aktif: salinan pesan diteruskan jika kontennya masih tersedia.',
         `Waktu terdeteksi: ${new Date().toLocaleString('id-ID')}`,
       ].join('\n');
       try {
         await socket.sendMessage(destination, { text: info, mentions: sender && sender.includes('@') ? [sender] : [] });
-        await socket.sendMessage(destination, { forward: original, force: true });
+        if (!cached.mediaOmitted) await socket.sendMessage(destination, { forward: cached.message, force: true });
+        else if (cached.message?.message?.conversation) await socket.sendMessage(destination, { text: cached.message.message.conversation });
       } catch (error) {
         logger.error(`Error anti-delete = ${error?.message ?? String(error)}`);
         try { await socket.sendMessage(destination, { text: '⚠️ Pesan terhapus terdeteksi, tetapi salinannya gagal diteruskan. Media mungkin sudah tidak tersedia.' }); } catch {}
       }
+      const removed = groupMessages.get(jid)?.get(id);
+      if (removed) groupMessageCacheBytes = Math.max(0, groupMessageCacheBytes - (removed.bytes ?? 0));
       groupMessages.get(jid)?.delete(id);
     }
   }
@@ -1495,7 +1643,23 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
           const isRevoke = update.messageStubType === proto.WebMessageInfo.StubType.REVOKE || update.messageStubType === 'REVOKE';
           if (isRevoke && item?.key?.id) keys.push(item.key);
           const protocol = update.message?.protocolMessage;
-          if (protocol?.key && (protocol.type === proto.Message.ProtocolMessage.Type.REVOKE || protocol.type === 0 || protocol.type === 'REVOKE')) keys.push(protocol.key);
+          const isProtocolRevoke = protocol?.key
+            && (protocol.type === proto.Message.ProtocolMessage.Type.REVOKE || protocol.type === 0 || protocol.type === 'REVOKE');
+          if (isRevoke && item?.key?.id) keys.push({ key: protocol?.key ?? item.key, revokerKey: item.key });
+          else if (isProtocolRevoke) keys.push({ key: protocol.key, revokerKey: item.key });
+          const edited = protocol?.editedMessage?.message ?? update?.message?.editedMessage?.message ?? update?.editedMessage?.message;
+          if (edited && protocol?.key?.remoteJid?.endsWith('@g.us') && protocol?.key?.id) {
+            const cache = groupMessages.get(protocol.key.remoteJid);
+            const existing = cache?.get(protocol.key.id);
+            if (existing) {
+              const updated = { ...existing.message, message: edited };
+              cache.delete(protocol.key.id);
+              groupMessageCacheBytes = Math.max(0, groupMessageCacheBytes - (existing.bytes ?? 0));
+              rememberedGroupMessages.delete(updated);
+              rememberGroupMessage(updated);
+              socket.skyverseCacheMessage?.({ key: protocol.key, message: edited });
+            }
+          }
 
           if (Array.isArray(update.pollUpdates) && item?.key?.remoteJid?.endsWith('@g.us') && item?.key?.id) {
             const session = attendance.getByPollMessage(item.key.remoteJid, item.key.id);
