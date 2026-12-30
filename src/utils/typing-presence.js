@@ -28,7 +28,7 @@ function createEntry(socket, chatId, options) {
     heartbeat: null,
     lastSentAt: 0,
     heartbeatMs: Math.max(1_000, Number(options.heartbeatMs) || DEFAULT_HEARTBEAT_MS),
-    maxDurationMs: Math.max(1_000, Number(options.maxDurationMs) || DEFAULT_MAX_DURATION_MS),
+    maxDurationMs: Math.min(120_000, Math.max(1_000, Number(options.maxDurationMs) || DEFAULT_MAX_DURATION_MS)),
     isSocketActive: options.isSocketActive,
   };
   activeByChat.set(chatId, entry);
