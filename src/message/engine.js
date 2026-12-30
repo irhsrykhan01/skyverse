@@ -1,7 +1,7 @@
 import { createMessageContext, resolveSenderJid, resolveSenderPhoneJid, isGroupAdminParticipant } from './context.js';
 import { parseIncomingMessage } from './parser.js';
 import { setBoundedCacheEntry } from '../utils/bounded-cache.js';
-import { createAfkService } from '../services/afk.js';
+import { createAfkService, deliverAfkForward } from '../services/afk.js';
 import { createAntideleteService } from '../services/antidelete.js';
 import { getMessageText, getQuotedMessageText } from './parser.js';
 import { proto, decryptPollVote, getAggregateVotesInPollMessage } from '@whiskeysockets/baileys';
@@ -722,25 +722,16 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
           'Alasan AFK: ' + String(state.reason ?? 'AFK').slice(0, 180),
         ].join('\n');
         try {
-          if (viewOnce) {
-            await socket.sendMessage(phoneJid, {
-              text: header + '\n\n[Pesan sekali liat — tidak diteruskan ke PM demi privasi]',
-            });
-            pmSent = true;
-          } else if (mediaEntry) {
-            await socket.sendMessage(phoneJid, { text: header + '\n\n' + summary });
-            if (shouldForwardMedia) {
-              try {
-                await socket.sendMessage(phoneJid, { forward: message, force: true });
-              } catch {
-                // The text summary already carries the media label and caption.
-              }
-            }
-            pmSent = true;
-          } else {
-            await socket.sendMessage(phoneJid, { text: header + '\n\n' + summary });
-            pmSent = true;
-          }
+          pmSent = await deliverAfkForward({
+            socket,
+            phoneJid,
+            header,
+            summary,
+            viewOnce,
+            mediaEntry,
+            shouldForwardMedia,
+            message,
+          });
         } catch {
           // PM failures are private delivery failures, not runtime/API errors.
           afk.recordMissed(state, { ...inboxEntry, summary: '[Gagal dikirim ke PM] ' + summary });
