@@ -134,6 +134,7 @@ try {
   assert.equal(sent.filter((item) => String(item.payload.text ?? '').startsWith('📊')).length - scoreMessagesBefore, 1,
     'Family100 scoreboard must be throttled to one update within the throttle window.');
 
+  const beforeSambungP3 = economy.getCoins(p3);
   await startStage2Game(ctx, 'sambungkata');
   session = database.get('SELECT * FROM stage2_sessions WHERE chat_id=?', [group]);
   assert.equal(session.game, 'sambungkata');
@@ -161,7 +162,7 @@ try {
   await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p2, senderPhoneJid: p2, text: 'zzzzzzzz', isGroup: true, repositories, database });
   assert.equal(database.get('SELECT 1 FROM stage2_sessions WHERE chat_id=?', [group]), undefined,
     'Player elimination must end the session when only one player remains.');
-  assert.equal(economy.getCoins(p3), 1000, 'A game ending before six valid words must not pay a reward.');
+  assert.equal(economy.getCoins(p3), beforeSambungP3, 'A game ending before six valid words must not pay a reward.');
 
   const beforeSuit = economy.getCoins(p1);
   const suitContext = makeContext(p1);
