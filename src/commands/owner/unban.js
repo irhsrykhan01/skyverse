@@ -6,7 +6,7 @@ export const command = {
   category: 'owner',
   permission: 'owner',
   usage: 'unban @target|reply|nomor',
-  minArgs: 1,
+  minArgs: 0,
   maxArgs: 1,
   async execute(ctx) {
     const mentioned = ctx.message?.message?.extendedTextMessage?.contextInfo?.mentionedJid ?? [];
