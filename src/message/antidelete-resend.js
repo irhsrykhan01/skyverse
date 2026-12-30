@@ -59,8 +59,8 @@ function mediaCaption(message) {
   return message?.caption ?? '';
 }
 
-async function collectBoundedMedia(message, socket, logger) {
-  const stream = await downloadMediaMessage(
+async function collectBoundedMedia(message, socket, logger, downloadMedia = downloadMediaMessage) {
+  const stream = await downloadMedia(
     message,
     'stream',
     {},
@@ -151,6 +151,7 @@ export async function resendCachedWhatsAppMessage({
   destination,
   cached,
   logger,
+  downloadMedia = downloadMediaMessage,
 }) {
   const original = cached?.message;
   if (!original?.message || !destination) {
@@ -168,9 +169,24 @@ export async function resendCachedWhatsAppMessage({
     return { sent: true, type: 'text' };
   }
 
+  if (viewOnce && !['imageMessage', 'videoMessage', 'ptvMessage', 'audioMessage'].includes(type)) {
+    try {
+      if (await relayOriginal(socket, destination, original)) {
+        return { sent: true, type, relayed: true, viewOnce: true };
+      }
+    } catch (error) {
+      logger?.warn?.('Anti-delete View Once raw relay failed.', { type, error: error?.message ?? String(error) });
+    }
+    return {
+      sent: false,
+      viewOnce: true,
+      reason: 'Pesan sekali lihat gagal dipulihkan dalam format sekali lihat. Konten tidak dikirim ulang sebagai pesan permanen.',
+    };
+  }
+
   if (['imageMessage', 'videoMessage', 'ptvMessage', 'audioMessage', 'documentMessage'].includes(type)) {
     try {
-      const media = await collectBoundedMedia(original, socket, logger);
+      const media = await collectBoundedMedia(original, socket, logger, downloadMedia);
       const payload = makeMediaPayload(type, media, content, { viewOnce });
       if (!payload) throw new Error('Unsupported media payload.');
       await socket.sendMessage(destination, payload);
