@@ -77,7 +77,16 @@ export function migrateGameSchema(database) {
         duel_id TEXT NOT NULL REFERENCES stage2_suit_duels(duel_id) ON DELETE CASCADE
       )`);
       db.exec('CREATE INDEX IF NOT EXISTS idx_stage2_player_locks_duel ON stage2_player_locks(duel_id)');
-      db.exec(`CREATE TABLE IF NOT EXISTS suit_pair_limits (pair_key TEXT NOT NULL, day_wib TEXT NOT NULL, duel_count INTEGER NOT NULL DEFAULT 0 CHECK (duel_count >= 0), updated_at INTEGER NOT NULL, PRIMARY KEY(pair_key,day_wib))`);
+      db.exec(`CREATE TABLE IF NOT EXISTS suit_pair_limits (
+        user_jid TEXT NOT NULL,
+        opponent_jid TEXT NOT NULL,
+        last_played_at INTEGER NOT NULL,
+        PRIMARY KEY(user_jid,opponent_jid)
+      )`);
+      const pairLimitColumns = new Set(db.all('PRAGMA table_info(suit_pair_limits)').map((column) => column.name));
+      if (!pairLimitColumns.has('day_wib')) db.exec("ALTER TABLE suit_pair_limits ADD COLUMN day_wib TEXT NOT NULL DEFAULT ''");
+      if (!pairLimitColumns.has('duel_count')) db.exec('ALTER TABLE suit_pair_limits ADD COLUMN duel_count INTEGER NOT NULL DEFAULT 0 CHECK (duel_count >= 0)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_suit_pair_limits_day ON suit_pair_limits(day_wib,duel_count)');
     },
   }]);
 }
