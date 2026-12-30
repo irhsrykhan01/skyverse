@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createDatabase } from '../database/database.js';
 import { createRepositories } from '../database/repositories.js';
-import { createAfkService } from '../services/afk.js';
+import { createAfkService, deliverAfkForward } from '../services/afk.js';
 import { command as afkCommand } from '../commands/user/afk.js';
 import { isViewOnceMessage } from '../message/engine.js';
 
@@ -91,6 +91,58 @@ try {
     message: { viewOnceMessageV2: { message: { imageMessage: {} } } },
   } } }), true);
   assert.equal(isViewOnceMessage({ message: { conversation: 'pesan biasa' } }), false);
+
+  // PM delivery is exercised against a mock socket only; no WhatsApp account is used.
+  const sent = [];
+  const mockSocket = {
+    async sendMessage(destination, payload) {
+      sent.push({ destination, payload });
+      return { key: { id: 'mock-message-' + sent.length } };
+    },
+  };
+  const header = '📩 PESAN SAAT KAMU AFK\\nDari: Pengirim Tes\\nGrup: Grup Smoke\\nWaktu: 30 Des 2026 09.00 WIB';
+  const multiline = 'Baris pertama\\nBaris kedua\\n\\nBaris keempat';
+  assert.equal(await deliverAfkForward({
+    socket: mockSocket, phoneJid: pn, header, summary: multiline,
+  }), true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].destination, pn);
+  assert.equal(sent[0].payload.text, header + '\\n\\n' + multiline,
+    'The PM text must preserve the full multiline body without escaped slash-n text.');
+
+  sent.length = 0;
+  const viewOnceMessage = { message: { imageMessage: { viewOnce: true } } };
+  await deliverAfkForward({
+    socket: mockSocket, phoneJid: pn, header, summary: '[Gambar] caption',
+    viewOnce: true, mediaEntry: ['imageMessage', 'Gambar'],
+    shouldForwardMedia: true, message: viewOnceMessage,
+  });
+  assert.equal(sent.length, 1, 'View-once must send exactly one text notification.');
+  assert.equal(sent[0].destination, pn);
+  assert.match(sent[0].payload.text, /tidak diteruskan ke PM demi privasi/);
+  assert.equal(sent.some((entry) => entry.payload.forward), false,
+    'View-once media must never be forwarded as a permanent media message.');
+
+  sent.length = 0;
+  const mediaMessage = { message: { imageMessage: { caption: 'Caption gambar' } } };
+  await deliverAfkForward({
+    socket: mockSocket, phoneJid: pn, header, summary: '[Gambar] Caption gambar',
+    mediaEntry: ['imageMessage', 'Gambar'], shouldForwardMedia: true, message: mediaMessage,
+  });
+  assert.equal(sent.length, 2, 'Ordinary media sends a text summary and one safe forward.');
+  assert.equal(sent[0].destination, pn);
+  assert.match(sent[0].payload.text, /Caption gambar/);
+  assert.equal(sent[1].destination, pn);
+  assert.equal(sent[1].payload.forward, mediaMessage);
+
+  sent.length = 0;
+  await assert.rejects(
+    deliverAfkForward({ socket: mockSocket, phoneJid: lid, header, summary: 'no PN' }),
+    /resolved WhatsApp PN JID/,
+    'An unresolved LID must never be used as a PM destination.',
+  );
+  assert.equal(sent.length, 0, 'Invalid PM destinations must not call sendMessage.');
+
 
   const enginePath = fileURLToPath(new URL('../message/engine.js', import.meta.url));
   const engineSource = await readFile(enginePath, 'utf8');
