@@ -75,15 +75,24 @@ try {
   assert.equal(isBanned(database, user), true);
   assert.equal(shouldBlockBannedSender({ database, senderJid: lid, senderPhoneJid: null, repositories, identity: { isOwner: () => false } }), true);
   assert.equal(shouldBlockBannedSender({ database, senderJid: owner, senderPhoneJid: owner, repositories, identity: { isOwner: () => true } }), false);
+  assert.equal(isBanned(undefined, user), false, 'Missing database must not block a sender.');
+  assert.equal(isBanned({ get: () => undefined }, user), false, 'A database without the ban table must not block a sender.');
+  assert.equal(shouldBlockBannedSender({}), false, 'Minimal message contexts without sender/database must pass the early gate.');
+
   const banCtx = baseContext();
+  banCtx.senderJid = owner;
+  banCtx.senderPhoneJid = owner;
+  banCtx.senderNumber = owner.split('@')[0];
+  banCtx.isOwner = true;
   banCtx.parsed = { args: ['08111111111'], rawArgs: '08111111111 test' };
   await banCommand.execute(banCtx);
   assert.equal(database.get('SELECT reason FROM banned_users WHERE user_jid=?', [user]).reason, 'test');
   banCtx.parsed = { args: ['628999999999'], rawArgs: '628999999999' };
   await banCommand.execute(banCtx);
   assert.ok(sent.at(-1).payload.text.includes('Owner'));
-  banCtx.parsed = { args: ['628111111111'], rawArgs: '628111111111' };
-  await banCommand.execute(banCtx);
+  const selfBanCtx = baseContext();
+  selfBanCtx.parsed = { args: ['628111111111'], rawArgs: '628111111111' };
+  await banCommand.execute(selfBanCtx);
   assert.ok(sent.at(-1).payload.text.includes('akun sendiri'));
   banCtx.parsed = { args: ['628777777777'], rawArgs: '628777777777' };
   await banCommand.execute(banCtx);
@@ -93,6 +102,10 @@ try {
   await banCommand.execute(banCtx);
   assert.equal(database.get('SELECT user_jid FROM banned_users WHERE user_jid=?', [user]).user_jid, user);
   const unbanCtx = baseContext();
+  unbanCtx.senderJid = owner;
+  unbanCtx.senderPhoneJid = owner;
+  unbanCtx.senderNumber = owner.split('@')[0];
+  unbanCtx.isOwner = true;
   unbanCtx.message.message.extendedTextMessage.contextInfo.mentionedJid = [lid];
   unbanCtx.parsed = { args: [], rawArgs: '' };
   await unbanCommand.execute(unbanCtx);
