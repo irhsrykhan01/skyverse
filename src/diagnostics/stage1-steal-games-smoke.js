@@ -22,7 +22,17 @@ try {
     [Date.now()],
   );
   migrateEconomySchema(database);
+  database.exec(
+    "INSERT OR IGNORE INTO schema_migrations(migration_id,applied_at) VALUES('games.schema.v1',?)",
+    [Date.now()],
+  );
   migrateGameSchema(database);
+  assert.ok(database.get(
+    "SELECT migration_id FROM schema_migrations WHERE migration_id='economy.schema.v6.steal-guard-tables'",
+  ), 'Economy v6 forward migration must run when v5 is already applied.');
+  assert.ok(database.get(
+    "SELECT migration_id FROM schema_migrations WHERE migration_id='games.schema.v2.word-cache'",
+  ), 'Game v2 forward migration must run when v1 is already applied.');
   for (const table of ['economy_cooldowns', 'economy_daily_limits', 'suit_pair_limits', 'game_words_cache']) {
     assert.equal(database.get(
       "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
@@ -59,10 +69,18 @@ try {
       "SELECT COUNT(*) AS count FROM economy_transactions WHERE user_jid=? AND type='steal_out'",
       [victim],
     ).count, 1);
-    assert.equal(database.get(
-      'SELECT amount FROM economy_daily_income WHERE user_jid=? AND income_day=?',
-      [victim, new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(Date.now())],
-    )?.amount ?? 0, 0, 'Steal must not consume victim daily income cap.');
+    const incomeDay = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(Date.now());
+    for (const userJid of [attacker, victim]) {
+      assert.equal(database.get(
+        'SELECT amount FROM economy_daily_income WHERE user_jid=? AND income_day=?',
+        [userJid, incomeDay],
+      )?.amount ?? 0, 0, 'steal_in and steal_out must not consume daily income cap.');
+    }
     const shieldAttacker = '628333333333@s.whatsapp.net';
     economy.ensureUser(shieldAttacker);
     database.exec('UPDATE users SET coins=1000 WHERE jid=?', [shieldAttacker]);
@@ -122,6 +140,16 @@ try {
     "SELECT COUNT(*) AS count FROM economy_transactions WHERE user_jid=? AND type='steal_fine'",
     [capAttacker],
   ).count, 5, 'Failed attempts must burn fines rather than credit victims.');
+  const capIncomeDay = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(Date.now());
+  assert.equal(database.get(
+    'SELECT amount FROM economy_daily_income WHERE user_jid=? AND income_day=?',
+    [capAttacker, capIncomeDay],
+  )?.amount ?? 0, 0, 'steal_fine must not consume daily income cap.');
 
   const originalFetchForProvider = globalThis.fetch;
   const mockResponses = [
