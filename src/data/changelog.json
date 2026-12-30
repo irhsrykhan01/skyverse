@@ -1,0 +1,30 @@
+[
+  {
+    "version": "Tahap 3",
+    "title": "Owner & General System",
+    "changes": [
+      "Moderasi akun melalui .ban dan .unban.",
+      "Daftar anggota AFK grup melalui .afklist.",
+      "Pengiriman laporan bug dan request fitur ke Owner.",
+      "Informasi WhatsApp Channel melalui .chinfo.",
+      "Riwayat perubahan melalui .changelog."
+    ]
+  },
+  {
+    "version": "Tahap 2",
+    "title": "Group Games",
+    "changes": [
+      "Menambahkan Cak Lontong, Family 100, Sambung Kata, dan Suit.",
+      "Sesi permainan, timer, reward, serta escrow Suit.",
+      "Dataset permainan lokal dan smoke test offline."
+    ]
+  },
+  {
+    "version": "Tahap 1",
+    "title": "Games & Economy",
+    "changes": [
+      "Penyempurnaan fitur game dan ekonomi.",
+      "Pengamanan transaksi serta pembatasan reward permainan."
+    ]
+  }
+]
