@@ -1499,8 +1499,6 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         logger.error(`Error anti-delete = ${error?.message ?? String(error)}`);
         try { await socket.sendMessage(destination, { text: '⚠️ Pesan terhapus terdeteksi, tetapi salinannya gagal diteruskan. Media mungkin sudah tidak tersedia.' }); } catch {}
       }
-      const removed = groupMessages.get(jid)?.get(id);
-      if (removed) groupMessageCacheBytes = Math.max(0, groupMessageCacheBytes - (removed.bytes ?? 0));
       removeCachedGroupMessage(jid, id);
     }
   }
