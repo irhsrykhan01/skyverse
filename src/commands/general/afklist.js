@@ -32,8 +32,8 @@ export const command = {
           [ctx.chatId, row.scope_id, jid]);
         if (!member) return [];
         seen.add(jid);
-        const name = String(row.push_name ?? '').replace(/[@\n\r]/g, ' ').trim() || '+' + (row.number ?? jid.split('@')[0]);
-        return [{ name, number: '+' + jid.split('@')[0], reason: String(state.reason ?? '').replace(/[\r\n]+/g, ' ').trim() || '-', startedAt: Number(state.startedAt) }];
+        const name = String(row.push_name ?? '').replace(/@[a-z.]+/gi, '[ID]').replace(/[\n\r]/g, ' ').trim() || '+' + (row.number ?? jid.split('@')[0]);
+        return [{ name, number: '+' + jid.split('@')[0], reason: String(state.reason ?? '').replace(/@[a-z.]+/gi, '[ID]').replace(/[\r\n]+/g, ' ').trim() || '-', startedAt: Number(state.startedAt) }];
       } catch { return []; }
     }).sort((a,b)=>a.startedAt-b.startedAt);
     if (!active.length) return ctx.reply('Tidak ada anggota grup yang sedang AFK.');
