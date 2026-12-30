@@ -19,6 +19,7 @@ import { migrateGameSchema } from './games/schema.js';
 import { migrateAttendanceSchema, createAttendanceService } from './services/attendance.js';
 import { migrateReminderSchema, createReminderService } from './services/reminders.js';
 import { migrateBanSchema } from './security/bans.js';
+import { migrateMuteSchema } from './security/mutes.js';
 import { createPremiumService } from './services/premium/index.js';
 import { createLogger } from './utils/logger.js';
 import { reportError } from './utils/error-handler.js';
@@ -178,6 +179,7 @@ async function main() {
   migrateAttendanceSchema(database);
   migrateReminderSchema(database);
   migrateBanSchema(database);
+  migrateMuteSchema(database);
   const reminders = createReminderService(database);
   const repositories = createRepositories(database);
   const premium = createPremiumService({ database, repositories, logger });
