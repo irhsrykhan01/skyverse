@@ -1,4 +1,4 @@
-import { ECONOMY_CONFIG, UNLIMITED_SYMBOL } from '../../economy/config.js';
+import { ECONOMY_CONFIG } from '../../economy/config.js';
 import { resolveUserDisplay } from '../../security/user-display.js';
 
 const TRANSACTION_LABELS = Object.freeze({
@@ -15,7 +15,7 @@ function formatAmount(value) {
   return Number(value || 0).toLocaleString('id-ID');
 }
 
-function formatTransaction(row, coinUnlimited = false, ctx) {
+function formatTransaction(row, balanceDisplay, ctx) {
   const amount = Number(row.amount) || 0;
   const isIncoming = ['credit', 'transfer_in', 'premium_bonus'].includes(row.type);
   const isOutgoing = ['debit', 'transfer_out', 'transfer_fee'].includes(row.type);
@@ -47,7 +47,7 @@ function formatTransaction(row, coinUnlimited = false, ctx) {
     date + ' · ' + label,
     sign + formatAmount(amount) + ' ' + ECONOMY_CONFIG.currency.symbol
       + (detail ? ' · ' + detail : ''),
-    'Saldo setelah transaksi: ' + (coinUnlimited ? UNLIMITED_SYMBOL : balance) + ' ' + ECONOMY_CONFIG.currency.symbol,
+    'Saldo setelah transaksi: ' + balanceDisplay + ' ' + ECONOMY_CONFIG.currency.symbol,
   ].join('\n');
 }
 
@@ -70,7 +70,7 @@ export const command = {
       await ctx.reply('Belum ada riwayat transaksi.');
       return;
     }
-    const lines = rows.map((row) => formatTransaction(row, wallet.coinUnlimited, ctx));
+    const lines = rows.map((row) => formatTransaction(row, wallet.coinDisplay, ctx));
     await ctx.reply([
       '📜 *RIWAYAT TRANSAKSI COIN*',
       '10 transaksi terbaru · Zona waktu ' + ECONOMY_CONFIG.timezone,

@@ -1,5 +1,4 @@
 import { sendA2UIMenu } from '../../platform/whatsapp/a2ui.js';
-import { UNLIMITED_SYMBOL } from '../../economy/config.js';
 import { resolveUserDisplay } from '../../security/user-display.js';
 
 export async function buildMenuBody(ctx) {
@@ -20,8 +19,8 @@ export async function buildMenuBody(ctx) {
   });
   const economySummary = wallet
     ? [
-      '│ ◦ *Wallet*        : ' + (wallet.coinUnlimited ? UNLIMITED_SYMBOL + ' Coin' : wallet.coins.toLocaleString('id-ID') + ' Coin'),
-      '│ ◦ *Limit*         : ' + (wallet.limitUnlimited ? UNLIMITED_SYMBOL : wallet.limit.toLocaleString('id-ID')),
+      '│ ◦ *Wallet*        : ' + wallet.coinDisplay + ' Coin',
+      '│ ◦ *Limit*         : ' + wallet.limitDisplay,
       '│ ◦ *Income harian* : ' + wallet.incomeToday.toLocaleString('id-ID')
         + '/' + wallet.incomeCap.toLocaleString('id-ID') + ' Coin',
       '│ ◦ *Transfer fee* : ' + (wallet.transferFeeRate * 100).toLocaleString('id-ID') + '%',

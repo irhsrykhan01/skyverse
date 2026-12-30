@@ -31,6 +31,7 @@ export const command = {
       if (afk?.enabled) afkText = `Ya — ${afk.reason || 'AFK'}`;
     } catch {}
 
+    const wallet = user ? ctx.economy.getWallet(target, { pushName: user.push_name ?? null }) : null;
     const identity = resolveUserDisplay({
       jid: target,
       user,
@@ -47,6 +48,10 @@ export const command = {
       `│ Commands : ${Number(commandUsage || 0).toLocaleString('id-ID')}`,
       `│ AFK      : ${afkText}`,
       `│ Membership: ${premiumStatus}`,
+      ...(wallet ? [
+        `│ Coin     : ${wallet.coinDisplay}`,
+        `│ Limit    : ${wallet.limitDisplay}`,
+      ] : []),
       user?.created_at ? `│ Sejak    : ${new Date(user.created_at).toLocaleDateString('id-ID')}` : '│ Sejak    : -',
       '╰────────────────',
     ].join('\n'), {
