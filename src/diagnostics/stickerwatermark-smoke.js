@@ -140,7 +140,7 @@ assert.equal(
   'Audio voice notes with the viewOnce property must be detected.',
 );
 
-const boundedCache = createRecentMessageCache({ maxEntries: 4, maxBytes: 256, maxEntryBytes: 64, ttlMs: 5 });
+const boundedCache = createRecentMessageCache({ maxEntries: 4, maxBytes: 1_024, maxEntryBytes: 256, ttlMs: 100 });
 assert.equal(
   boundedCache.remember({
     key: { remoteJid: '120363000000000000@g.us', id: 'TOO-LARGE' },
@@ -155,7 +155,7 @@ const expiringMessage = {
   message: { audioStickerMessage: { audioMessage: { mimetype: 'audio/ogg' } } },
 };
 assert.equal(boundedCache.remember(expiringMessage), true, 'Small cacheable entries must be accepted.');
-await new Promise((resolve) => setTimeout(resolve, 10));
+await new Promise((resolve) => setTimeout(resolve, 120));
 assert.equal(boundedCache.get(expiringMessage.key), undefined, 'Entries must expire after their configured TTL.');
 
 
