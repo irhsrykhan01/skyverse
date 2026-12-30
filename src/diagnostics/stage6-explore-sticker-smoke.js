@@ -4,7 +4,7 @@ const originalFetch = globalThis.fetch;
 const originalGithubToken = process.env.GITHUB_TOKEN;
 const originalTmdbKey = process.env.TMDB_API_KEY;
 const originalTmdbToken = process.env.TMDB_READ_ACCESS_TOKEN;
-const mode = { githubRate: false, tmdbUnauthorized: false, posterFail: true, emoji404: false };
+const mode = { githubRate: false, tmdbUnauthorized: false, tmdbEmpty: false, tmdbMissingIndonesianSynopsis: false, posterFail: true, emoji404: false };
 const requests = [];
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
   status,
@@ -47,9 +47,14 @@ globalThis.fetch = async (input, options = {}) => {
   if (url.hostname === 'avatars.githubusercontent.com') return image('image/jpeg');
   if (url.hostname === 'api.themoviedb.org') {
     if (mode.tmdbUnauthorized) return json({ status_message: 'Invalid API key' }, 401);
+    if (mode.tmdbEmpty) return json({ results: [] });
+    const english = url.searchParams.get('language') === 'en-US';
     return json({ results: [{
-      title: 'Film Uji', original_title: 'Test Film', release_date: '2024-01-01',
-      vote_average: 7.8, vote_count: 1200, overview: 'Sinopsis film untuk pengujian.',
+      id: 9001, title: 'Film Uji', original_title: 'Test Film', release_date: '2024-01-01',
+      vote_average: 7.8, vote_count: 1200,
+      overview: mode.tmdbMissingIndonesianSynopsis && !english
+        ? ''
+        : english ? 'English synopsis fallback.' : 'Sinopsis film untuk pengujian.',
       adult: false, poster_path: '/mock-poster.jpg',
     }] });
   }
@@ -150,6 +155,16 @@ try {
   exploreProviders.clearCache();
   await assert.rejects(() => film.execute(ctx('Key Salah')), /TMDB.*tidak valid/i);
   mode.tmdbUnauthorized = false;
+  mode.tmdbEmpty = true;
+  exploreProviders.clearCache();
+  await assert.rejects(() => film.execute(ctx('Film Tidak Ada')), /Film tidak ditemukan/i);
+  mode.tmdbEmpty = false;
+  mode.tmdbMissingIndonesianSynopsis = true;
+  exploreProviders.clearCache();
+  await film.execute(ctx('Film Fallback English'));
+  assert.match(replies.at(-1), /English synopsis fallback/);
+  assert.ok(requests.some((item) => new URL(item.url).searchParams.get('language') === 'en-US'));
+  mode.tmdbMissingIndonesianSynopsis = false;
   process.env.TMDB_API_KEY = '';
   process.env.TMDB_READ_ACCESS_TOKEN = 'mock-read-token';
   exploreProviders.clearCache();
@@ -193,6 +208,11 @@ try {
   assert.equal(resolveQuoteSenderName({ user:{ push_name:'Mock Sender' }, senderJid:'123456789012345@lid' }), 'Mock Sender');
   const png = await renderQuoteCard({ text:'Halo SkyVerse', name:'Mock Sender', avatarBuffer:null, theme:'dark' });
   assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  await assert.rejects(
+    () => renderQuoteCard({ text:'W'.repeat(250), name:'Mock Sender', avatarBuffer:null, theme:'dark' }),
+    /layout stiker/i,
+    'Long unbroken text must be bounded instead of overflowing the quote bubble.',
+  );
   await qc.execute(ctx('gelap Halo dari argumen'));
   assert.equal(sentStickers.length, 2);
   assert.equal(sentMedia.at(-1).buffer.subarray(0, 4).toString('ascii'), 'RIFF');

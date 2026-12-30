@@ -109,7 +109,9 @@ export const command = {
           });
           if (await sendExploreImage(ctx, image.data, image.contentType, caption)) return;
         }
-      } catch {}
+      } catch (error) {
+        console.warn('[SkyVerse .github] Avatar unavailable; using text response:', error?.message ?? error);
+      }
     }
     await ctx.reply(caption);
   },

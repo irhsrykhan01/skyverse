@@ -62,9 +62,26 @@ export const command = {
           headers: auth.headers,
           validate: (value) => Array.isArray(value?.results),
         });
-        const movie = payload.results.find((item) => item && !item.adult) ?? payload.results[0];
+        const movie = payload.results.find((item) => item && !item.adult);
         if (!movie) throw new Error('Film tidak ditemukan.');
-        return movie;
+        if (String(movie.overview ?? '').trim()) return movie;
+
+        const englishUrl = new URL(auth.url);
+        englishUrl.searchParams.set('language', 'en-US');
+        englishUrl.searchParams.set('query', query);
+        try {
+          const englishPayload = await exploreProviders.requestJson('tmdb-search-en', englishUrl, {
+            headers: auth.headers,
+            validate: (value) => Array.isArray(value?.results),
+          });
+          const englishMovie = englishPayload.results.find((item) =>
+            item && !item.adult && (movie.id == null || item.id === movie.id),
+          ) ?? englishPayload.results.find((item) => item && !item.adult);
+          return { ...movie, overview: String(englishMovie?.overview ?? '').trim() || '-' };
+        } catch (error) {
+          console.warn('[SkyVerse .film] English synopsis fallback unavailable:', error?.message ?? error);
+          return { ...movie, overview: '-' };
+        }
       });
     } catch (error) {
       if (Number(error?.status) === 401) throw new Error('TMDB_API_KEY atau TMDB_READ_ACCESS_TOKEN tidak valid. Periksa konfigurasi environment.');
@@ -80,7 +97,9 @@ export const command = {
           expectedContentType: 'image/', maxBytes: 2 * 1024 * 1024,
         });
         if (await sendExploreImage(ctx, image.data, image.contentType, caption)) return;
-      } catch {}
+      } catch (error) {
+        console.warn('[SkyVerse .film] Poster unavailable; using text response:', error?.message ?? error);
+      }
     }
     await ctx.reply(caption);
   },

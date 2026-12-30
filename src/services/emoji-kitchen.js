@@ -15,14 +15,18 @@ export function splitEmojiPair(input) {
   const text = String(input ?? '').trim();
   if (!text) throw new Error('Gunakan format: .emojimix 🔥+😃');
   const parts = text.includes('+')
-    ? text.split('+').map((part) => part.trim()).filter(Boolean)
+    ? text.split('+').map((part) => part.trim())
     : text.split(/\s+/u).filter(Boolean);
-  const segmenter = typeof Intl.Segmenter === 'function'
-    ? new Intl.Segmenter('id', { granularity: 'grapheme' })
-    : null;
-  const graphemes = parts.flatMap((part) => segmenter
-    ? [...segmenter.segment(part)].map((item) => item.segment)
-    : Array.from(part));
+  if (parts.length !== 2 || parts.some((part) => !part)) {
+    throw new Error('Masukkan tepat dua emoji. Contoh: .emojimix 🔥+😃');
+  }
+  if (typeof Intl.Segmenter !== 'function') {
+    throw new Error('Runtime Node.js tidak mendukung pemisahan emoji Unicode dengan aman.');
+  }
+  const segmenter = new Intl.Segmenter('id', { granularity: 'grapheme' });
+  const graphemes = parts.flatMap((part) =>
+    [...segmenter.segment(part)].map((item) => item.segment),
+  );
   if (graphemes.length !== 2 || graphemes.some((emoji) => !/\p{Extended_Pictographic}/u.test(emoji))) {
     throw new Error('Masukkan tepat dua emoji. Contoh: .emojimix 🔥+😃');
   }
@@ -51,7 +55,7 @@ export function isValidEmojiKitchenUrl(value) {
     const url = new URL(value);
     return url.protocol === 'https:'
       && url.hostname === 'www.gstatic.com'
-      && /^\/android\/keyboard\/emojikitchen\/\d{8}\/u[0-9a-f-]+\/u[0-9a-f-]+\.png$/i.test(url.pathname);
+      && /^\/android\/keyboard\/emojikitchen\/\d{8}\/u[0-9a-f-]+\/u[0-9a-f-]+_u[0-9a-f-]+\.png$/i.test(url.pathname);
   } catch {
     return false;
   }

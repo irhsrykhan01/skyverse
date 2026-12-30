@@ -100,14 +100,21 @@ async function fetchAvatar(ctx) {
       timeoutMs: 3000, retries: 0,
     });
     return image.data;
-  } catch {
+  } catch (error) {
+    console.warn('[SkyVerse .qc] Avatar unavailable; using initials:', error?.message ?? error);
     return null;
   }
 }
 
 export function resolveQuoteSenderName(ctx) {
-  return String(ctx.user?.push_name ?? ctx.message?.pushName
-    ?? (ctx.senderNumber ? '+' + ctx.senderNumber : 'Pengguna')).replace(/@lid/gi, '').trim().slice(0, 40) || 'Pengguna';
+  const displayName = [
+    ctx.user?.push_name,
+    ctx.message?.pushName,
+    ctx.senderPhoneJid?.split('@')[0] ? '+' + ctx.senderPhoneJid.split('@')[0] : null,
+    ctx.senderNumber ? '+' + ctx.senderNumber : null,
+  ].map((value) => String(value ?? '').replace(/@lid/gi, '').trim())
+    .find(Boolean);
+  return String(displayName ?? 'Pengguna').slice(0, 40);
 }
 
 export async function renderQuoteCard({ text, name, avatarBuffer = null, theme = 'dark' }) {
@@ -141,7 +148,8 @@ export async function renderQuoteCard({ text, name, avatarBuffer = null, theme =
     try {
       const avatar = await loadImage(avatarBuffer);
       ctx.drawImage(avatar, 58, 92, 68, 68);
-    } catch {
+    } catch (error) {
+      console.warn('[SkyVerse .qc] Avatar decode failed; using initials:', error?.message ?? error);
       ctx.fillStyle = '#64748b';
       ctx.fillRect(58, 92, 68, 68);
       ctx.fillStyle = '#ffffff';
