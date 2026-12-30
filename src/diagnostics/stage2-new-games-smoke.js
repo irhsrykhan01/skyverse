@@ -193,6 +193,10 @@ try {
   await handleStage2Message({ socket, message: { key: { remoteJid: p2 } }, chatId: p2, senderJid: p2, senderPhoneJid: p2, text: 'gunting', isGroup: false, repositories, database });
   assert.equal(economy.getCoins(p1), beforeSuit + 23, 'Winner must receive 2x stake less the 10% coin sink.');
   assert.equal(database.get("SELECT amount FROM economy_transactions WHERE reason='game:suit:tax-sink' ORDER BY created_at DESC LIMIT 1").amount, 2, 'Ten percent of stake must be recorded as coin sink.');
+  assert.equal(database.get("SELECT amount FROM economy_transactions WHERE reason='game:suit:payout:gross' ORDER BY created_at DESC LIMIT 1").amount, 50,
+    'Suit ledger must record gross winnings before the coin sink.');
+  assert.equal(database.get("SELECT balance_after FROM economy_transactions WHERE reason='game:suit:tax-sink' ORDER BY created_at DESC LIMIT 1").balance_after, economy.getCoins(p1),
+    'Tax sink ledger balance must match the actual winner balance.');
   assert.equal(database.get('SELECT COUNT(*) AS count FROM suit_pair_limits WHERE user_jid=? AND opponent_jid=?', [p1, p2]).count, 1);
   assert.equal(database.get('SELECT duel_count FROM suit_pair_limits WHERE user_jid=? AND opponent_jid=?', [p1, p2]).duel_count, 1);
   assert.equal(database.get('SELECT COUNT(*) AS count FROM stage2_player_locks').count, 0,
