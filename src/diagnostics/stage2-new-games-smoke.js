@@ -69,6 +69,9 @@ try {
   const commandRegistry = await createCommandRegistry();
   const commands = commandRegistry.all({ includeHidden: false });
   const gameCommands = commands.filter((command) => command.category === 'games');
+  const gameNames = gameCommands.map((command) => command.name);
+  assert.deepEqual(gameNames, [...gameNames].sort((left, right) => left.localeCompare(right)), 'GAMES commands must remain alphabetically sorted in the existing category.');
+  assert.equal(commandRegistry.byCategory().has('games'), true, 'Use the existing GAMES category.');
   assert.equal(commands.length, 128, 'Total Command must be exactly 128.');
   for (const name of ['caklontong', 'family100', 'sambungkata', 'suit']) {
     assert.ok(commandRegistry.resolve(name), 'Missing main command .' + name);
