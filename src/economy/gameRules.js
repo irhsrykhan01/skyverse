@@ -19,5 +19,9 @@ export const ECONOMY_GAME_RULES = Object.freeze({
     imageRetryCount: 5,
     providerTimeoutMs: 9_000,
     providerRetries: 1,
+    suit: Object.freeze({ minStake: 25, maxStake: 250, acceptMs: 45_000, chooseMs: 60_000, pairLimitPerWibDay: 5, taxRate: 0.10 }),
+    caklontong: Object.freeze({ rewardMin: 25, rewardMax: 50, durationMs: 45_000, cooldownMs: 15_000, historySize: 70, giveUpAfterMs: 10_000 }),
+    family100: Object.freeze({ rewardPerSlot: 15, sweepBonus: 30, durationMs: 90_000, extensionMs: 15_000, cooldownMs: 20_000, historySize: 70, giveUpAfterMs: 20_000, scoreThrottleMs: 2_500 }),
+    sambungkata: Object.freeze({ durationMs: 30_000, turnMs: 20_000, minPlayers: 2, maxPlayers: 8, lives: 2, minWordsForReward: 6, rewardBase: 30, rewardPerPlayer: 10, rewardMax: 100, cooldownMs: 30_000 }),
   }),
 });
