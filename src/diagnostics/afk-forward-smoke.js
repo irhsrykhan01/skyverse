@@ -87,6 +87,7 @@ try {
   // and ephemeralMessage. No media bytes are needed in this test.
   assert.equal(isViewOnceMessage({ message: { imageMessage: { viewOnce: true } } }), true);
   assert.equal(isViewOnceMessage({ message: { videoMessage: { viewOnce: true } } }), true);
+  assert.equal(isViewOnceMessage({ message: { imageMessage: { isViewOnce: true } } }), true);
   assert.equal(isViewOnceMessage({ message: { ephemeralMessage: {
     message: { viewOnceMessageV2: { message: { imageMessage: {} } } },
   } } }), true);
@@ -146,6 +147,7 @@ try {
 
   const enginePath = fileURLToPath(new URL('../message/engine.js', import.meta.url));
   const engineSource = await readFile(enginePath, 'utf8');
+  const afkSource = await readFile(fileURLToPath(new URL('../services/afk.js', import.meta.url)), 'utf8');
   assert.match(engineSource, /const AFK_PM_COOLDOWN_MS = 45_000/);
   assert.match(engineSource, /const AFK_GROUP_NOTICE_COOLDOWN_MS = 20_000/);
   assert.match(engineSource, /const MAX_AFK_FORWARD_PER_SESSION = 12/);
