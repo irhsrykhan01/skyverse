@@ -1393,900 +1393,870 @@
   },
   {
     "id": 233,
-    "word": "kelapa",
-    "category": "buah",
-    "hint": "Buah yang airnya dapat diminum"
-  },
-  {
-    "id": 234,
     "word": "gunung",
     "category": "alam",
     "hint": "Daratan tinggi menjulang"
   },
   {
-    "id": 235,
+    "id": 234,
     "word": "lembah",
     "category": "alam",
     "hint": "Dataran rendah di antara bukit"
   },
   {
-    "id": 236,
+    "id": 235,
     "word": "sungai",
     "category": "alam",
     "hint": "Aliran air alami"
   },
   {
-    "id": 237,
+    "id": 236,
     "word": "danau",
     "category": "alam",
     "hint": "Genangan air luas di daratan"
   },
   {
-    "id": 238,
+    "id": 237,
     "word": "pantai",
     "category": "alam",
     "hint": "Wilayah pertemuan darat dan laut"
   },
   {
-    "id": 239,
+    "id": 238,
     "word": "hutan",
     "category": "alam",
     "hint": "Kawasan luas yang dipenuhi pepohonan"
   },
   {
-    "id": 240,
+    "id": 239,
     "word": "gurun",
     "category": "alam",
     "hint": "Wilayah kering dengan sedikit hujan"
   },
   {
-    "id": 241,
+    "id": 240,
     "word": "padang",
     "category": "alam",
     "hint": "Hamparan tanah terbuka yang luas"
   },
   {
-    "id": 242,
+    "id": 241,
     "word": "sawah",
     "category": "alam",
     "hint": "Lahan basah untuk menanam padi"
   },
   {
-    "id": 243,
+    "id": 242,
     "word": "ladang",
     "category": "alam",
     "hint": "Lahan pertanian di daratan"
   },
   {
-    "id": 244,
+    "id": 243,
     "word": "tebing",
     "category": "alam",
     "hint": "Dinding batu yang curam"
   },
   {
-    "id": 245,
+    "id": 244,
     "word": "karang",
     "category": "alam",
     "hint": "Struktur keras yang dibentuk organisme laut"
   },
   {
-    "id": 246,
+    "id": 245,
     "word": "ombak",
     "category": "alam",
     "hint": "Gelombang yang bergerak di laut"
   },
   {
-    "id": 247,
+    "id": 246,
     "word": "awan",
     "category": "alam",
     "hint": "Kumpulan titik air di atmosfer"
   },
   {
-    "id": 248,
+    "id": 247,
     "word": "hujan",
     "category": "alam",
     "hint": "Air yang turun dari awan"
   },
   {
-    "id": 249,
+    "id": 248,
     "word": "badai",
     "category": "alam",
     "hint": "Cuaca buruk dengan angin kuat"
   },
   {
-    "id": 250,
+    "id": 249,
     "word": "petir",
     "category": "alam",
     "hint": "Kilatan listrik di atmosfer"
   },
   {
-    "id": 251,
+    "id": 250,
     "word": "gempa",
     "category": "alam",
     "hint": "Getaran pada permukaan bumi"
   },
   {
-    "id": 252,
+    "id": 251,
     "word": "kabut",
     "category": "alam",
     "hint": "Kumpulan titik air dekat permukaan tanah"
   },
   {
-    "id": 253,
+    "id": 252,
     "word": "embun",
     "category": "alam",
     "hint": "Titik air yang muncul pada pagi hari"
   },
   {
-    "id": 254,
+    "id": 253,
     "word": "bintang",
     "category": "alam",
     "hint": "Benda langit yang memancarkan cahaya"
   },
   {
-    "id": 255,
+    "id": 254,
     "word": "planet",
     "category": "alam",
     "hint": "Benda langit yang mengorbit bintang"
   },
   {
-    "id": 256,
+    "id": 255,
     "word": "komet",
     "category": "alam",
     "hint": "Benda langit berekor saat mendekati matahari"
   },
   {
-    "id": 257,
+    "id": 256,
     "word": "meteor",
     "category": "alam",
     "hint": "Cahaya dari benda langit yang memasuki atmosfer"
   },
   {
-    "id": 258,
+    "id": 257,
     "word": "orbit",
     "category": "alam",
     "hint": "Lintasan benda langit"
   },
   {
-    "id": 259,
+    "id": 258,
     "word": "bumi",
     "category": "alam",
     "hint": "Planet tempat manusia tinggal"
   },
   {
-    "id": 260,
+    "id": 259,
     "word": "bulan",
     "category": "alam",
     "hint": "Satelit alami bumi"
   },
   {
-    "id": 261,
+    "id": 260,
     "word": "matahari",
     "category": "alam",
     "hint": "Bintang pusat tata surya"
   },
   {
-    "id": 262,
+    "id": 261,
     "word": "galaksi",
     "category": "alam",
     "hint": "Kumpulan besar bintang dan materi"
   },
   {
-    "id": 263,
+    "id": 262,
     "word": "samudra",
     "category": "alam",
     "hint": "Laut yang sangat luas"
   },
   {
-    "id": 264,
+    "id": 263,
     "word": "pulau",
     "category": "alam",
     "hint": "Daratan yang dikelilingi air"
   },
   {
-    "id": 265,
+    "id": 264,
     "word": "delta",
     "category": "alam",
     "hint": "Endapan di muara sungai"
   },
   {
-    "id": 266,
-    "word": "karang",
-    "category": "alam",
-    "hint": "Batuan atau koloni organisme laut"
-  },
-  {
-    "id": 267,
+    "id": 265,
     "word": "bambu",
     "category": "tumbuhan",
     "hint": "Tumbuhan berbatang beruas"
   },
   {
-    "id": 268,
+    "id": 266,
     "word": "pohon",
     "category": "tumbuhan",
     "hint": "Tumbuhan berkayu berbatang besar"
   },
   {
-    "id": 269,
+    "id": 267,
     "word": "mawar",
     "category": "tumbuhan",
     "hint": "Bunga yang sering memiliki duri"
   },
   {
-    "id": 270,
+    "id": 268,
     "word": "melati",
     "category": "tumbuhan",
     "hint": "Bunga putih beraroma harum"
   },
   {
-    "id": 271,
+    "id": 269,
     "word": "anggrek",
     "category": "tumbuhan",
     "hint": "Bunga hias dengan bentuk khas"
   },
   {
-    "id": 272,
+    "id": 270,
     "word": "kenanga",
     "category": "tumbuhan",
     "hint": "Bunga beraroma harum"
   },
   {
-    "id": 273,
+    "id": 271,
     "word": "teratai",
     "category": "tumbuhan",
     "hint": "Bunga air dengan daun lebar"
   },
   {
-    "id": 274,
+    "id": 272,
     "word": "cemara",
     "category": "tumbuhan",
     "hint": "Pohon berdaun seperti jarum"
   },
   {
-    "id": 275,
+    "id": 273,
     "word": "pinus",
     "category": "tumbuhan",
     "hint": "Pohon penghasil getah dan kayu"
   },
   {
-    "id": 276,
+    "id": 274,
     "word": "keladi",
     "category": "tumbuhan",
     "hint": "Tanaman berdaun lebar"
   },
   {
-    "id": 277,
+    "id": 275,
     "word": "kaktus",
     "category": "tumbuhan",
     "hint": "Tanaman yang tahan lingkungan kering"
   },
   {
-    "id": 278,
+    "id": 276,
     "word": "pandan",
     "category": "tumbuhan",
     "hint": "Daun beraroma untuk masakan"
   },
   {
-    "id": 279,
-    "word": "pisang",
-    "category": "tumbuhan",
-    "hint": "Tanaman berbuah dalam tandan"
-  },
-  {
-    "id": 280,
+    "id": 277,
     "word": "kelor",
     "category": "tumbuhan",
     "hint": "Tanaman yang daunnya sering dimasak"
   },
   {
-    "id": 281,
+    "id": 278,
     "word": "jati",
     "category": "tumbuhan",
     "hint": "Pohon penghasil kayu kuat"
   },
   {
-    "id": 282,
+    "id": 279,
     "word": "mahoni",
     "category": "tumbuhan",
     "hint": "Pohon penghasil kayu berwarna kemerahan"
   },
   {
-    "id": 283,
+    "id": 280,
     "word": "randu",
     "category": "tumbuhan",
     "hint": "Pohon penghasil kapuk"
   },
   {
-    "id": 284,
-    "word": "pepaya",
-    "category": "tumbuhan",
-    "hint": "Tanaman tropis penghasil buah"
-  },
-  {
-    "id": 285,
+    "id": 281,
     "word": "karet",
     "category": "tumbuhan",
     "hint": "Tanaman penghasil lateks"
   },
   {
-    "id": 286,
+    "id": 282,
     "word": "jakarta",
     "category": "kota",
     "hint": "Ibu kota Indonesia"
   },
   {
-    "id": 287,
+    "id": 283,
     "word": "bandung",
     "category": "kota",
     "hint": "Kota di Jawa Barat yang sejuk"
   },
   {
-    "id": 288,
+    "id": 284,
     "word": "surabaya",
     "category": "kota",
     "hint": "Kota besar di Jawa Timur"
   },
   {
-    "id": 289,
+    "id": 285,
     "word": "semarang",
     "category": "kota",
     "hint": "Ibu kota Jawa Tengah"
   },
   {
-    "id": 290,
+    "id": 286,
     "word": "malang",
     "category": "kota",
     "hint": "Kota di Jawa Timur dekat pegunungan"
   },
   {
-    "id": 291,
+    "id": 287,
     "word": "solo",
     "category": "kota",
     "hint": "Kota budaya di Jawa Tengah"
   },
   {
-    "id": 292,
+    "id": 288,
     "word": "medan",
     "category": "kota",
     "hint": "Kota besar di Sumatra Utara"
   },
   {
-    "id": 293,
-    "word": "padang",
-    "category": "kota",
-    "hint": "Ibu kota Sumatra Barat"
-  },
-  {
-    "id": 294,
+    "id": 289,
     "word": "denpasar",
     "category": "kota",
     "hint": "Ibu kota Bali"
   },
   {
-    "id": 295,
+    "id": 290,
     "word": "makassar",
     "category": "kota",
     "hint": "Kota besar di Sulawesi Selatan"
   },
   {
-    "id": 296,
+    "id": 291,
     "word": "manado",
     "category": "kota",
     "hint": "Kota di Sulawesi Utara"
   },
   {
-    "id": 297,
+    "id": 292,
     "word": "ambon",
     "category": "kota",
     "hint": "Ibu kota Maluku"
   },
   {
-    "id": 298,
+    "id": 293,
     "word": "kupang",
     "category": "kota",
     "hint": "Ibu kota Nusa Tenggara Timur"
   },
   {
-    "id": 299,
+    "id": 294,
     "word": "pontianak",
     "category": "kota",
     "hint": "Kota yang dilalui garis khatulistiwa"
   },
   {
-    "id": 300,
+    "id": 295,
     "word": "samarinda",
     "category": "kota",
     "hint": "Ibu kota Kalimantan Timur"
   },
   {
-    "id": 301,
+    "id": 296,
     "word": "palembang",
     "category": "kota",
     "hint": "Kota di Sumatra Selatan"
   },
   {
-    "id": 302,
+    "id": 297,
     "word": "pekanbaru",
     "category": "kota",
     "hint": "Ibu kota Riau"
   },
   {
-    "id": 303,
+    "id": 298,
     "word": "bengkulu",
     "category": "kota",
     "hint": "Ibu kota provinsi di pesisir barat Sumatra"
   },
   {
-    "id": 304,
+    "id": 299,
     "word": "cirebon",
     "category": "kota",
     "hint": "Kota pesisir di Jawa Barat"
   },
   {
-    "id": 305,
+    "id": 300,
     "word": "bogor",
     "category": "kota",
     "hint": "Kota hujan di Jawa Barat"
   },
   {
-    "id": 306,
+    "id": 301,
     "word": "depok",
     "category": "kota",
     "hint": "Kota di selatan Jakarta"
   },
   {
-    "id": 307,
+    "id": 302,
     "word": "bekasi",
     "category": "kota",
     "hint": "Kota di sebelah timur Jakarta"
   },
   {
-    "id": 308,
+    "id": 303,
     "word": "tangerang",
     "category": "kota",
     "hint": "Kota di Provinsi Banten"
   },
   {
-    "id": 309,
+    "id": 304,
     "word": "serang",
     "category": "kota",
     "hint": "Ibu kota Provinsi Banten"
   },
   {
-    "id": 310,
+    "id": 305,
     "word": "jayapura",
     "category": "kota",
     "hint": "Ibu kota Papua"
   },
   {
-    "id": 311,
+    "id": 306,
     "word": "mataram",
     "category": "kota",
     "hint": "Ibu kota Nusa Tenggara Barat"
   },
   {
-    "id": 312,
+    "id": 307,
     "word": "gorontalo",
     "category": "kota",
     "hint": "Ibu kota provinsi di Sulawesi"
   },
   {
-    "id": 313,
+    "id": 308,
     "word": "batam",
     "category": "kota",
     "hint": "Kota kepulauan dekat Singapura"
   },
   {
-    "id": 314,
+    "id": 309,
     "word": "singapura",
     "category": "kota",
     "hint": "Negara kota di Asia Tenggara"
   },
   {
-    "id": 315,
+    "id": 310,
     "word": "bangkok",
     "category": "kota",
     "hint": "Ibu kota Thailand"
   },
   {
-    "id": 316,
+    "id": 311,
     "word": "tokyo",
     "category": "kota",
     "hint": "Ibu kota Jepang"
   },
   {
-    "id": 317,
+    "id": 312,
     "word": "seoul",
     "category": "kota",
     "hint": "Ibu kota Korea Selatan"
   },
   {
-    "id": 318,
+    "id": 313,
     "word": "beijing",
     "category": "kota",
     "hint": "Ibu kota Tiongkok"
   },
   {
-    "id": 319,
+    "id": 314,
     "word": "london",
     "category": "kota",
     "hint": "Ibu kota Britania Raya"
   },
   {
-    "id": 320,
+    "id": 315,
     "word": "paris",
     "category": "kota",
     "hint": "Ibu kota Prancis"
   },
   {
-    "id": 321,
+    "id": 316,
     "word": "roma",
     "category": "kota",
     "hint": "Ibu kota Italia"
   },
   {
-    "id": 322,
+    "id": 317,
     "word": "madrid",
     "category": "kota",
     "hint": "Ibu kota Spanyol"
   },
   {
-    "id": 323,
+    "id": 318,
     "word": "berlin",
     "category": "kota",
     "hint": "Ibu kota Jerman"
   },
   {
-    "id": 324,
+    "id": 319,
     "word": "moskwa",
     "category": "kota",
     "hint": "Ibu kota Rusia"
   },
   {
-    "id": 325,
+    "id": 320,
     "word": "sydney",
     "category": "kota",
     "hint": "Kota besar di Australia"
   },
   {
-    "id": 326,
+    "id": 321,
     "word": "canberra",
     "category": "kota",
     "hint": "Ibu kota Australia"
   },
   {
-    "id": 327,
+    "id": 322,
     "word": "toronto",
     "category": "kota",
     "hint": "Kota besar di Kanada"
   },
   {
-    "id": 328,
+    "id": 323,
     "word": "newyork",
     "category": "kota",
     "hint": "Kota besar di Amerika Serikat"
   },
   {
-    "id": 329,
+    "id": 324,
     "word": "istanbul",
     "category": "kota",
     "hint": "Kota lintas benua di Turki"
   },
   {
-    "id": 330,
+    "id": 325,
     "word": "makkah",
     "category": "kota",
     "hint": "Kota suci di Arab Saudi"
   },
   {
-    "id": 331,
+    "id": 326,
     "word": "madinah",
     "category": "kota",
     "hint": "Kota bersejarah di Arab Saudi"
   },
   {
-    "id": 332,
+    "id": 327,
     "word": "dubai",
     "category": "kota",
     "hint": "Kota modern di Uni Emirat Arab"
   },
   {
-    "id": 333,
+    "id": 328,
     "word": "delhi",
     "category": "kota",
     "hint": "Kota besar di India"
   },
   {
-    "id": 334,
+    "id": 329,
     "word": "mumbai",
     "category": "kota",
     "hint": "Kota besar di India"
   },
   {
-    "id": 335,
+    "id": 330,
     "word": "manila",
     "category": "kota",
     "hint": "Ibu kota Filipina"
   },
   {
-    "id": 336,
+    "id": 331,
     "word": "hanoi",
     "category": "kota",
     "hint": "Ibu kota Vietnam"
   },
   {
-    "id": 337,
+    "id": 332,
     "word": "havana",
     "category": "kota",
     "hint": "Ibu kota Kuba"
   },
   {
-    "id": 338,
+    "id": 333,
     "word": "nairobi",
     "category": "kota",
     "hint": "Ibu kota Kenya"
   },
   {
-    "id": 339,
+    "id": 334,
     "word": "lagos",
     "category": "kota",
     "hint": "Kota besar di Nigeria"
   },
   {
-    "id": 340,
+    "id": 335,
     "word": "lisbon",
     "category": "kota",
     "hint": "Ibu kota Portugal"
   },
   {
-    "id": 341,
+    "id": 336,
     "word": "athena",
     "category": "kota",
     "hint": "Ibu kota Yunani"
   },
   {
-    "id": 342,
+    "id": 337,
     "word": "osaka",
     "category": "kota",
     "hint": "Kota besar di Jepang"
   },
   {
-    "id": 343,
+    "id": 338,
     "word": "kyoto",
     "category": "kota",
     "hint": "Kota bersejarah di Jepang"
   },
   {
-    "id": 344,
+    "id": 339,
     "word": "venice",
     "category": "kota",
     "hint": "Kota kanal di Italia"
   },
   {
-    "id": 345,
+    "id": 340,
     "word": "amsterdam",
     "category": "kota",
     "hint": "Ibu kota Belanda"
   },
   {
-    "id": 346,
+    "id": 341,
     "word": "brussels",
     "category": "kota",
     "hint": "Ibu kota Belgia"
   },
   {
-    "id": 347,
+    "id": 342,
     "word": "helsinki",
     "category": "kota",
     "hint": "Ibu kota Finlandia"
   },
   {
-    "id": 348,
+    "id": 343,
     "word": "stockholm",
     "category": "kota",
     "hint": "Ibu kota Swedia"
   },
   {
-    "id": 349,
+    "id": 344,
     "word": "reykjavik",
     "category": "kota",
     "hint": "Ibu kota Islandia"
   },
   {
-    "id": 350,
+    "id": 345,
     "word": "auckland",
     "category": "kota",
     "hint": "Kota besar di Selandia Baru"
   },
   {
-    "id": 351,
+    "id": 346,
     "word": "zurich",
     "category": "kota",
     "hint": "Kota di Swiss"
   },
   {
-    "id": 352,
+    "id": 347,
     "word": "geneva",
     "category": "kota",
     "hint": "Kota di Swiss"
   },
   {
-    "id": 353,
+    "id": 348,
     "word": "doha",
     "category": "kota",
     "hint": "Ibu kota Qatar"
   },
   {
-    "id": 354,
+    "id": 349,
     "word": "riyadh",
     "category": "kota",
     "hint": "Ibu kota Arab Saudi"
   },
   {
-    "id": 355,
+    "id": 350,
     "word": "tehran",
     "category": "kota",
     "hint": "Ibu kota Iran"
   },
   {
-    "id": 356,
+    "id": 351,
     "word": "baghdad",
     "category": "kota",
     "hint": "Ibu kota Irak"
   },
   {
-    "id": 357,
+    "id": 352,
     "word": "amman",
     "category": "kota",
     "hint": "Ibu kota Yordania"
   },
   {
-    "id": 358,
+    "id": 353,
     "word": "beirut",
     "category": "kota",
     "hint": "Ibu kota Lebanon"
   },
   {
-    "id": 359,
+    "id": 354,
     "word": "damaskus",
     "category": "kota",
     "hint": "Ibu kota Suriah"
   },
   {
-    "id": 360,
+    "id": 355,
     "word": "ankara",
     "category": "kota",
     "hint": "Ibu kota Turki"
   },
   {
-    "id": 361,
+    "id": 356,
     "word": "tunis",
     "category": "kota",
     "hint": "Ibu kota Tunisia"
   },
   {
-    "id": 362,
+    "id": 357,
     "word": "rabat",
     "category": "kota",
     "hint": "Ibu kota Maroko"
   },
   {
-    "id": 363,
+    "id": 358,
     "word": "aljir",
     "category": "kota",
     "hint": "Ibu kota Aljazair"
   },
   {
-    "id": 364,
+    "id": 359,
     "word": "khartum",
     "category": "kota",
     "hint": "Ibu kota Sudan"
   },
   {
-    "id": 365,
+    "id": 360,
     "word": "pretoria",
     "category": "kota",
     "hint": "Ibu kota administratif Afrika Selatan"
   },
   {
-    "id": 366,
+    "id": 361,
     "word": "luanda",
     "category": "kota",
     "hint": "Ibu kota Angola"
   },
   {
-    "id": 367,
+    "id": 362,
     "word": "kampala",
     "category": "kota",
     "hint": "Ibu kota Uganda"
   },
   {
-    "id": 368,
+    "id": 363,
     "word": "accra",
     "category": "kota",
     "hint": "Ibu kota Ghana"
   },
   {
-    "id": 369,
+    "id": 364,
     "word": "dakar",
     "category": "kota",
     "hint": "Ibu kota Senegal"
   },
   {
-    "id": 370,
+    "id": 365,
     "word": "lima",
     "category": "kota",
     "hint": "Ibu kota Peru"
   },
   {
-    "id": 371,
+    "id": 366,
     "word": "quito",
     "category": "kota",
     "hint": "Ibu kota Ekuador"
   },
   {
-    "id": 372,
+    "id": 367,
     "word": "bogota",
     "category": "kota",
     "hint": "Ibu kota Kolombia"
   },
   {
-    "id": 373,
+    "id": 368,
     "word": "caracas",
     "category": "kota",
     "hint": "Ibu kota Venezuela"
   },
   {
-    "id": 374,
+    "id": 369,
     "word": "santiago",
     "category": "kota",
     "hint": "Ibu kota Cile"
   },
   {
-    "id": 375,
+    "id": 370,
     "word": "brasilia",
     "category": "kota",
     "hint": "Ibu kota Brasil"
   },
   {
-    "id": 376,
+    "id": 371,
     "word": "asuncion",
     "category": "kota",
     "hint": "Ibu kota Paraguay"
   },
   {
-    "id": 377,
+    "id": 372,
     "word": "ottawa",
     "category": "kota",
     "hint": "Ibu kota Kanada"
   },
   {
-    "id": 378,
+    "id": 373,
     "word": "mexico",
     "category": "kota",
     "hint": "Ibu kota Meksiko"
   },
   {
-    "id": 379,
+    "id": 374,
     "word": "kingston",
     "category": "kota",
     "hint": "Ibu kota Jamaika"
   },
   {
-    "id": 380,
+    "id": 375,
     "word": "panama",
     "category": "kota",
     "hint": "Ibu kota Panama"
   },
   {
-    "id": 381,
+    "id": 376,
     "word": "belmopan",
     "category": "kota",
     "hint": "Ibu kota Belize"
   },
   {
-    "id": 382,
+    "id": 377,
     "word": "sucre",
     "category": "kota",
     "hint": "Ibu kota konstitusional Bolivia"
