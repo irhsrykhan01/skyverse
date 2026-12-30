@@ -1,3 +1,5 @@
+import { resolveUserDisplay } from '../../security/user-display.js';
+
 export const command = {
   name: 'leaderboard',
   description: 'Menampilkan peringkat Coin anggota grup ini.',
@@ -13,7 +15,11 @@ export const command = {
     const rows = ctx.economy.leaderboard(ctx.chatId, 10);
     if (!rows.length) { await ctx.reply('Belum ada data leaderboard Coin di grup ini.'); return; }
     const lines = ['🏆 *SKYVERSE COIN LEADERBOARD*'];
-    rows.forEach((row, index) => lines.push((index + 1) + '. @' + String(row.jid).split('@')[0] + ' — ' + Number(row.coins || 0) + ' 🪙'));
+    rows.forEach((row, index) => {
+      const identity = resolveUserDisplay({ jid: row.jid, user: row, pushName: row.push_name ?? null });
+      const coins = Number(row.coins || 0).toLocaleString('id-ID');
+      lines.push((index + 1) + '. ' + identity.label + ' — ' + coins + ' 🪙');
+    });
     await ctx.reply(lines.join('\n'), { sendOptions: { mentions: rows.map((row) => row.jid) } });
   },
 };

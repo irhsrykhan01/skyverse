@@ -1,3 +1,5 @@
+import { resolveUserDisplay } from '../../security/user-display.js';
+
 function getTarget(ctx) {
   const mentioned = ctx.message?.message?.extendedTextMessage?.contextInfo?.mentionedJid
     ?? ctx.message?.message?.imageMessage?.contextInfo?.mentionedJid
@@ -29,12 +31,20 @@ export const command = {
       if (afk?.enabled) afkText = `Ya — ${afk.reason || 'AFK'}`;
     } catch {}
 
-    const name = user?.push_name || target?.split('@')[0] || 'Unknown';
+    const identity = resolveUserDisplay({
+      jid: target,
+      user,
+      pushName: target === ctx.senderJid ? ctx.message?.pushName ?? null : null,
+      phoneJid: user?.number ? String(user.number) + '@s.whatsapp.net' : null,
+    });
+    const number = user?.number
+      ? resolveUserDisplay({ jid: target, phoneJid: String(user.number) + '@s.whatsapp.net' }).phone
+      : identity.phone ?? 'Tidak tersedia';
     await ctx.reply([
       '╭─〔 *PROFILE* 〕',
-      `│ Nama     : ${name}`,
-      `│ Nomor    : +${user?.number || target?.split('@')[0] || '-'}`,
-      `│ Commands : ${commandUsage}`,
+      `│ Nama     : ${identity.label}`,
+      `│ Nomor    : ${number}`,
+      `│ Commands : ${Number(commandUsage || 0).toLocaleString('id-ID')}`,
       `│ AFK      : ${afkText}`,
       `│ Membership: ${premiumStatus}`,
       user?.created_at ? `│ Sejak    : ${new Date(user.created_at).toLocaleDateString('id-ID')}` : '│ Sejak    : -',

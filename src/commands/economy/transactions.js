@@ -1,4 +1,5 @@
 import { ECONOMY_CONFIG, UNLIMITED_SYMBOL } from '../../economy/config.js';
+import { resolveUserDisplay } from '../../security/user-display.js';
 
 const TRANSACTION_LABELS = Object.freeze({
   credit: 'Reward masuk',
@@ -14,7 +15,7 @@ function formatAmount(value) {
   return Number(value || 0).toLocaleString('id-ID');
 }
 
-function formatTransaction(row, coinUnlimited = false) {
+function formatTransaction(row, coinUnlimited = false, ctx) {
   const amount = Number(row.amount) || 0;
   const isIncoming = ['credit', 'transfer_in', 'premium_bonus'].includes(row.type);
   const isOutgoing = ['debit', 'transfer_out', 'transfer_fee'].includes(row.type);
@@ -22,9 +23,16 @@ function formatTransaction(row, coinUnlimited = false) {
   const label = TRANSACTION_LABELS[row.type] ?? row.type;
   let detail = row.reason || '';
   if (row.type === 'transfer_fee') detail = 'Biaya transfer 5%';
-  else if (row.type === 'transfer_out') detail = 'Ke ' + detail.split('@')[0];
-  else if (row.type === 'transfer_in') detail = 'Dari ' + detail.split('@')[0];
-  else if (detail.startsWith('redeem:')) detail = 'Redeem ' + detail.slice('redeem:'.length);
+  else if (row.type === 'transfer_out' || row.type === 'transfer_in') {
+    const jid = String(detail);
+    if (jid.includes('@')) {
+      const user = ctx.repositories.users.get(jid);
+      detail = (row.type === 'transfer_out' ? 'Ke ' : 'Dari ')
+        + resolveUserDisplay({ jid, user, pushName: user?.push_name ?? null }).label;
+    } else {
+      detail = (row.type === 'transfer_out' ? 'Ke ' : 'Dari ') + detail;
+    }
+  } else if (detail.startsWith('redeem:')) detail = 'Redeem ' + detail.slice('redeem:'.length);
   else if (detail.startsWith('game:')) detail = 'Reward game ' + detail.slice('game:'.length);
   else if (detail.startsWith('attendance:')) detail = 'Absensi ' + detail.slice('attendance:'.length);
   else if (detail.startsWith('hourly:')) detail = 'Hourly claim';
@@ -62,7 +70,7 @@ export const command = {
       await ctx.reply('Belum ada riwayat transaksi.');
       return;
     }
-    const lines = rows.map((row) => formatTransaction(row, wallet.coinUnlimited));
+    const lines = rows.map((row) => formatTransaction(row, wallet.coinUnlimited, ctx));
     await ctx.reply([
       '📜 *RIWAYAT TRANSAKSI COIN*',
       '10 transaksi terbaru · Zona waktu ' + ECONOMY_CONFIG.timezone,

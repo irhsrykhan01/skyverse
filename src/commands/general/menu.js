@@ -1,12 +1,15 @@
 import { sendA2UIMenu } from '../../platform/whatsapp/a2ui.js';
 import { UNLIMITED_SYMBOL } from '../../economy/config.js';
+import { resolveUserDisplay } from '../../security/user-display.js';
 
 export async function buildMenuBody(ctx) {
   const permissionLevel = await ctx.permissionLevel('admin');
   const commands = ctx.registry.availableForChat(ctx.chatType, permissionLevel, { isPremium: ctx.isPremium });
-  const userNumber = ctx.senderNumber
-    ? '+' + String(ctx.senderNumber).replace(/^\+/, '')
-    : '+' + (ctx.senderJid?.split('@')[0] ?? 'Tidak tersedia');
+  const identity = resolveUserDisplay({
+    jid: ctx.senderJid,
+    pushName: ctx.message?.pushName ?? null,
+    phoneJid: ctx.senderNumber ? String(ctx.senderNumber).replace(/^\\+/, '') + '@s.whatsapp.net' : null,
+  });
   const tier = ctx.isOwner
     ? 'Owner'
     : ctx.isPremium
@@ -28,9 +31,9 @@ export async function buildMenuBody(ctx) {
   return [
     '╭───〔 *SKYVERSE BOT* 〕───',
     '│',
-    '│ ◦ *User*          : ' + userNumber,
+    '│ ◦ *User*          : ' + identity.label,
     '│ ◦ *Tier*          : ' + tier,
-    '│ ◦ *Total Command* : ' + commands.length + ' Commands',
+    '│ ◦ *Total Command* : ' + commands.length.toLocaleString('id-ID') + ' Commands',
     ...economySummary,
     '│',
     '╰────────────────────',
