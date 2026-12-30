@@ -100,10 +100,10 @@ function getContextInfos(message) {
   const content = unwrapMessageContent(message);
   const infos = [];
   if (content?.contextInfo && typeof content.contextInfo === 'object') infos.push(content.contextInfo);
-  if (content?.messageContextInfo && typeof content.messageContextInfo === 'object') infos.push(content.messageContextInfo);
   for (const value of Object.values(content ?? {})) {
     if (value && typeof value === 'object' && value.contextInfo && typeof value.contextInfo === 'object') infos.push(value.contextInfo);
   }
+  if (content?.messageContextInfo && typeof content.messageContextInfo === 'object') infos.push(content.messageContextInfo);
   return [...new Set(infos)];
 }
 function getContextInfo(message) {
@@ -706,6 +706,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         afk.recordMissed(state, { ...inboxEntry, summary: '[Tertahan cooldown PM] ' + summary });
       } else if (Number(state.forwardedCount || 0) >= MAX_AFK_FORWARD_PER_SESSION) {
         afk.recordMissed(state, { ...inboxEntry, summary: '[Batas forward sesi AFK tercapai] ' + summary });
+      } else if (!afk.reserveForward(afkContext, state, MAX_AFK_FORWARD_PER_SESSION)) {
+        afk.recordMissed(state, { ...inboxEntry, summary: '[Batas forward sesi AFK tercapai] ' + summary });
       } else {
         afkPmAt.set(cooldownKey, now);
         while (afkPmAt.size > 10000) afkPmAt.delete(afkPmAt.keys().next().value);
@@ -736,7 +738,6 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
             await socket.sendMessage(phoneJid, { text: header + '\n\n' + summary });
             pmSent = true;
           }
-          if (pmSent) afk.recordForward(afkContext, state);
         } catch {
           // PM failures are private delivery failures, not runtime/API errors.
           afk.recordMissed(state, { ...inboxEntry, summary: '[Gagal dikirim ke PM] ' + summary });
