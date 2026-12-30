@@ -96,6 +96,14 @@ try {
   await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p1, senderPhoneJid: p1, text: '.nyerah', isGroup: true, repositories, database, isAdmin: false });
   assert.equal(database.get('SELECT 1 FROM stage2_sessions WHERE chat_id=?', [group]), undefined);
   assert.ok(sent.some((item) => String(item.payload.text ?? '').includes('Penjelasan:')), 'Caklontong explanation must be shown.');
+  const firstCakId = state.id;
+  await startStage2Game(ctx, 'caklontong');
+  session = database.get('SELECT * FROM stage2_sessions WHERE chat_id=?', [group]);
+  state = JSON.parse(session.state_json);
+  assert.notEqual(state.id, firstCakId, 'Caklontong must avoid recently used questions.');
+  await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p2, senderPhoneJid: p2, text: '  ' + state.answer.toUpperCase() + '  ', isGroup: true, repositories, database });
+  assert.equal(database.get('SELECT 1 FROM stage2_sessions WHERE chat_id=?', [group]), undefined,
+    'Caklontong answer normalization must accept case and surrounding whitespace.');
 
   await startStage2Game(ctx, 'family100');
   const familyBalancesBefore = [p1, p2, p3].map((jid) => economy.getCoins(jid));
