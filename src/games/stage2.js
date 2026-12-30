@@ -345,6 +345,14 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
   }
   if (!session) return false;
   const state = session.state;
+  if (raw.toLowerCase() === '.join' && session?.game === 'sambungkata' && session.state.phase === 'lobby') {
+    if (session.state.players.includes(sender)) return true;
+    if (session.state.players.length >= 8) return true;
+    session.state.players.push(sender);
+    updateSession(db, chatId, session.state);
+    await socket.sendMessage(chatId, { text: 'Kamu bergabung ke lobby Sambung Kata. Pemain: ' + session.state.players.length + '/8.' }, { quoted: message });
+    return true;
+  }
   if (raw.toLowerCase() === '.hint' && session.game === 'caklontong') {
     if (state.hinted) return true;
     state.hinted = true; state.reward = Math.floor(state.reward / 2);
