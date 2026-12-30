@@ -63,7 +63,9 @@ export async function startGame(ctx, game) {
   let image = null;
   try {
     question = await createGameQuestion(game, ctx.repositories.games, ctx.chatId);
-    if (question.imageUrl) image = await fetchGameImage(question.imageUrl);
+    if (question.imageUrl) image = question.imageBuffer
+      ? { buffer: question.imageBuffer, mimetype: question.imageMimetype ?? 'image/jpeg' }
+      : await fetchGameImage(question.imageUrl);
   } catch (error) {
     await ctx.reply('Data game sedang tidak tersedia. Coba lagi sebentar lagi.\n\n' + String(error?.message ?? error).slice(0, 160));
     return;
