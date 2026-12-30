@@ -132,6 +132,9 @@ export class EconomyManager {
     this.ensureUser(id, options);
     const value = validInt(amount);
     if (value <= 0) return { ok: false, balance: this.getCoins(id), added: 0, reason: 'amount' };
+    if (this.isCoinUnlimited(id)) {
+      return { ok: true, balance: this.getCoins(id), added: 0, unlimited: true };
+    }
     return this.repositories.economy.credit({ userJid: id, amount: value, reason });
   }
   addIncome(id, amount, reason = 'income', options = {}) {
@@ -167,6 +170,9 @@ export class EconomyManager {
     this.ensureUser(id, options);
     const value = validInt(amount);
     if (value <= 0) return { ok: false, balance: this.getCoins(id), added: 0, reason: 'amount' };
+    if (this.isCoinUnlimited(id)) {
+      return { ok: true, balance: this.getCoins(id), added: 0, unlimited: true };
+    }
     return this.repositories.economy.creditOnce({
       userJid: id,
       amount: value,
@@ -576,6 +582,7 @@ export class EconomyManager {
     return true;
   }
   addLimit(id, amount) {
+    if (this.isPremiumLimitUnlimited(id)) return { ok: false, reason: 'limit_unlimited', wallet: this.getWallet(id) };
     this.ensureUser(id);
     const value = validInt(amount);
     if (value < 1 || value > 100000) return { ok: false };
@@ -591,6 +598,7 @@ export class EconomyManager {
     return { ok: true, wallet: this.getWallet(id) };
   }
   takeLimit(id, amount) {
+    if (this.isPremiumLimitUnlimited(id)) return { ok: false, reason: 'limit_unlimited', wallet: this.getWallet(id) };
     this.ensureUser(id);
     const value = validInt(amount);
     if (value < 1) return { ok: false };
