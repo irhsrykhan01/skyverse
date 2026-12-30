@@ -12,7 +12,44 @@ function isPhoneJid(value) {
   return typeof value === 'string' && /^[1-9][0-9]{7,14}@s\.whatsapp\.net$/.test(value);
 }
 
-export function createAfkService(repositories) {
+
+export async function deliverAfkForward({
+  socket,
+  phoneJid,
+  header,
+  summary,
+  viewOnce = false,
+  mediaEntry = null,
+  shouldForwardMedia = false,
+  message = null,
+}) {
+  if (typeof phoneJid !== 'string' || !/^[1-9][0-9]{7,14}@s\\.whatsapp\\.net$/.test(phoneJid)) {
+    throw new TypeError('AFK PM destination must be a resolved WhatsApp PN JID.');
+  }
+  if (!socket || typeof socket.sendMessage !== 'function') {
+    throw new TypeError('AFK PM socket is unavailable.');
+  }
+  if (viewOnce) {
+    await socket.sendMessage(phoneJid, {
+      text: header + '\\n\\n[Pesan sekali liat — tidak diteruskan ke PM demi privasi]',
+    });
+    return true;
+  }
+  if (mediaEntry) {
+    await socket.sendMessage(phoneJid, { text: header + '\\n\\n' + summary });
+    if (shouldForwardMedia && message) {
+      try {
+        await socket.sendMessage(phoneJid, { forward: message, force: true });
+      } catch {
+        // The text summary is already delivered and remains the safe fallback.
+      }
+    }
+    return true;
+  }
+  await socket.sendMessage(phoneJid, { text: header + '\\n\\n' + summary });
+  return true;
+}
+\nexport function createAfkService(repositories) {
   function getAccountJids(context) {
     const ids = new Set([normalizeJid(context?.senderJid), normalizeJid(context?.senderPhoneJid)].filter(Boolean));
     const sender = normalizeJid(context?.senderJid);
