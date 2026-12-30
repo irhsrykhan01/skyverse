@@ -227,6 +227,31 @@ assert.equal(voiceSocket.sent[0].payload.ptt, true, 'Voice note PTT flag must be
 assert.equal(voiceSocket.sent[0].payload.seconds, 4, 'Voice note duration must be preserved.');
 assert.deepEqual(voiceSocket.sent[0].payload.waveform, Buffer.from([1, 2, 3]), 'Voice note waveform must be preserved.');
 
+const viewOnceImageSocket = makeResendSocket();
+const viewOnceImageResult = await resendCachedWhatsAppMessage({
+  socket: viewOnceImageSocket,
+  destination,
+  cached: {
+    message: { key: { id: 'IMAGE-ONCE' }, message: { viewOnceMessage: { message: { imageMessage: { mimetype: 'image/png', caption: 'private image' } } } } },
+  },
+  downloadMedia: downloadBuffer,
+});
+assert.equal(viewOnceImageResult.sent, true, 'View Once images must be resent when media recovery succeeds.');
+assert.equal(viewOnceImageSocket.sent[0].payload.viewOnce, true, 'View Once images must retain one-time viewing.');
+
+const viewOnceVideoSocket = makeResendSocket();
+const viewOnceVideoResult = await resendCachedWhatsAppMessage({
+  socket: viewOnceVideoSocket,
+  destination,
+  cached: {
+    message: { key: { id: 'VIDEO-ONCE' }, message: { videoMessage: { viewOnce: true, mimetype: 'video/mp4', gifPlayback: true } } },
+  },
+  downloadMedia: downloadBuffer,
+});
+assert.equal(viewOnceVideoResult.sent, true, 'View Once videos must be resent when media recovery succeeds.');
+assert.equal(viewOnceVideoSocket.sent[0].payload.viewOnce, true, 'View Once videos must retain one-time viewing.');
+assert.equal(viewOnceVideoSocket.sent[0].payload.gifPlayback, true, 'View Once GIF video metadata must be preserved.');
+
 const failedViewOnceSocket = makeResendSocket();
 const failedViewOnce = await resendCachedWhatsAppMessage({
   socket: failedViewOnceSocket,
