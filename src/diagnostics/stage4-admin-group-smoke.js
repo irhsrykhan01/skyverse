@@ -34,7 +34,8 @@ try {
   database.exec('INSERT INTO muted_users(group_jid,user_jid,muted_by,reason,expires_at,created_at) VALUES(?,?,?,?,?,?)',[group,pn,'628555555555@s.whatsapp.net','test',null,Date.now()]);
   assert.equal(shouldBlockMutedSender({database,chatId:group,senderJid:lid,senderPhoneJid:null,repositories,identity:{isOwner:()=>false},metadata,socket,message}),true);
   assert.equal(shouldBlockMutedSender({database,chatId:group,senderJid:lid,senderPhoneJid:null,repositories,identity:{isOwner:()=>true},metadata,socket,message}),false);
-  assert.equal(shouldBlockMutedSender({database:{},chatId:group,senderJid:lid,message,metadata,socket}),false);\n  assert.equal(shouldBlockMutedSender({database,chatId:group,senderJid:lid,senderPhoneJid:null,repositories,identity:{isOwner:()=>false},metadata:undefined,socket,message}),false);
+  assert.equal(shouldBlockMutedSender({database:{},chatId:group,senderJid:lid,message,metadata,socket}),false);
+  assert.equal(shouldBlockMutedSender({database,chatId:group,senderJid:lid,senderPhoneJid:null,repositories,identity:{isOwner:()=>false},metadata:undefined,socket,message}),false);
   database.exec('UPDATE muted_users SET expires_at=? WHERE group_jid=? AND user_jid=?',[Date.now()-1,group,pn]);
   assert.equal(shouldBlockMutedSender({database,chatId:group,senderJid:lid,senderPhoneJid:null,repositories,identity:{isOwner:()=>false},metadata,socket,message}),false);
   assert.equal(database.get('SELECT 1 FROM muted_users WHERE group_jid=? AND user_jid=?',[group,pn]),undefined);
@@ -96,8 +97,10 @@ try {
   await assert.rejects(()=>run('setgc',['pp'],'pp'),/5 MB/);
   ctx.message.message.imageMessage=null;
   await assert.rejects(()=>run('setgc',['pp'],'pp'),/Kirim atau reply gambar/);
-  await run('revoke',[],''); assert.ok(actions.some((item)=>item[0]==='revoke')); assert.match(sent.at(-1).text,/fresh-code/);\n  ctx.socket.groupRevokeInvite=async()=>{throw new Error('mock revoke failure');}; await assert.rejects(()=>run('revoke',[] ,''),/WhatsApp belum dapat/);
-  await assert.rejects(()=>run('poll',['Pertanyaan','|'],'Pertanyaan |'),/2–12 opsi/);\n  await assert.rejects(()=>run('poll',[],' | A | B'),/Pertanyaan polling/);
+  await run('revoke',[],''); assert.ok(actions.some((item)=>item[0]==='revoke')); assert.match(sent.at(-1).text,/fresh-code/);
+  ctx.socket.groupRevokeInvite=async()=>{throw new Error('mock revoke failure');}; await assert.rejects(()=>run('revoke',[] ,''),/WhatsApp belum dapat/);
+  await assert.rejects(()=>run('poll',['Pertanyaan','|'],'Pertanyaan |'),/2–12 opsi/);
+  await assert.rejects(()=>run('poll',[],' | A | B'),/Pertanyaan polling/);
   await assert.rejects(()=>run('poll',[],'Pertanyaan | A | A'),/duplikat/);
   await assert.rejects(()=>run('poll',[],'Pertanyaan | A | B | C | D | E | F | G | H | I | J | K | L | M'),/2–12 opsi/);
   await run('poll',[],'Pilih | Satu | Dua'); assert.deepEqual(sent.at(-1),{poll:{name:'Pilih',values:['Satu','Dua'],selectableCount:1}});
