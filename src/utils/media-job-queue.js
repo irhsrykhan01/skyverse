@@ -7,8 +7,11 @@ const MAX_MEDIA_JOBS_PER_CHAT = 8;
 
 // Media jobs share the global per-chat typing lifecycle with every other reply path.
 async function runWithAdaptivePresence(ctx, task) {
-  return withTyping(ctx?.socket, ctx?.chatId, task, {
-    isSocketActive: (socket) => !ctx?.isSocketActive || ctx.isSocketActive(socket),
+  const presenceSocket = ctx?.socket ?? (typeof ctx?.sendPresence === 'function'
+    ? { sendPresenceUpdate: (type) => ctx.sendPresence(type) }
+    : null);
+  return withTyping(presenceSocket, ctx?.chatId, task, {
+    isSocketActive: (socket) => !ctx?.isSocketActive || socket === ctx.socket && ctx.isSocketActive(socket),
   });
 }
 
