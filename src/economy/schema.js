@@ -90,6 +90,12 @@ export function migrateEconomySchema(database) {
           last_played_at INTEGER NOT NULL,
           PRIMARY KEY (user_jid, opponent_jid)
         );
+        CREATE TABLE IF NOT EXISTS suit_pair_limits (
+          user_jid TEXT NOT NULL,
+          opponent_jid TEXT NOT NULL,
+          last_played_at INTEGER NOT NULL,
+          PRIMARY KEY (user_jid, opponent_jid)
+        );
       `);
     },
   }, {
