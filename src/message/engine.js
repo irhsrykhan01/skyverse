@@ -1632,7 +1632,9 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       if (normalized.endsWith('@s.whatsapp.net')) {
         const number = normalized.split('@')[0];
         const account = repositories.users.findByNumber?.(number);
+        const mappedLid = repositories.users.getLidByPhoneJid?.(normalized);
         if (account?.jid && !aliases.has(account.jid)) pending.push(account.jid);
+        if (mappedLid && !aliases.has(mappedLid)) pending.push(mappedLid);
       }
     }
     return aliases;
