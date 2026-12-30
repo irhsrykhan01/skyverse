@@ -49,7 +49,12 @@ const MAX_GROUP_MESSAGE_BYTES = 512 * 1024;
 const MAX_GROUP_CACHE_BYTES = 32 * 1024 * 1024;
 const MAX_LID_MAPPINGS = 10_000;
 const MAX_MODERATION_NOTICES = 2_000;
+const MAX_AFK_FORWARD_PER_SESSION = 12;
+const AFK_PM_COOLDOWN_MS = 45_000;
+const AFK_GROUP_NOTICE_COOLDOWN_MS = 20_000;
 const CACHE_PRUNE_INTERVAL = 15_000;
+const afkPmAt = new Map();
+const afkNoticeAt = new Map();
 const USER_INPUT_PREFIXES = ['USER_INPUT:', 'USER_INPUT_MEDIA:'];
 
 export function getIncomingChatKind(chatId) {
@@ -91,15 +96,23 @@ function resolveDisplayLabel(repositories, jid, { pushName = null, participant =
   const mapping = repositories?.users?.getIdentityMapping?.(jid) ?? null;
   return resolveUserDisplay({ jid, user, pushName, participant, phoneJid: mapping?.pn_jid ?? null, lidMapping: mapping }).label;
 }
+function getContextInfos(message) {
+  const content = unwrapMessageContent(message);
+  const infos = [];
+  if (content?.contextInfo && typeof content.contextInfo === 'object') infos.push(content.contextInfo);
+  if (content?.messageContextInfo && typeof content.messageContextInfo === 'object') infos.push(content.messageContextInfo);
+  for (const value of Object.values(content ?? {})) {
+    if (value && typeof value === 'object' && value.contextInfo && typeof value.contextInfo === 'object') infos.push(value.contextInfo);
+  }
+  return [...new Set(infos)];
+}
 function getContextInfo(message) {
-  const content = message?.message ?? message;
-  return content?.extendedTextMessage?.contextInfo ?? content?.imageMessage?.contextInfo ?? content?.videoMessage?.contextInfo
-    ?? content?.ptvMessage?.contextInfo ?? content?.audioMessage?.contextInfo ?? content?.stickerMessage?.contextInfo
-    ?? content?.documentMessage?.contextInfo ?? null;
+  return getContextInfos(message)[0] ?? null;
 }
 function getMentionedJids(message) {
-  const mentioned = getContextInfo(message)?.mentionedJid;
-  return Array.isArray(mentioned) ? mentioned.filter(Boolean).map(String) : [];
+  return [...new Set(getContextInfos(message).flatMap((info) =>
+    Array.isArray(info?.mentionedJid) ? info.mentionedJid.filter(Boolean).map(String) : [],
+  ))];
 }
 function getPushName(message, jid, repositories = null) {
   const mapping = repositories?.users?.getIdentityMapping?.(jid) ?? null;
@@ -528,25 +541,214 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
   async function safeReact(context, emoji) { try { await context.react(emoji); } catch (error) { logger.debug('Progress reaction failed', { emoji, error: error?.message ?? String(error) }); } }
   async function handleAfkState(socket, message, chatId, senderJid, senderPhoneJid = null) {
-    if (!senderJid || !chatId) return;
+    if (!senderJid || !chatId?.endsWith('@g.us') || message?.key?.fromMe) return;
+    const content = unwrapMessageContent(message);
+    if (content?.protocolMessage || content?.reactionMessage || message?.messageStubType != null) return;
+
     const ownContext = { senderJid, senderPhoneJid };
     const ownAfk = afk.get(ownContext);
-    if (ownAfk) {
-      afk.clear(ownContext);
-      const elapsed = Math.max(0, Math.floor((Date.now() - ownAfk.startedAt) / 60000));
-      if (elapsed > 0) await socket.sendMessage(chatId, { text: `Selamat datang kembali! AFK selama sekitar ${elapsed} menit.` });
+    const parsedCommand = parseIncomingMessage(message, config.prefix);
+    const isAfkCommand = parsedCommand?.name === 'afk';
+
+    if (ownAfk && !isAfkCommand) {
+      afk.clear(ownContext, ownAfk);
+      const elapsedMs = Math.max(0, Date.now() - Number(ownAfk.startedAt || Date.now()));
+      const elapsedMinutes = Math.floor(elapsedMs / 60000);
+      const duration = elapsedMinutes >= 60
+        ? String(Math.floor(elapsedMinutes / 60)) + ' jam ' + String(elapsedMinutes % 60) + ' menit'
+        : elapsedMinutes > 0 ? String(elapsedMinutes) + ' menit' : String(Math.max(1, Math.floor(elapsedMs / 1000))) + ' detik';
+      const missed = afk.getMissed(ownAfk, 50);
+      const lines = missed.slice(0, 5).map((entry) => {
+        const snippet = String(entry.summary ?? '[Pesan tidak tersedia]').replace(/\s+/g, ' ').trim().slice(0, 100);
+        return '• Dari ' + entry.sender_name + ' (Grup ' + entry.group_name + '): "' + snippet + '"';
+      });
+      const extra = Math.max(0, missed.length - lines.length);
+      const recap = lines.length
+        ? '\n\n📬 *Rekap pesan saat AFK*\n' + lines.join('\n') + (extra ? '\n• Dan ' + extra + ' pesan lainnya.' : '')
+        : '';
+      const reason = ownAfk.reason ? '\nAlasan sebelumnya: ' + ownAfk.reason : '';
+      try {
+        await withTyping(socket, chatId, () => socket.sendMessage(chatId, {
+          text: '👋 Selamat datang kembali! AFK selama ' + duration + '.' + reason + recap,
+        }), { heartbeatMs: 4000, maxDurationMs: 8000 });
+        afk.clearMissed(ownAfk);
+      } catch (error) {
+        logger.debug('AFK return notice failed safely.', { error: error?.message ?? String(error) });
+      }
     }
-    const mentioned = getMentionedJids(message);
-    if (!mentioned.length) return;
-    const notices = [];
-    for (const jid of [...new Set(mentioned)]) {
-      const phoneAlias = String(jid).endsWith('@s.whatsapp.net') ? jid : lidToPn.get(jid) ?? null;
-      const state = afk.get({ senderJid: jid, senderPhoneJid: phoneAlias });
+
+    const contextInfos = getContextInfos(message);
+    const targets = new Set();
+    for (const info of contextInfos) {
+      for (const jid of Array.isArray(info?.mentionedJid) ? info.mentionedJid : []) {
+        if (typeof jid === 'string' && jid.includes('@')) targets.add(jid);
+      }
+      if (typeof info?.participant === 'string' && info.participant.includes('@')) targets.add(info.participant);
+      const quotedParticipant = info?.quotedMessage?.key?.participant ?? info?.quotedMessage?.key?.participantAlt;
+      if (typeof quotedParticipant === 'string' && quotedParticipant.includes('@')) targets.add(quotedParticipant);
+    }
+    if (!targets.size) return;
+
+    let metadata = null;
+    try { metadata = await getCachedGroupMetadata(socket, chatId); } catch {}
+    const participants = Array.isArray(metadata?.participants) ? metadata.participants : [];
+    const groupName = String(metadata?.subject ?? repositories.groups?.get?.(chatId)?.subject ?? 'Grup').slice(0, 100);
+    const senderParticipant = participants.find((item) =>
+      [item?.id, item?.pn, item?.lid].some((value) => value && identitiesMatch(value, senderJid)),
+    ) ?? null;
+    const senderLabel = resolveDisplayLabel(repositories, senderJid, {
+      pushName: message?.pushName ?? null,
+      participant: senderParticipant,
+    });
+    const botJids = [socket?.user?.id, socket?.user?.pn, socket?.user?.lid].filter(Boolean);
+    const messageText = getMessageText(message);
+    const viewOnce = isViewOnceMessage(message);
+    const messageContent = unwrapMessageContent(message);
+    const mediaTypes = [
+      ['imageMessage', 'Gambar'],
+      ['videoMessage', 'Video'],
+      ['ptvMessage', 'Video'],
+      ['audioMessage', messageContent?.audioMessage?.ptt ? 'Voice Note' : 'Audio'],
+      ['stickerMessage', 'Stiker'],
+      ['documentMessage', 'Dokumen' + (messageContent?.documentMessage?.fileName ? ': ' + messageContent.documentMessage.fileName : '')],
+    ];
+    const mediaEntry = mediaTypes.find(([key]) => messageContent?.[key]);
+    let summary = messageText || '';
+    if (mediaEntry) {
+      const key = mediaEntry[0];
+      const caption = String(messageContent?.[key]?.caption ?? '').trim();
+      summary = '[' + mediaEntry[1] + ']' + (caption ? ' ' + caption : '');
+    } else if (messageContent?.contactMessage) {
+      summary = '[Kontak] ' + (messageContent.contactMessage.displayName ?? 'Kontak')
+        + (messageContent.contactMessage.vcard ? ' — ' + String(messageContent.contactMessage.vcard).slice(0, 300) : '');
+    } else if (messageContent?.locationMessage || messageContent?.liveLocationMessage) {
+      const location = messageContent.locationMessage ?? messageContent.liveLocationMessage;
+      summary = '[Lokasi] ' + (location.name ?? location.address ?? '') + ' (' +
+        (location.degreesLatitude ?? '?') + ', ' + (location.degreesLongitude ?? '?') + ')';
+    } else if (messageContent?.pollCreationMessage || messageContent?.pollCreationMessageV2 || messageContent?.pollCreationMessageV3) {
+      const poll = messageContent.pollCreationMessage ?? messageContent.pollCreationMessageV2 ?? messageContent.pollCreationMessageV3;
+      summary = '[Polling] ' + (poll.name ?? poll.question ?? 'Pertanyaan polling');
+    }
+    summary = String(summary || '[Jenis pesan tidak didukung]').slice(0, 500);
+
+    const now = Date.now();
+    const timestamp = Number(message.messageTimestamp);
+    const eventTime = new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short',
+    }).format(new Date(Number.isFinite(timestamp) && timestamp > 0 ? timestamp * 1000 : now)) + ' WIB';
+
+    const processedTargets = new Set();
+    for (const targetJid of targets) {
+      const targetAliases = identityAliases(targetJid);
+      const targetKey = [...targetAliases].sort()[0] ?? targetJid;
+      if (processedTargets.has(targetKey)) continue;
+      processedTargets.add(targetKey);
+      if (identitiesMatch(targetJid, senderJid) || botJids.some((jid) => identitiesMatch(targetJid, jid))) continue;
+
+      const mapping = repositories.users.getIdentityMapping?.(targetJid) ?? null;
+      const participant = participants.find((item) =>
+        [item?.id, item?.lid, item?.pn, item?.phoneNumber].filter(Boolean).some((value) => identitiesMatch(value, targetJid)),
+      ) ?? null;
+      const phoneCandidates = [
+        targetJid.endsWith('@s.whatsapp.net') ? targetJid : null,
+        lidToPn.get(targetJid),
+        mapping?.pn_jid,
+        participant?.pn,
+        participant?.phoneNumber,
+        typeof participant?.id === 'string' && participant.id.endsWith('@s.whatsapp.net') ? participant.id : null,
+        participant?.lid ? repositories.users.getPhoneJidByLid?.(participant.lid) : null,
+      ];
+      let phoneJid = phoneCandidates.find((value) =>
+        typeof value === 'string' && /^[1-9][0-9]{7,14}@s\.whatsapp\.net$/.test(value.replace(/:\d+@/, '@')),
+      );
+      if (phoneJid) phoneJid = phoneJid.replace(/:\d+@/, '@');
+      if (!phoneJid && targetJid.endsWith('@lid')) {
+        try {
+          const mapped = await socket?.signalRepository?.lidMapping?.getPNForLID?.(targetJid);
+          if (typeof mapped === 'string' && /^[1-9][0-9]{7,14}@s\.whatsapp\.net$/.test(mapped.replace(/:\d+@/, '@'))) {
+            phoneJid = mapped.replace(/:\d+@/, '@');
+          }
+        } catch {}
+      }
+
+      const afkContext = { senderJid: targetJid, senderPhoneJid: phoneJid };
+      const state = afk.get(afkContext);
       if (!state) continue;
-      const elapsed = Math.max(0, Math.floor((Date.now() - state.startedAt) / 60000));
-      notices.push(`${resolveDisplayLabel(repositories, jid)} sedang AFK — ${state.reason}${elapsed ? ` (${elapsed} menit)` : ''}`);
+      const targetUserId = state.userId ?? targetJid;
+      const targetLabel = resolveDisplayLabel(repositories, targetJid, { participant, phoneJid });
+      const elapsedMinutes = Math.max(0, Math.floor((now - Number(state.startedAt || now)) / 60000));
+      const duration = elapsedMinutes >= 60
+        ? String(Math.floor(elapsedMinutes / 60)) + ' jam ' + String(elapsedMinutes % 60) + ' menit'
+        : elapsedMinutes > 0 ? String(elapsedMinutes) + ' menit' : 'kurang dari 1 menit';
+
+      let pmSent = false;
+      const cooldownKey = chatId + ':' + senderJid + ':' + targetUserId;
+      const previousPm = afkPmAt.get(cooldownKey) ?? 0;
+      const inboxEntry = {
+        chatId,
+        senderJid,
+        senderName: senderLabel,
+        groupName,
+        summary,
+        createdAt: now,
+      };
+      if (!phoneJid) {
+        afk.recordMissed(state, { ...inboxEntry, summary: '[PM tidak tersedia] ' + summary });
+      } else if (now - previousPm < AFK_PM_COOLDOWN_MS) {
+        afk.recordMissed(state, { ...inboxEntry, summary: '[Tertahan cooldown PM] ' + summary });
+      } else if (Number(state.forwardedCount || 0) >= MAX_AFK_FORWARD_PER_SESSION) {
+        afk.recordMissed(state, { ...inboxEntry, summary: '[Batas forward sesi AFK tercapai] ' + summary });
+      } else {
+        afkPmAt.set(cooldownKey, now);
+        while (afkPmAt.size > 10000) afkPmAt.delete(afkPmAt.keys().next().value);
+        const header = [
+          '📩 *PESAN SAAT KAMU AFK*',
+          'Dari: ' + senderLabel,
+          'Grup: ' + groupName,
+          'Waktu: ' + eventTime,
+          'Alasan AFK: ' + String(state.reason ?? 'AFK').slice(0, 180),
+        ].join('\n');
+        try {
+          if (viewOnce) {
+            await socket.sendMessage(phoneJid, {
+              text: header + '\n\n[Pesan sekali liat — tidak diteruskan ke PM demi privasi]',
+            });
+            pmSent = true;
+          } else if (mediaEntry) {
+            await socket.sendMessage(phoneJid, { text: header + '\n\n' + summary });
+            try {
+              await socket.sendMessage(phoneJid, { forward: message, force: true });
+            } catch {
+              // The text summary already carries the media label and caption.
+            }
+            pmSent = true;
+          } else {
+            await socket.sendMessage(phoneJid, { text: header + '\n\n' + summary });
+            pmSent = true;
+          }
+          if (pmSent) afk.recordForward(afkContext, state);
+        } catch {
+          // PM failures are private delivery failures, not runtime/API errors.
+          afk.recordMissed(state, { ...inboxEntry, summary: '[Gagal dikirim ke PM] ' + summary });
+        }
+      }
+
+      const noticeKey = chatId + ':' + targetUserId;
+      const lastNotice = afkNoticeAt.get(noticeKey) ?? 0;
+      if (now - lastNotice < AFK_GROUP_NOTICE_COOLDOWN_MS) continue;
+      afkNoticeAt.set(noticeKey, now);
+      while (afkNoticeAt.size > 10000) afkNoticeAt.delete(afkNoticeAt.keys().next().value);
+      const pmNote = pmSent ? ' (pesan telah diteruskan ke PM)' : '';
+      const notice = targetLabel + ' sedang AFK — ' + (state.reason || 'AFK') + ' (' + duration + ')' + pmNote;
+      try {
+        await withTyping(socket, chatId, () => socket.sendMessage(chatId, { text: notice }), {
+          heartbeatMs: 4000,
+          maxDurationMs: 8000,
+        });
+      } catch (error) {
+        logger.debug('AFK group notice failed safely.', { error: error?.message ?? String(error) });
+      }
     }
-    if (notices.length) await socket.sendMessage(chatId, { text: notices.join('\n'), mentions: [...new Set(mentioned)] });
   }
 
   async function enforceGroupModeration(socket, message, chatId, senderJid, senderPhoneJid, text) {
