@@ -142,6 +142,13 @@ try {
   reportCtx.parsed = { rawArgs: 'Saran fitur baru untuk bot.' };
   await submitFeedback(reportCtx, 'request');
   assert.equal(sent.at(-2).jid, owner);
+  await submitFeedback(reportCtx, 'request');
+  assert.ok(sent.at(-1).payload.text.includes('Tunggu'), 'Request cooldown must be independent and persistent by type.');
+  const noOwnerCtx = baseContext();
+  noOwnerCtx.config = { ownerNumber: '' };
+  noOwnerCtx.parsed = { rawArgs: 'Laporan tanpa konfigurasi Owner.' };
+  await submitFeedback(noOwnerCtx, 'report');
+  assert.ok(sent.at(-1).payload.text.includes('belum dikonfigurasi'));
   database.exec('DELETE FROM economy_cooldowns WHERE user_jid=? AND cooldown_key=?', [user,'report_cooldown']);
   socket.failNext = true;
   reportCtx.parsed = { rawArgs: 'Laporan mock gagal dikirim.' };
