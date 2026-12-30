@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runProcess, MAX_SOUND_STICKER_AUDIO_SECONDS, SOUND_STICKER_AUDIO_TARGET_SECONDS } from '../services/media/ffmpeg.js';
 import { ensureStickerOpusAudio, ensureStickerWebpSize, sendWatermarkedSoundSticker } from '../commands/sticker/stickerwatermark.js';
-import { addExif, parseStickerExif, readStickerMetadata } from '../services/media/sticker-metadata.js';
+import { addExif, parseStickerExif, readStickerMetadata, rewriteStickerExif } from '../services/media/sticker-metadata.js';
 import { injectStickerExif } from '../services/media/sticker-exif.js';
 
 const directory = await mkdtemp(join(tmpdir(), 'skyverse-stickerwatermark-media-test-'));
@@ -58,6 +58,20 @@ function parseAnimatedWebpBuffer(buffer) {
 
   assert.ok(Number.isInteger(width) && Number.isInteger(height), 'Animated WebP must expose its canvas dimensions.');
   return { width, height, frameCount: frames };
+}
+
+function getChunkPayloads(buffer, wantedType) {
+  const payloads = [];
+  let offset = 12;
+  while (offset + 8 <= buffer.length) {
+    const type = buffer.subarray(offset, offset + 4).toString('ascii');
+    const size = buffer.readUInt32LE(offset + 4);
+    const end = offset + 8 + size;
+    assert.ok(end <= buffer.length, 'WebP chunk must remain inside the RIFF container.');
+    if (type === wantedType) payloads.push(Buffer.from(buffer.subarray(offset + 8, end)));
+    offset = end + (size & 1);
+  }
+  return payloads;
 }
 
 function countAnimationFrames(buffer) {
@@ -240,10 +254,36 @@ try {
       'skyverse-sound-sticker': true,
     },
   });
+  const staticUserStickerSource = await addExif(await readFile(framePaths[0]), {
+    packname: 'User source pack',
+    author: 'User source author',
+    metadata: { 'sticker-pack-id': 'user-static-id', 'custom-user-field': 'preserve-static' },
+  });
+  const skyVerseGeneratedSource = regularAnimatedGenerated;
+  const userAnimatedSource = await addExif(await readFile(smallAnimatedWebpPath), {
+    packname: 'User animated source',
+    author: 'User animated author',
+    metadata: { 'sticker-pack-id': 'user-animated-id', 'custom-user-field': 'preserve-animation' },
+  });
   const originalPath = process.env.PATH;
+  let staticUserWatermarked;
+  let userAnimatedWatermarked;
+  let skyVerseWatermarked;
   let smallWatermarked;
   try {
     process.env.PATH = directory;
+    staticUserWatermarked = await rewriteStickerExif(staticUserStickerSource, {
+      packname: 'User static updated',
+      author: 'User static author',
+    });
+    userAnimatedWatermarked = await rewriteStickerExif(userAnimatedSource, {
+      packname: 'User animated updated',
+      author: 'User animated author',
+    });
+    skyVerseWatermarked = await rewriteStickerExif(skyVerseGeneratedSource, {
+      packname: 'SkyVerse generated updated',
+      author: 'SkyVerse generated author',
+    });
     smallWatermarked = await ensureStickerWebpSize(smallAnimatedSource, {
       packname: 'Updated small sound pack',
       author: 'Updated small sound author',
@@ -252,6 +292,18 @@ try {
     if (originalPath === undefined) delete process.env.PATH;
     else process.env.PATH = originalPath;
   }
+  assert.ok(staticUserWatermarked.length > 20, 'User-created static WebP must be watermarked with no anim_dump in PATH.');
+  assert.equal((await readStickerMetadata(staticUserWatermarked))['sticker-pack-name'], 'User static updated');
+  assert.equal((await readStickerMetadata(staticUserWatermarked))['custom-user-field'], 'preserve-static');
+  assert.ok(userAnimatedWatermarked.length > 20, 'User animated WebP must be watermarked with no anim_dump in PATH.');
+  assert.deepEqual(getChunkPayloads(userAnimatedSource, 'ANMF'), getChunkPayloads(userAnimatedWatermarked, 'ANMF'),
+    'User animation frame payloads must remain byte-identical after EXIF replacement.');
+  assert.equal((await readStickerMetadata(userAnimatedWatermarked))['sticker-pack-name'], 'User animated updated');
+  assert.ok(skyVerseWatermarked.length > 20, 'SkyVerse-generated animated WebP must be watermarked with no anim_dump in PATH.');
+  assert.equal(countAnimationFrames(skyVerseWatermarked), 2, 'SkyVerse-generated animation must retain its frame payloads.');
+  assert.deepEqual(getChunkPayloads(skyVerseGeneratedSource, 'ANMF'), getChunkPayloads(skyVerseWatermarked, 'ANMF'),
+    'SkyVerse-generated animation frame payloads must remain byte-identical after EXIF replacement.');
+  assert.equal((await readStickerMetadata(skyVerseWatermarked))['sticker-pack-name'], 'SkyVerse generated updated');
   assert.ok(smallWatermarked.length <= 500 * 1024, 'Small animated sticker must be watermarked without external frame tools.');
   assert.equal(countAnimationFrames(smallWatermarked), 2, 'Small animated sticker must retain both frames.');
   const smallMetadata = await readStickerMetadata(smallWatermarked);
