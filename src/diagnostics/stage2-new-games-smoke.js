@@ -98,6 +98,8 @@ try {
   assert.ok(sent.some((item) => String(item.payload.text ?? '').includes('Penjelasan:')), 'Caklontong explanation must be shown.');
 
   await startStage2Game(ctx, 'family100');
+  const familyBalancesBefore = [p1, p2, p3].map((jid) => economy.getCoins(jid));
+  const scoreMessagesBefore = sent.filter((item) => String(item.payload.text ?? '').startsWith('📊')).length;
   session = database.get('SELECT * FROM stage2_sessions WHERE chat_id=?', [group]);
   state = JSON.parse(session.state_json);
   const answers = state.slots.map((slot) => slot.answer);
@@ -113,6 +115,11 @@ try {
   assert.equal(database.get('SELECT 1 FROM stage2_sessions WHERE chat_id=?', [group]), undefined,
     'Family100 must finish only after all answer slots are claimed.');
   assert.ok(sent.some((item) => String(item.payload.text ?? '').includes('Reward dibagi rata')), 'Family100 completion payout should be reported.');
+  const familyBalancesAfter = [p1, p2, p3].map((jid) => economy.getCoins(jid));
+  assert.equal(familyBalancesAfter.reduce((sum, value, index) => sum + value - familyBalancesBefore[index], 0), 120,
+    'Family100 sweep bonus requires at least two distinct contributors and pays 6×15 + 30 Coin.');
+  assert.equal(sent.filter((item) => String(item.payload.text ?? '').startsWith('📊')).length - scoreMessagesBefore, 1,
+    'Family100 scoreboard must be throttled to one update within the throttle window.');
 
   await startStage2Game(ctx, 'sambungkata');
   session = database.get('SELECT * FROM stage2_sessions WHERE chat_id=?', [group]);
