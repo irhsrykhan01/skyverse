@@ -358,7 +358,7 @@ export function createSkyVerseAssistant({
         return true;
       }
       toolCooldowns.set(toolRateKey, now + toolCooldownDuration);
-      const stopConfirmationTyping = startTyping(originalContext.socket, chatId);
+      const stopConfirmationTyping = startTyping(originalContext.socket, chatId, { isSocketActive: originalContext.isSocketActive });
       const execution = await executeCommandViaAssistant({
         commandName: pending.commandName,
         rawArgs: pending.rawArgs,
@@ -405,7 +405,7 @@ export function createSkyVerseAssistant({
     if (inFlight.has(rateKey) || (cooldowns.get(rateKey) ?? 0) > now) return false;
     inFlight.add(rateKey);
     cooldowns.set(rateKey, now + USER_COOLDOWN_MS);
-    const stopAssistantTyping = startTyping(originalContext?.socket, chatId);
+    const stopAssistantTyping = startTyping(originalContext?.socket, chatId, { isSocketActive: originalContext?.isSocketActive });
     let successfulExecution = null;
 
     try {
