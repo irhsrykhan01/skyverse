@@ -50,7 +50,11 @@ export const command = {
       .map((jid) => jid.replace(/:\\d+@/, '@'));
     const victimJid = candidateJids.find((jid) => ctx.repositories.users.get(jid))
       ?? participant.pn ?? mappedPhone ?? participant.id ?? participant.lid ?? target;
-    const result = ctx.economy.steal(ctx.senderJid, victimJid, {
+    const mappedAttackerPhone = String(ctx.senderJid ?? '').endsWith('@lid')
+      ? ctx.repositories.users.getPhoneJidByLid?.(ctx.senderJid)
+      : null;
+    const attackerJid = ctx.senderPhoneJid ?? mappedAttackerPhone ?? ctx.senderJid;
+    const result = ctx.economy.steal(attackerJid, victimJid, {
       rules: ECONOMY_GAME_RULES.steal,
       attackerName: ctx.message?.pushName ?? null,
       victimName: participant.notify ?? participant.name ?? null,
