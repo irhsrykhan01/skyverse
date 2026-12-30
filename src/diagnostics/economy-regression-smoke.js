@@ -397,6 +397,37 @@ try {
   assert.match(normalBuyReply[0], /Saldo Coin: 1\.100/);
   assert.equal(database.get('SELECT coins FROM users WHERE jid=?', [normalBuyerJid]).coins, 1100,
     'Normal wallet purchase must debit the configured price atomically.');
+  const normalBalanceReply = [];
+  await balanceCommand.execute({
+    economy,
+    senderJid: normalBuyerJid,
+    reply: async (message) => normalBalanceReply.push(message),
+  });
+  assert.match(normalBalanceReply[0], /Coin: 1\.100/);
+  assert.match(normalBalanceReply[0], /Limit: 15/);
+  const normalShopReply = [];
+  await shopCommand.execute({
+    economy,
+    senderJid: normalBuyerJid,
+    config: { prefix: '.' },
+    reply: async (message) => normalShopReply.push(message),
+  });
+  assert.match(normalShopReply[0], /Saldo Coin: 1\.100/);
+  const normalProfileReply = [];
+  await profileCommand.execute({
+    senderJid: normalBuyerJid,
+    message: { pushName: 'Normal Buyer' },
+    repositories: {
+      users: repositories.users,
+      commands: { userCommandUsage: () => 0 },
+      settings: { get: () => null },
+    },
+    premium: { getByJid: () => null, getByNumber: () => null },
+    economy,
+    reply: async (message) => normalProfileReply.push(message),
+  });
+  assert.match(normalProfileReply[0], /Coin\s+: 1\.100/);
+  assert.match(normalProfileReply[0], /Limit\s+: 15/);
   assert.equal(database.integrityCheck().ok, true,
     'Unlimited and finite purchase scenarios must preserve SQLite integrity.');
 
