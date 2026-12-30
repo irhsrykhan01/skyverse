@@ -118,7 +118,7 @@ try {
   });
 
   await github.execute(ctx('octocat'));
-  assert.match(replies.at(-1), /GitHub User/);
+  assert.match(sentMedia.at(-1)?.options?.caption ?? '', /GitHub User/);
   assert.ok(requests.some((item) => item.url.includes('/users/octocat') && item.headers['user-agent'] === 'SkyVerse-Bot'));
   assert.ok(requests.some((item) => item.url.includes('/users/octocat') && item.headers.accept === 'application/vnd.github+json'));
   assert.ok(requests.some((item) => item.url.includes('/users/octocat') && !item.headers.authorization), 'Public GitHub API must work without a token.');
