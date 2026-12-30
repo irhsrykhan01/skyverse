@@ -613,6 +613,12 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       ['documentMessage', 'Dokumen' + (messageContent?.documentMessage?.fileName ? ': ' + messageContent.documentMessage.fileName : '')],
     ];
     const mediaEntry = mediaTypes.find(([key]) => messageContent?.[key]);
+    const mediaPayload = mediaEntry ? messageContent?.[mediaEntry[0]] : null;
+    const mediaLength = Number(mediaPayload?.fileLength);
+    const shouldForwardMedia = Boolean(mediaEntry)
+      && Number.isFinite(mediaLength)
+      && mediaLength > 0
+      && mediaLength <= 2 * 1024 * 1024;
     let summary = messageText || '';
     if (mediaEntry) {
       const key = mediaEntry[0];
@@ -645,12 +651,14 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       processedTargets.add(targetKey);
       if (identitiesMatch(targetJid, senderJid) || botJids.some((jid) => identitiesMatch(targetJid, jid))) continue;
 
+      const preliminaryState = afk.get({ senderJid: targetJid, senderPhoneJid: null });
       const mapping = repositories.users.getIdentityMapping?.(targetJid) ?? null;
       const participant = participants.find((item) =>
         [item?.id, item?.lid, item?.pn, item?.phoneNumber].filter(Boolean).some((value) => identitiesMatch(value, targetJid)),
       ) ?? null;
       const phoneCandidates = [
         targetJid.endsWith('@s.whatsapp.net') ? targetJid : null,
+        preliminaryState?.pn_jid,
         lidToPn.get(targetJid),
         mapping?.pn_jid,
         participant?.pn,
@@ -672,7 +680,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }
 
       const afkContext = { senderJid: targetJid, senderPhoneJid: phoneJid };
-      const state = afk.get(afkContext);
+      const state = preliminaryState ?? afk.get(afkContext);
       if (!state) continue;
       const targetUserId = state.userId ?? targetJid;
       const targetLabel = resolveDisplayLabel(repositories, targetJid, { participant, phoneJid });
@@ -716,10 +724,12 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
             pmSent = true;
           } else if (mediaEntry) {
             await socket.sendMessage(phoneJid, { text: header + '\n\n' + summary });
-            try {
-              await socket.sendMessage(phoneJid, { forward: message, force: true });
-            } catch {
-              // The text summary already carries the media label and caption.
+            if (shouldForwardMedia) {
+              try {
+                await socket.sendMessage(phoneJid, { forward: message, force: true });
+              } catch {
+                // The text summary already carries the media label and caption.
+              }
             }
             pmSent = true;
           } else {
