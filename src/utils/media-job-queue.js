@@ -11,6 +11,7 @@ async function runWithAdaptivePresence(ctx, task) {
     ? { sendPresenceUpdate: (type) => ctx.sendPresence(type) }
     : null);
   return withTyping(presenceSocket, ctx?.chatId, task, {
+    startDelayMs: 450,
     isSocketActive: (socket) => !ctx?.isSocketActive || socket === ctx.socket && ctx.isSocketActive(socket),
   });
 }
