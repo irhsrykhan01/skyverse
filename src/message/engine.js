@@ -1655,7 +1655,6 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         for (const item of updates) {
           const update = item?.update ?? {};
           const isRevoke = update.messageStubType === proto.WebMessageInfo.StubType.REVOKE || update.messageStubType === 'REVOKE';
-          if (isRevoke && item?.key?.id) keys.push(item.key);
           const protocol = update.message?.protocolMessage;
           const isProtocolRevoke = protocol?.key
             && (protocol.type === proto.Message.ProtocolMessage.Type.REVOKE || protocol.type === 0 || protocol.type === 'REVOKE');
