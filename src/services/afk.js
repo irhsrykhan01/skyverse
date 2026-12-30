@@ -23,7 +23,7 @@ export async function deliverAfkForward({
   shouldForwardMedia = false,
   message = null,
 }) {
-  if (typeof phoneJid !== 'string' || !/^[1-9][0-9]{7,14}@s\\.whatsapp\\.net$/.test(phoneJid)) {
+  if (typeof phoneJid !== 'string' || !/^[1-9][0-9]{7,14}@s\.whatsapp\\.net$/.test(phoneJid)) {
     throw new TypeError('AFK PM destination must be a resolved WhatsApp PN JID.');
   }
   if (!socket || typeof socket.sendMessage !== 'function') {
@@ -31,7 +31,7 @@ export async function deliverAfkForward({
   }
   if (viewOnce) {
     await socket.sendMessage(phoneJid, {
-      text: header + '\\n\\n[Pesan sekali liat — tidak diteruskan ke PM demi privasi]',
+      text: header + '\n\n[Pesan sekali liat — tidak diteruskan ke PM demi privasi]',
     });
     return true;
   }
