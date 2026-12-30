@@ -40,7 +40,7 @@ try {
     'LID and PN aliases must belong to the same AFK session.');
   assert.equal(commandReplies.length, 1);
   assert.match(commandReplies[0], /AFK aktif/);
-  assert.ok(!afk.get({ senderJid: lid })?.enabled === false || afk.get({ senderJid: lid })?.enabled,
+  assert.equal(afk.get({ senderJid: lid })?.enabled, true,
     '.afk must not clear its own session.');
 
   // Session data must survive closing and reopening the SQLite database.
