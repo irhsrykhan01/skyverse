@@ -47,7 +47,7 @@ export const command = {
     if (!result.ok) {
       await ctx.reply(result.reason === 'funds'
         ? 'Coin tidak cukup. Nominal: ' + amount.toLocaleString('id-ID') + ' + fee ' + (result.fee ?? Math.ceil(amount * 0.05)).toLocaleString('id-ID')
-          + ' = ' + (result.totalDebit ?? amount + Math.ceil(amount * 0.05)).toLocaleString('id-ID') + ' Coin. Saldo: ' + Number(result.balance ?? 0).toLocaleString('id-ID')
+          + ' = ' + (result.totalDebit ?? amount + Math.ceil(amount * 0.05)).toLocaleString('id-ID') + ' Coin. Saldo: ' + ctx.economy.formatCoinBalance(ctx.senderJid, result.balance ?? 0)
         : result.reason === 'self'
           ? 'Tidak dapat transfer Coin ke akun sendiri.'
           : result.reason === 'bot'
