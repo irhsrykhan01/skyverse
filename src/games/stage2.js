@@ -274,6 +274,7 @@ export async function settleStage2Duel(socket, db, duelId) {
     db.exec("UPDATE stage2_suit_duels SET status='finished' WHERE duel_id=?", [duelId]);
     db.exec('DELETE FROM stage2_player_locks WHERE duel_id=?', [duelId]);
   });
+  if (!resultText) return;
   clearTimer('duel', duelId);
   await socket.sendMessage(duel.chat_id, { text: resultText, mentions: [duel.player1, duel.player2] });
 }
@@ -409,7 +410,7 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
     return true;
   }
   if (session.game === 'sambungkata' && state.phase === 'playing') {
-    if (!/^[a-z]{3,}$/i.test(raw)) return false;
+    if (!/^[a-z]{3,}$/.test(raw)) return false;
     if (sender !== state.players[state.turn]) return true;
     const word = raw.toLowerCase();
     const dictionary = await getDictionary();
