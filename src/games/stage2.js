@@ -361,6 +361,7 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
     return true;
   }
   if (raw.toLowerCase() === '.nyerah') {
+    if (!['caklontong', 'family100'].includes(session.game)) return false;
     const elapsed = Date.now() - session.started_at;
     const allowed = sender === state.starter || isAdmin;
     const wait = session.game === 'family100' ? 20000 : 10000;
