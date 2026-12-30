@@ -14,7 +14,7 @@ export const command = {
   category: 'owner',
   permission: 'owner',
   usage: 'ban @target|reply|nomor [alasan]',
-  minArgs: 1,
+  minArgs: 0,
   maxArgs: null,
   async execute(ctx) {
     const target = getTarget(ctx);
