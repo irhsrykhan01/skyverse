@@ -93,10 +93,26 @@ export function startTyping(socket, chatId, options = {}) {
 
 export async function withTyping(socket, chatId, task, options = {}) {
   if (typeof task !== 'function') throw new TypeError('withTyping requires a task function.');
-  const stop = startTyping(socket, chatId, options);
+  let stop = () => {};
+  let delayTimer = null;
+  const startDelayMs = Math.max(0, Number(options.startDelayMs) || 0);
   try {
-    return await task();
+    const pendingTask = Promise.resolve().then(task);
+    if (startDelayMs > 0) {
+      const delay = new Promise((resolve) => {
+        delayTimer = setTimeout(() => {
+          stop = startTyping(socket, chatId, options);
+          resolve();
+        }, startDelayMs);
+        delayTimer.unref?.();
+      });
+      await Promise.race([pendingTask, delay]);
+    } else {
+      stop = startTyping(socket, chatId, options);
+    }
+    return await pendingTask;
   } finally {
+    if (delayTimer) clearTimeout(delayTimer);
     stop();
   }
 }
