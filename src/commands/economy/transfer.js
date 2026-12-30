@@ -1,5 +1,4 @@
 import { findGroupParticipant, getGroupTarget, participantMatchesAny } from '../../services/group-target.js';
-import { UNLIMITED_SYMBOL } from '../../economy/config.js';
 import { resolveUserDisplay } from '../../security/user-display.js';
 
 export const command = {
@@ -57,8 +56,10 @@ export const command = {
               ? 'Penerima tidak valid atau akun tidak tersedia.'
               : result.reason === 'recipient_balance_limit'
                 ? 'Saldo penerima sudah mencapai batas aman Coin. Transfer dibatalkan.'
-                : result.reason === 'balance_limit'
-                  ? 'Saldo pengirim atau penerima tidak valid. Transfer dibatalkan.'
+                : result.reason === 'unlimited_sender_transfer_blocked'
+                  ? 'Akun dengan Coin Unlimited tidak dapat mentransfer Coin ke akun biasa. Ini mencegah pencetakan Coin tanpa batas.'
+                  : result.reason === 'balance_limit'
+                    ? 'Saldo pengirim atau penerima tidak valid. Transfer dibatalkan.'
                   : 'Transfer minimal 100 dan maksimal 5.000 Coin dengan nominal bilangan bulat.');
       return;
     }
@@ -76,7 +77,7 @@ export const command = {
       '✅ Transfer ' + amount.toLocaleString('id-ID') + ' 🪙 berhasil ke ' + identity.label
       + '.\nFee transfer: ' + Number(result.fee || 0).toLocaleString('id-ID') + ' 🪙'
       + '\nTotal dipotong: ' + Number(result.totalDebit || 0).toLocaleString('id-ID') + ' 🪙'
-      + '\nSaldo kamu: ' + (result.unlimited ? UNLIMITED_SYMBOL : Number(result.balance || 0).toLocaleString('id-ID')) + ' 🪙',
+      + '\nSaldo kamu: ' + ctx.economy.formatCoinBalance(ctx.senderJid, result.balance) + ' 🪙',
       { sendOptions: { mentions: [result.recipientJid] } },
     );
     await ctx.economy.persist();
