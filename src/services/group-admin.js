@@ -147,8 +147,10 @@ async function unmute(ctx) {
   const participant=findGroupParticipant((await metadata(ctx))?.participants,target);
   const jid=numberJid(participant?.pn ?? target,ctx.repositories);
   if(!jid) throw new Error('Identitas target belum dapat dipetakan ke nomor canonical.');
-  const result=ctx.economy.database.run('DELETE FROM muted_users WHERE group_jid=? AND user_jid=?',[ctx.chatId,jid]);
-  await ctx.reply(result?.changes ? 'Mute berhasil dicabut untuk ' + display(ctx,jid,participant) + '.' : 'Pengguna tersebut tidak sedang di-mute.');
+  const existing=ctx.economy.database.get('SELECT 1 AS found FROM muted_users WHERE group_jid=? AND user_jid=?',[ctx.chatId,jid]);
+  if(!existing) return ctx.reply('Pengguna tersebut tidak sedang di-mute.');
+  ctx.economy.database.exec('DELETE FROM muted_users WHERE group_jid=? AND user_jid=?',[ctx.chatId,jid]);
+  await ctx.reply('Mute berhasil dicabut untuk ' + display(ctx,jid,participant) + '.');
 }
 async function setgc(ctx) {
   await guard(ctx,'mengubah pengaturan grup');

@@ -22,7 +22,7 @@ export function shouldBlockMutedSender({database,chatId,senderJid,senderPhoneJid
     const record=database.get('SELECT expires_at FROM muted_users WHERE group_jid=? AND user_jid=?',[chatId,jid]);
     if(!record) return false;
     if(record.expires_at!==null&&Number(record.expires_at)<=Date.now()) {
-      try { database.run?.('DELETE FROM muted_users WHERE group_jid=? AND user_jid=?',[chatId,jid]); } catch {}
+      try { database.exec('DELETE FROM muted_users WHERE group_jid=? AND user_jid=?',[chatId,jid]); } catch {}
       return false;
     }
     const botAliases=[socket?.user?.id,socket?.user?.pn,socket?.user?.lid].map((value)=>canonicalPhoneJid(value,repositories)).filter(Boolean);
