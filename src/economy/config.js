@@ -67,3 +67,15 @@ export function getEconomyDay(timestamp = Date.now()) {
     day: '2-digit',
   }).format(timestamp);
 }
+
+export function formatCoinDisplay(value, unlimited = false) {
+  if (unlimited === true) return UNLIMITED_SYMBOL;
+  const amount = Number(value);
+  return Number.isSafeInteger(amount) && amount >= 0 ? amount.toLocaleString('id-ID') : '0';
+}
+
+export function formatLimitDisplay(value, unlimited = false) {
+  if (unlimited === true) return UNLIMITED_SYMBOL;
+  const amount = Number(value);
+  return Number.isSafeInteger(amount) && amount >= 0 ? amount.toLocaleString('id-ID') : '0';
+}

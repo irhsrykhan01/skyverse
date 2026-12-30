@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ECONOMY_CONFIG, getEconomyDay } from './config.js';
+import { ECONOMY_CONFIG, formatCoinDisplay, formatLimitDisplay, getEconomyDay } from './config.js';
 import { reserveDailyIncome } from './income.js';
 
 const HOUR = ECONOMY_CONFIG.income.hourly.cooldownMs;
@@ -72,9 +72,14 @@ export class EconomyManager {
       id,
       isOwner: owner,
       coins: Math.max(0, Number(user.coins) || 0),
+      coinUnlimited,
+      coinDisplay: formatCoinDisplay(user.coins, coinUnlimited),
       limitUnlimited,
       limit: limitUnlimited ? Infinity : Math.max(0, Number(wallet.daily_limit) || 0) + Math.max(0, Number(wallet.bonus_limit) || 0),
-      coinUnlimited,
+      limitDisplay: formatLimitDisplay(
+        Math.max(0, Number(wallet.daily_limit) || 0) + Math.max(0, Number(wallet.bonus_limit) || 0),
+        limitUnlimited,
+      ),
       dailyLimit: Number(wallet.daily_limit) || 0,
       bonusLimit: Number(wallet.bonus_limit) || 0,
       streak: Number(user.daily_streak) || 0,
@@ -88,6 +93,18 @@ export class EconomyManager {
     });
   }
   getCoins(id) { return this.getWallet(id).coins; }
+  formatCoinBalance(id, value = undefined) {
+    const user = this.repositories.users.get(id);
+    const balance = value === undefined ? user?.coins : value;
+    return formatCoinDisplay(balance, this.isCoinUnlimited(id, user));
+  }
+  formatLimitBalance(id, value = undefined) {
+    if (value === undefined) {
+      const wallet = this.getWallet(id);
+      return wallet.limitDisplay;
+    }
+    return formatLimitDisplay(value, this.isPremiumLimitUnlimited(id));
+  }
   isOwnerAccount(id, user = null) {
     if (!this.ownerNumber || typeof id !== 'string') return false;
     const normalizedJid = normalizeAccountJid(id);
@@ -357,9 +374,18 @@ export class EconomyManager {
     return result;
   }
   buyLimit(id, amount, options = {}) {
-    this.ensureUser(id, options);
     const item = SHOP.find((entry) => entry.amount === validInt(amount));
     if (!item) return { ok: false, reason: 'item' };
+    if (this.isPremiumLimitUnlimited(id)) {
+      return {
+        ok: false,
+        reason: 'limit_unlimited',
+        amount: item.amount,
+        balance: this.getCoins(id),
+        balanceDisplay: this.formatCoinBalance(id),
+      };
+    }
+    this.ensureUser(id, options);
     let result;
     this.database.transaction(() => {
       const user = this.database.get('SELECT coins,coin_unlimited FROM users WHERE jid=?', [id]);
@@ -380,7 +406,14 @@ export class EconomyManager {
       if (!coinUnlimited) this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [nextBalance, Date.now(), id]);
       this.database.exec('UPDATE economy_wallets SET bonus_limit=?,updated_at=? WHERE user_jid=?', [currentBonus + item.amount, Date.now(), id]);
       if (!coinUnlimited) this.database.exec("INSERT INTO economy_transactions (user_jid,type,amount,balance_after,reason,created_at) VALUES (?,'debit',?,?,?,?)", [id, item.price, nextBalance, 'shop:limit', Date.now()]);
-      result = { ok: true, amount: item.amount, price: coinUnlimited ? 0 : item.price, balance: nextBalance, unlimited: coinUnlimited };
+      result = {
+        ok: true,
+        amount: item.amount,
+        price: coinUnlimited ? 0 : item.price,
+        balance: nextBalance,
+        unlimited: coinUnlimited,
+        balanceDisplay: formatCoinDisplay(nextBalance, coinUnlimited),
+      };
     });
     return result;
   }
@@ -441,6 +474,15 @@ export class EconomyManager {
         || normalizeList(options.senderAliases).some((alias) => this.isOwnerAccount(alias));
       const receiverUnlimited = this.isCoinUnlimited(recipientJid, currentReceiver)
         || recipientCandidates.some((candidate) => this.isOwnerAccount(candidate));
+      if (senderUnlimited && !receiverUnlimited) {
+        result = {
+          ok: false,
+          reason: 'unlimited_sender_transfer_blocked',
+          balance,
+          unlimited: true,
+        };
+        return;
+      }
       const chargedFee = senderUnlimited ? 0 : fee;
       const chargedTotalDebit = value + chargedFee;
       const receiverBalanceBefore = Number(currentReceiver.coins);

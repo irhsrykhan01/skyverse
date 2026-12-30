@@ -14,9 +14,14 @@ export const command = {
   cost: 0,
   async execute(ctx) {
     const items = ECONOMY_CONFIG.spending.shop.limitItems;
+    const wallet = ctx.economy.getWallet(ctx.senderJid, {
+      pushName: ctx.message?.pushName ?? null,
+    });
     await ctx.reply([
       '🛒 *LIMIT SHOP*',
       ...items.map(({ amount, price }) => `${amount} Limit — ${price.toLocaleString('id-ID')} Coin`),
+      '',
+      wallet.limitUnlimited ? 'Status Limit kamu: Unlimited (∞). Pembelian Limit tidak diperlukan.' : 'Saldo Coin: ' + wallet.coinDisplay,
       '',
       `Beli: ${ctx.config.prefix}buy <jumlah limit>`,
     ].join('\n'));
