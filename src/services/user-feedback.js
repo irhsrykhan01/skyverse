@@ -39,7 +39,8 @@ export async function submitFeedback(ctx, type) {
   }
   const name = String(ctx.message?.pushName ?? ctx.user?.push_name ?? 'Pengguna').replace(/@[a-z.]+/gi, '[ID]').replace(/[\r\n]/g, ' ').trim().slice(0, 60) || 'Pengguna';
   const heading = type === 'report' ? 'LAPORAN BUG SKYVERSE' : 'REQUEST FITUR SKYVERSE';
-  const payload = '*' + heading + '*\n\nPengirim: ' + name + '\nNomor: +' + sender.split('@')[0] + '\nAsal: ' + origin + '\n\nIsi:\n' + validation.text;
+  const safeContent = validation.text.replace(/@[a-z.]+/gi, '[ID]');
+  const payload = '*' + heading + '*\n\nPengirim: ' + name + '\nNomor: +' + sender.split('@')[0] + '\nAsal: ' + origin + '\n\nIsi:\n' + safeContent;
   try {
     await ctx.socket.sendMessage(owner, { text: payload });
     return ctx.reply(type === 'report' ? 'Laporan berhasil dikirim ke Owner. Terima kasih.' : 'Request fitur berhasil dikirim ke Owner. Terima kasih.');
