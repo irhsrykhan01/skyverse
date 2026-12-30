@@ -53,11 +53,35 @@ try {
       'SELECT amount FROM economy_daily_income WHERE user_jid=? AND income_day=?',
       [victim, new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(Date.now())],
     )?.amount ?? 0, 0, 'Steal must not consume victim daily income cap.');
-    const shielded = economy.steal('628333333333@s.whatsapp.net', victim, { rules: ECONOMY_GAME_RULES.steal });
+    const shieldAttacker = '628333333333@s.whatsapp.net';
+    economy.ensureUser(shieldAttacker);
+    database.exec('UPDATE users SET coins=1000 WHERE jid=?', [shieldAttacker]);
+    const shielded = economy.steal(shieldAttacker, victim, { rules: ECONOMY_GAME_RULES.steal });
     assert.equal(shielded.reason, 'shield');
   } finally {
     Math.random = originalRandom;
   }
+
+  const raceAttacker = '628333333333@s.whatsapp.net';
+  const raceVictim = '628666666666@s.whatsapp.net';
+  economy.ensureUser(raceAttacker);
+  economy.ensureUser(raceVictim);
+  database.exec('UPDATE users SET coins=1000 WHERE jid IN (?,?)', [raceAttacker, raceVictim]);
+  const race = await Promise.all([
+    Promise.resolve().then(() => economy.steal(raceAttacker, raceVictim)),
+    Promise.resolve().then(() => economy.steal(raceAttacker, raceVictim)),
+  ]);
+  assert.equal(race.filter((result) => result.ok).length, 1,
+    'Concurrent steal requests must serialize to one attempt through the attacker cooldown.');
+
+  const infinityAttacker = '628777777778@s.whatsapp.net';
+  const infinityVictim = '628777777779@s.whatsapp.net';
+  economy.ensureUser(infinityAttacker);
+  economy.ensureUser(infinityVictim);
+  database.exec('UPDATE users SET coins=? WHERE jid=?', ['Infinity', infinityAttacker]);
+  database.exec('UPDATE users SET coins=1000 WHERE jid=?', [infinityVictim]);
+  assert.equal(economy.steal(infinityAttacker, infinityVictim).reason, 'attacker_funds',
+    'Non-finite balances must be rejected safely.');
 
   const failureRules = { ...ECONOMY_GAME_RULES.steal, attackerCooldownMs: 0, victimShieldMs: 0, successRate: 0 };
   const capAttacker = '628444444444@s.whatsapp.net';
