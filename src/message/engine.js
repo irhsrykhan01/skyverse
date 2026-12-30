@@ -34,7 +34,7 @@ import { getTicTacToeSessionStats } from '../games/tictactoe.js';
 import { withTimeout } from '../utils/with-timeout.js';
 import { resolveUserDisplay, formatWhatsAppMention } from '../security/user-display.js';
 import { resendCachedWhatsAppMessage } from './antidelete-resend.js';
-import { startTyping } from '../utils/typing-presence.js';
+import { startTyping, withTyping, resetTyping } from '../utils/typing-presence.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -1296,7 +1296,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       ? isGameSessionReply(repositories, chatId, quotedStanzaId)
       : false;
     if (gameSessionReply) {
-      await handleGameSessionReply({ repositories, economy, socket, chatId, message, senderJid, stanzaId: quotedStanzaId, answer: plainText });
+      await withTyping(socket, chatId, () => handleGameSessionReply({ repositories, economy, socket, chatId, message, senderJid, stanzaId: quotedStanzaId, answer: plainText }));
       return;
     }
     const mathQuizReply = isGroupChat && quotedStanzaId
@@ -1602,6 +1602,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       return;
     }
     attachedSockets.add(socket);
+    if (activeSocket && activeSocket !== socket) resetTyping(activeSocket);
     activeSocket = socket;
     if (premiumTimer) clearInterval(premiumTimer);
     if (primaryRuntime && premium?.processNotifications) {
@@ -1761,6 +1762,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   function stop({ drainMedia = primaryRuntime } = {}) {
     if (stopPromise) return stopPromise;
     engineStopped = true;
+    resetTyping(activeSocket);
     activeSocket = null;
     if (premiumTimer) clearInterval(premiumTimer);
     premiumTimer = null;
