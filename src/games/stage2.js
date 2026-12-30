@@ -233,7 +233,7 @@ async function cancelDuel(socket, db, duelId, reason) {
   const duel = db.get('SELECT chat_id FROM stage2_suit_duels WHERE duel_id=?', [duelId]);
   if (duel) await socket.sendMessage(duel.chat_id, { text: reason });
 }
-async function settleDuel(socket, db, duelId) {
+export async function settleStage2Duel(socket, db, duelId) {
   const duel = db.get('SELECT * FROM stage2_suit_duels WHERE duel_id=?', [duelId]);
   if (!duel || duel.status !== 'choosing') return;
   let resultText = '';
@@ -301,7 +301,7 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
     if (accepted) {
       const fresh = db.get('SELECT choices_json FROM stage2_suit_duels WHERE duel_id=?', [duel.duel_id]);
       const choices = JSON.parse(fresh?.choices_json ?? '{}');
-      if (choices[duel.player1] && choices[duel.player2]) await settleDuel(socket, db, duel.duel_id);
+      if (choices[duel.player1] && choices[duel.player2]) await settleStage2Duel(socket, db, duel.duel_id);
     }
     return accepted;
   }
@@ -336,7 +336,7 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
     });
     if (!ok) { const pairKey = [duel.player1, duel.player2].sort().join(':'); const dayWib = getEconomyDay(Date.now()); const pair = db.get('SELECT duel_count FROM suit_pair_limits WHERE pair_key=? AND day_wib=?', [pairKey, dayWib]); if (Number(pair?.duel_count ?? 0) >= ECONOMY_GAME_RULES.games.suit.pairLimitPerWibDay) { await cancelDuel(socket, db, duel.duel_id, 'Batas duel bertaruh pasangan ini sudah mencapai 5 kali hari ini (WIB).'); return true; } await cancelDuel(socket, db, duel.duel_id, 'Duel batal: saldo tidak valid atau tidak cukup.'); return true; }
     clearTimer('duel', duel.duel_id);
-    schedule('duel', duel.duel_id, 60000, async () => settleDuel(socket, db, duel.duel_id));
+    schedule('duel', duel.duel_id, 60000, async () => settleStage2Duel(socket, db, duel.duel_id));
     for (const jid of [duel.player1, duel.player2]) {
       try { await socket.sendMessage(jid, { text: 'Pilih rahasia: balas pesan ini dengan batu, gunting, atau kertas. Waktu 60 detik.' }); }
       catch { await socket.sendMessage(duel.chat_id, { text: 'DM gagal untuk @' + jid.split('@')[0] + '. Pemain harus membuka PM bot dan kirim pesan terlebih dahulu.', mentions: [jid] }); }
