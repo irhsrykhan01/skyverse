@@ -49,5 +49,34 @@ export function migrateGameSchema(database) {
       `);
       db.exec('CREATE INDEX IF NOT EXISTS idx_game_words_cache_updated ON game_words_cache(updated_at)');
     },
+  }, {
+    id: 'games.schema.v3.stage2-games',
+    up(db) {
+      db.exec(`CREATE TABLE IF NOT EXISTS stage2_sessions (
+        chat_id TEXT PRIMARY KEY,
+        game TEXT NOT NULL,
+        state_json TEXT NOT NULL,
+        started_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      )`);
+      db.exec('CREATE INDEX IF NOT EXISTS idx_stage2_sessions_expiry ON stage2_sessions(expires_at)');
+      db.exec(`CREATE TABLE IF NOT EXISTS stage2_suit_duels (
+        duel_id TEXT PRIMARY KEY,
+        chat_id TEXT NOT NULL,
+        player1 TEXT NOT NULL,
+        player2 TEXT NOT NULL,
+        stake INTEGER NOT NULL DEFAULT 0 CHECK (stake >= 0),
+        status TEXT NOT NULL,
+        choices_json TEXT NOT NULL DEFAULT '{}',
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      )`);
+      db.exec('CREATE INDEX IF NOT EXISTS idx_stage2_suit_duels_status_expiry ON stage2_suit_duels(status,expires_at)');
+      db.exec(`CREATE TABLE IF NOT EXISTS stage2_player_locks (
+        player_jid TEXT PRIMARY KEY,
+        duel_id TEXT NOT NULL REFERENCES stage2_suit_duels(duel_id) ON DELETE CASCADE
+      )`);
+      db.exec('CREATE INDEX IF NOT EXISTS idx_stage2_player_locks_duel ON stage2_player_locks(duel_id)');
+    },
   }]);
 }
