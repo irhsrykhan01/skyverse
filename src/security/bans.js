@@ -32,3 +32,9 @@ export function isBanned(database, jid) {
   if (!database || !jid) return false;
   return Boolean(database.get('SELECT 1 AS banned FROM banned_users WHERE user_jid=?', [jid]));
 }
+
+export function shouldBlockBannedSender({ database, senderJid, senderPhoneJid, repositories, identity }) {
+  if (identity?.isOwner?.(senderPhoneJid || senderJid)) return false;
+  const canonical = canonicalPhoneJid(senderPhoneJid ?? senderJid, repositories);
+  return Boolean(canonical && isBanned(database, canonical));
+}
