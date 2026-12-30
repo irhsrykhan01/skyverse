@@ -7,7 +7,7 @@ import { createDatabase } from '../database/database.js';
 import { createRepositories } from '../database/repositories.js';
 import { createAfkService, deliverAfkForward } from '../services/afk.js';
 import { command as afkCommand } from '../commands/user/afk.js';
-import { isViewOnceMessage } from '../message/engine.js';
+import { getContextInfos, getMentionedJids, isViewOnceMessage } from '../message/engine.js';
 
 const root = await mkdtemp(join(tmpdir(), 'skyverse-afk-forward-'));
 const databasePath = join(root, 'afk.sqlite');
@@ -92,6 +92,27 @@ try {
     message: { viewOnceMessageV2: { message: { imageMessage: {} } } },
   } } }), true);
   assert.equal(isViewOnceMessage({ message: { conversation: 'pesan biasa' } }), false);
+  const mentionJid = '6281999999999@s.whatsapp.net';
+  assert.deepEqual(getMentionedJids({
+    message: { extendedTextMessage: { text: 'tag @user', contextInfo: { mentionedJid: [mentionJid] } } },
+  }), [mentionJid], 'Text mentions must be extracted from contextInfo.');
+  assert.deepEqual(getMentionedJids({
+    message: { imageMessage: { caption: 'caption @user', contextInfo: { mentionedJid: [mentionJid] } } },
+  }), [mentionJid], 'Media caption mentions must be extracted.');
+  assert.deepEqual(getMentionedJids({
+    message: { ephemeralMessage: { message: {
+      extendedTextMessage: { text: 'ephemeral @user', contextInfo: { mentionedJid: [mentionJid] } },
+    } } },
+  }), [mentionJid], 'Ephemeral-wrapped mentions must be extracted.');
+  const replyContext = getContextInfos({
+    message: { extendedTextMessage: { text: 'reply', contextInfo: {
+      stanzaId: 'quoted-message', participant: lid, participantAlt: pn,
+    } } },
+  });
+  assert.equal(replyContext.length, 1);
+  assert.equal(replyContext[0].participant, lid, 'Reply participant LID must be retained.');
+  assert.equal(replyContext[0].participantAlt, pn, 'Reply participant PN alternate must be retained.');
+
 
   // PM delivery is exercised against a mock socket only; no WhatsApp account is used.
   const sent = [];
