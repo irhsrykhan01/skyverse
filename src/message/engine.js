@@ -584,6 +584,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         if (typeof jid === 'string' && jid.includes('@')) targets.add(jid);
       }
       if (typeof info?.participant === 'string' && info.participant.includes('@')) targets.add(info.participant);
+      if (typeof info?.participantAlt === 'string' && info.participantAlt.includes('@')) targets.add(info.participantAlt);
       const quotedParticipant = info?.quotedMessage?.key?.participant ?? info?.quotedMessage?.key?.participantAlt;
       if (typeof quotedParticipant === 'string' && quotedParticipant.includes('@')) targets.add(quotedParticipant);
     }
@@ -754,7 +755,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       const pmNote = pmSent ? ' (pesan telah diteruskan ke PM)' : '';
       const notice = targetLabel + ' sedang AFK — ' + (state.reason || 'AFK') + ' (' + duration + ')' + pmNote;
       try {
-        await withTyping(socket, chatId, () => socket.sendMessage(chatId, { text: notice }), {
+        await withTyping(socket, chatId, () => socket.sendMessage(chatId, { text: notice }, { quoted: message }), {
           heartbeatMs: 4000,
           maxDurationMs: 8000,
         });
