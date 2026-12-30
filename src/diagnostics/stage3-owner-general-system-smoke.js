@@ -57,7 +57,9 @@ try {
   migrateBanSchema(database);
   assert.ok(database.get("SELECT 1 FROM schema_migrations WHERE migration_id='security.banned-users.v1'"));
   assert.ok(database.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='banned_users'"));
-  assert.equal(execStatements.length, 2, 'Ban migration must execute CREATE TABLE and CREATE INDEX separately.');
+  assert.ok(execStatements.some((sql) => sql.startsWith('CREATE TABLE IF NOT EXISTS banned_users')));
+  assert.ok(execStatements.some((sql) => sql.startsWith('CREATE INDEX IF NOT EXISTS idx_banned_users_banned_at')));
+  assert.ok(execStatements.every((sql) => !sql.includes(';')), 'No database.exec call may contain multiple SQL statements.');
   const appliedBefore = database.get("SELECT applied_at FROM schema_migrations WHERE migration_id='economy.schema.v5.game-rules'");
   migrateBanSchema(database);
   assert.equal(database.get("SELECT applied_at FROM schema_migrations WHERE migration_id='economy.schema.v5.game-rules'")?.applied_at, appliedBefore?.applied_at,
@@ -140,6 +142,7 @@ try {
   reportCtx.parsed = { rawArgs: 'Saran fitur baru untuk bot.' };
   await submitFeedback(reportCtx, 'request');
   assert.equal(sent.at(-2).jid, owner);
+  database.exec('DELETE FROM economy_cooldowns WHERE user_jid=? AND cooldown_key=?', [user,'report_cooldown']);
   socket.failNext = true;
   reportCtx.parsed = { rawArgs: 'Laporan mock gagal dikirim.' };
   await submitFeedback(reportCtx, 'report');
