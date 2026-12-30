@@ -268,6 +268,28 @@ try {
   assert.equal(transferToOwner.ok, true);
   assert.equal(economy.getCoins(ownerJid), beforeOwnerReceive);
 
+  // Owner detection must retain the mapped phone number when the canonical
+  // account key is a LID; transaction queries must not drop the number column.
+  const ownerLidJid = '120999999999999@lid';
+  economy.getWallet(ownerLidJid);
+  database.exec('UPDATE users SET number=?,coins=900,coin_unlimited=0 WHERE jid=?', ['628999999999', ownerLidJid]);
+  const ownerLidWallet = economy.getWallet(ownerLidJid);
+  assert.equal(ownerLidWallet.coinUnlimited, true);
+  assert.equal(ownerLidWallet.limitUnlimited, true);
+  const ownerLidRecipient = '628999999993@s.whatsapp.net';
+  economy.getWallet(ownerLidRecipient);
+  const ownerLidStored = database.get('SELECT coins FROM users WHERE jid=?', [ownerLidJid]).coins;
+  const ownerLidRecipientStored = database.get('SELECT coins FROM users WHERE jid=?', [ownerLidRecipient]).coins;
+  const ownerLidTransfer = economy.transfer(ownerLidJid, ownerLidRecipient, 100);
+  assert.equal(ownerLidTransfer.ok, false);
+  assert.equal(ownerLidTransfer.reason, 'unlimited_sender_transfer_blocked');
+  assert.equal(database.get('SELECT coins FROM users WHERE jid=?', [ownerLidJid]).coins, ownerLidStored);
+  assert.equal(database.get('SELECT coins FROM users WHERE jid=?', [ownerLidRecipient]).coins, ownerLidRecipientStored);
+  const ownerLidBuy = economy.buyLimit(ownerLidJid, 5);
+  assert.equal(ownerLidBuy.ok, false);
+  assert.equal(ownerLidBuy.reason, 'limit_unlimited');
+  assert.equal(database.get('SELECT coins FROM users WHERE jid=?', [ownerLidJid]).coins, ownerLidStored);
+
   const ownerBalanceReply = [];
   await balanceCommand.execute({ economy, senderJid: ownerJid, reply: async (message) => ownerBalanceReply.push(message) });
   assert.match(ownerBalanceReply[0], /Coin: ∞/);

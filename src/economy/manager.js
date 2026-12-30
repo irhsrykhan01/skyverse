@@ -394,7 +394,7 @@ export class EconomyManager {
     this.ensureUser(id, options);
     let result;
     this.database.transaction(() => {
-      const user = this.database.get('SELECT coins,coin_unlimited FROM users WHERE jid=?', [id]);
+      const user = this.database.get('SELECT coins,coin_unlimited,number FROM users WHERE jid=?', [id]);
       const balance = Number(user.coins) || 0;
       const coinUnlimited = this.isCoinUnlimited(id, user);
       const wallet = this.database.get('SELECT daily_limit,bonus_limit FROM economy_wallets WHERE user_jid=?', [id]);
@@ -471,8 +471,8 @@ export class EconomyManager {
 
     let result;
     this.database.transaction(() => {
-      const sender = this.database.get('SELECT coins,coin_unlimited FROM users WHERE jid=?', [from]);
-      const currentReceiver = this.database.get('SELECT coins,is_bot,coin_unlimited FROM users WHERE jid=?', [recipientJid]);
+      const sender = this.database.get('SELECT coins,coin_unlimited,number FROM users WHERE jid=?', [from]);
+      const currentReceiver = this.database.get('SELECT coins,is_bot,coin_unlimited,number FROM users WHERE jid=?', [recipientJid]);
       if (!sender || !currentReceiver) { result = { ok: false, reason: 'recipient' }; return; }
       if (currentReceiver.is_bot) { result = { ok: false, reason: 'bot' }; return; }
       const balance = Number(sender.coins);
