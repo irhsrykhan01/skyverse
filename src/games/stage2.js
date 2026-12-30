@@ -75,9 +75,12 @@ function addHistory(db, chatId, game, id, max) {
   db.exec('INSERT INTO game_cache(cache_key,value,expires_at,updated_at) VALUES(?,?,?,?) ON CONFLICT(cache_key) DO UPDATE SET value=excluded.value,expires_at=excluded.expires_at,updated_at=excluded.updated_at', [key, JSON.stringify(values), Date.now() + 30 * 86400000, Date.now()]);
 }
 function pickUnused(db, chatId, game, bank) {
-  const used = new Set(history(db, chatId, game));
+  const previous = history(db, chatId, game);
+  const used = new Set(previous);
   const candidates = bank.filter((item) => !used.has(item.id));
-  const item = candidates[Math.floor(Math.random() * candidates.length)] ?? bank[Math.floor(Math.random() * bank.length)];
+  const fallback = bank.filter((item) => item.id !== previous.at(-1));
+  const pool = candidates.length ? candidates : (fallback.length ? fallback : bank);
+  const item = pool[Math.floor(Math.random() * pool.length)];
   addHistory(db, chatId, game, item.id, MAX_CACHE);
   return item;
 }
