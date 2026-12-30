@@ -127,10 +127,21 @@ try {
     const target = '62855' + String(index).padStart(6, '0') + '@s.whatsapp.net';
     economy.ensureUser(target);
     database.exec('UPDATE users SET coins=1000 WHERE jid=?', [target]);
+    const balanceBefore = economy.getCoins(capAttacker);
+    const expectedFine = Math.min(
+      failureRules.failureFineMax,
+      Math.max(
+        failureRules.failureFineMin,
+        Math.floor(balanceBefore * failureRules.failureFinePercent / 100),
+      ),
+    );
     const result = economy.steal(capAttacker, target, { rules: failureRules });
     assert.equal(result.ok, true);
     assert.equal(result.success, false);
-    assert.equal(result.fine, 100);
+    assert.equal(result.fine, expectedFine,
+      'Failure fine must be calculated as 10% of the current attacker balance, within configured bounds.');
+    assert.equal(result.attackerBalance, balanceBefore - expectedFine,
+      'Failure fine must be deducted from attacker balance as a coin sink.');
   }
   const overLimitTarget = '628559999999@s.whatsapp.net';
   economy.ensureUser(overLimitTarget);
