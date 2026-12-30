@@ -67,7 +67,7 @@ try {
   assert.doesNotMatch(source, /import\s+\w+\s+from\s+['"].*sambungkata-words/);
 
   const commandRegistry = await createCommandRegistry();
-  const commands = commandRegistry.all();
+  const commands = commandRegistry.all({ includeHidden: false });
   const gameCommands = commands.filter((command) => command.category === 'games');
   assert.equal(commands.length, 128, 'Total Command must be exactly 128.');
   for (const name of ['caklontong', 'family100', 'sambungkata', 'suit']) {
