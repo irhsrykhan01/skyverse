@@ -145,7 +145,7 @@ export function createRepositories(database) {
       throw new TypeError('AFK inbox entry is invalid.');
     }
     const now = Number.isFinite(Number(entry.createdAt)) ? Number(entry.createdAt) : Date.now();
-    const clean = (value, max) => String(value ?? '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/g, ' ').slice(0, max);
+    const clean = (value, max) => String(value ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ').slice(0, max);
     database.transaction(() => {
       database.exec('DELETE FROM afk_inbox WHERE created_at < ?', [now - 7 * 24 * 60 * 60 * 1000]);
       database.exec(
