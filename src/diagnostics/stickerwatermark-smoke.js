@@ -252,7 +252,7 @@ assert.equal(documentSocket.sent[0].payload.caption, 'document caption', 'Docume
 
 for (const [name, payload] of [
   ['sticker', { stickerMessage: { mimetype: 'image/webp', isAnimated: true } }],
-  ['sound sticker', { audioStickerMessage: { message: { stickerMessage: {}, audioMessage: { ptt: true } } }],
+  ['sound sticker', { audioStickerMessage: { message: { stickerMessage: {}, audioMessage: { ptt: true } } } }],
   ['contact', { contactMessage: { displayName: 'Test', vcard: 'BEGIN:VCARD\\nEND:VCARD' } }],
   ['contacts array', { contactsArrayMessage: { contacts: [] } }],
   ['location', { locationMessage: { degreesLatitude: -6, degreesLongitude: 106, name: 'Place' } }],
