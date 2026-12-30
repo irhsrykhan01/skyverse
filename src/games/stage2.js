@@ -1,20 +1,35 @@
 import { randomUUID } from 'node:crypto';
 import { reserveDailyIncome } from '../economy/income.js';
 import { getEconomyDay } from '../economy/config.js';
-import CAKLONTONG from './caklontong-bank.json' with { type: 'json' };
-import FAMILY100 from './family100-bank.json' with { type: 'json' };
-import WORDS from './sambungkata-words.json' with { type: 'json' };
+import { ECONOMY_GAME_RULES } from '../economy/gameRules.js';
+
+let stage2DataPromise;
+let dictionaryCache;
+async function loadStage2Data() {
+  if (!stage2DataPromise) stage2DataPromise = Promise.all([
+    import('./caklontong-bank.json', { with: { type: 'json' } }),
+    import('./family100-bank.json', { with: { type: 'json' } }),
+    import('./sambungkata-words.json', { with: { type: 'json' } }),
+  ]).then(([caklontong, family100, words]) => ({ caklontong: caklontong.default, family100: family100.default, words: words.default }));
+  return stage2DataPromise;
+}
+async function getDictionary() {
+  if (!dictionaryCache) {
+    const data = await loadStage2Data();
+    dictionaryCache = new Set(data.words.filter((word) => typeof word === 'string' && /^[a-z]{3,}$/.test(word)));
+  }
+  return dictionaryCache;
+}
 
 const timers = new Map();
 const activeWords = new Set();
-const dictionary = new Set(WORDS.map((word) => String(word).toLowerCase()).filter((word) => /^[a-z]{3,}$/.test(word)));
 const MAX_CACHE = 80;
 const normalize = (value) => String(value ?? '').normalize('NFKD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const canonical = (value, repositories) => {
   const raw = String(value ?? '').trim().replace(/:\\d+@/, '@');
   if (!raw) return '';
   if (raw.endsWith('@s.whatsapp.net')) return raw;
-  if (raw.endsWith('@lid')) return repositories?.users?.getPhoneJidByLid?.(raw) ?? repositories?.users?.getIdentityMapping?.(raw)?.pn_jid ?? raw;
+  if (raw.endsWith('@lid')) { const mapped = repositories?.users?.getPhoneJidByLid?.(raw) ?? repositories?.users?.getIdentityMapping?.(raw)?.pn_jid ?? ''; return String(mapped).endsWith('@s.whatsapp.net') ? mapped : ''; }
   return raw;
 };
 const timerKey = (kind, id) => kind + ':' + id;
@@ -117,8 +132,9 @@ export async function startStage2Game(ctx, game) {
   const db = ctx.database?.raw ?? ctx.repositories.database ?? ctx.economy?.database;
   if (!db) return ctx.reply('Database game tidak tersedia.');
   const now = Date.now();
+  const data = await loadStage2Data();
   if (game === 'caklontong') {
-    const q = pickUnused(db, ctx.chatId, game, CAKLONTONG);
+    const q = pickUnused(db, ctx.chatId, game, data.caklontong);
     const state = { id: q.id, question: q.soal, answer: q.jawaban, aliases: q.aliases ?? [], description: q.deskripsi, starter: canonical(ctx.senderPhoneJid ?? ctx.senderJid, ctx.repositories), hinted: false, reward: 25 + Math.floor(Math.random() * 26) };
     saveSession(db, ctx.chatId, game, state, now, now + 45000);
     await ctx.reply('🧩 *CAKLONTONG*\n' + q.soal + '\n\n⏳ 45 detik. Ketik .hint untuk petunjuk atau .nyerah setelah 10 detik.');
@@ -126,7 +142,7 @@ export async function startStage2Game(ctx, game) {
     return;
   }
   if (game === 'family100') {
-    const q = pickUnused(db, ctx.chatId, game, FAMILY100);
+    const q = pickUnused(db, ctx.chatId, game, data.family100);
     const state = { id: q.id, question: q.soal, slots: q.jawaban.map((a) => ({ answer: a.jawaban ?? a, aliases: a.aliases ?? [], by: null })), contributors: [], starter: canonical(ctx.senderPhoneJid ?? ctx.senderJid, ctx.repositories), extended: false, scoreAt: 0 };
     saveSession(db, ctx.chatId, game, state, now, now + 90000);
     await ctx.reply('👨‍👩‍👧‍👦 *FAMILY 100*\n' + q.soal + '\n\nTemukan ' + state.slots.length + ' jawaban. Waktu 90 detik. .nyerah tersedia setelah 20 detik.');
@@ -134,7 +150,10 @@ export async function startStage2Game(ctx, game) {
     return;
   }
   if (game === 'sambungkata') {
-    const starters = [...dictionary].filter((word) => [...dictionary].filter((next) => next.startsWith(word.at(-1))).length >= 5 && /^[a-z]{3,}$/.test(word.slice(0, 1)));
+    const dictionary = await getDictionary();
+    const endings = new Map();
+    for (const candidate of dictionary) endings.set(candidate[0], (endings.get(candidate[0]) ?? 0) + 1);
+    const starters = [...dictionary].filter((word) => (endings.get(word.at(-1)) ?? 0) >= 5);
     const word = starters[Math.floor(Math.random() * starters.length)];
     const state = { players: [], turn: 0, lives: {}, used: [word], words: 0, phase: 'lobby', starter: canonical(ctx.senderPhoneJid ?? ctx.senderJid, ctx.repositories) };
     saveSession(db, ctx.chatId, game, state, now, now + 30000);
@@ -181,7 +200,7 @@ function scheduleWordTurn(socket, db, chatId) {
   });
 }
 export function isStage2PrivateAllowed(db, jid) {
-  const canonicalJid = String(jid ?? '');
+  const canonicalJid = canonical(jid, null);
   return Boolean(db?.get?.("SELECT 1 AS ok FROM stage2_player_locks l JOIN stage2_suit_duels d ON d.duel_id=l.duel_id WHERE l.player_jid=? AND d.status='choosing' AND d.expires_at>?", [canonicalJid, Date.now()]));
 }
 export async function startSuitChallenge(ctx, targetJid, stake) {
@@ -194,6 +213,8 @@ export async function startSuitChallenge(ctx, targetJid, stake) {
   if (ctx.economy.isOwnerAccount(player) || (stake > 0 && ctx.economy.isOwnerAccount(target))) return ctx.reply('Owner tidak dapat ikut duel bertaruh.');
   if (ctx.economy.getCoins(player) < stake || ctx.economy.getCoins(target) < stake) return ctx.reply('Saldo kedua pemain tidak cukup untuk taruhan.');
   const duelId = randomUUID(), now = Date.now();
+  const pairKey = [player, target].sort().join(':');
+  const dayWib = getEconomyDay(now);
   let ok = false;
   db.transaction(() => {
     if (db.get('SELECT 1 FROM stage2_player_locks WHERE player_jid IN (?,?)', [player, target])) return;
@@ -226,6 +247,11 @@ async function settleDuel(socket, db, duelId) {
     const p1 = choices[current.player1], p2 = choices[current.player2];
     if (!p1 || !p2 || p1 === p2) {
       if (current.stake > 0) {
+        const pairKey = [current.player1, current.player2].sort().join(':');
+        const dayWib = getEconomyDay(Date.now());
+        const pair = db.get('SELECT duel_count FROM suit_pair_limits WHERE pair_key=? AND day_wib=?', [pairKey, dayWib]);
+        if (Number(pair?.duel_count ?? 0) >= ECONOMY_GAME_RULES.games.suit.pairLimitPerWibDay) return;
+        db.exec('INSERT INTO suit_pair_limits(pair_key,day_wib,duel_count,updated_at) VALUES(?,?,1,?) ON CONFLICT(pair_key,day_wib) DO UPDATE SET duel_count=duel_count+1,updated_at=excluded.updated_at', [pairKey, dayWib, Date.now()]);
         for (const jid of [current.player1, current.player2]) {
           const user = db.get('SELECT coins FROM users WHERE jid=?', [jid]);
           const balance = Number(user?.coins);
@@ -311,7 +337,7 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
       db.exec("UPDATE stage2_suit_duels SET status='choosing',expires_at=? WHERE duel_id=?", [Date.now() + 60000, duel.duel_id]);
       ok = true;
     });
-    if (!ok) { await cancelDuel(socket, db, duel.duel_id, 'Duel batal: saldo tidak valid atau tidak cukup.'); return true; }
+    if (!ok) { const pairKey = [duel.player1, duel.player2].sort().join(':'); const dayWib = getEconomyDay(Date.now()); const pair = db.get('SELECT duel_count FROM suit_pair_limits WHERE pair_key=? AND day_wib=?', [pairKey, dayWib]); if (Number(pair?.duel_count ?? 0) >= ECONOMY_GAME_RULES.games.suit.pairLimitPerWibDay) { await cancelDuel(socket, db, duel.duel_id, 'Batas duel bertaruh pasangan ini sudah mencapai 5 kali hari ini (WIB).'); return true; } await cancelDuel(socket, db, duel.duel_id, 'Duel batal: saldo tidak valid atau tidak cukup.'); return true; }
     clearTimer('duel', duel.duel_id);
     schedule('duel', duel.duel_id, 60000, async () => settleDuel(socket, db, duel.duel_id));
     for (const jid of [duel.player1, duel.player2]) {
@@ -367,7 +393,8 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
   }
   if (session.game === 'sambungkata' && state.phase === 'playing') {
     if (sender !== state.players[state.turn]) return true;
-    const word = normalize(raw).replace(/\s/g, '');
+    const word = raw.toLowerCase();
+    const dictionary = await getDictionary();
     const previous = state.used.at(-1);
     if (!/^[a-z]{3,}$/.test(word) || word[0] !== previous.at(-1) || state.used.includes(word) || !dictionary.has(word)) {
       state.lives[sender] -= 1;
