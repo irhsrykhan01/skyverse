@@ -54,6 +54,7 @@ export const command = {
       result = await exploreProviders.cached('bmkg:autogempa', CACHE_TTL, () =>
         exploreProviders.requestJson('bmkg-earthquake', BMKG_URL, {
           headers: { accept: 'application/json' },
+          redirect: 'follow',
           validate: (value) => Boolean(value?.Infogempa?.gempa || value?.Infogempa?.Gempa || value?.infogempa?.gempa || value?.gempa || value?.Gempa),
         }),
       );
