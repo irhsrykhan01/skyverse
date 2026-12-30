@@ -450,7 +450,15 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     let cache = groupMessages.get(chatId);
     if (!cache) {
       cache = new Map();
-      setBoundedCacheEntry(groupMessages, chatId, cache, MAX_CACHED_GROUPS);
+      while (groupMessages.size >= MAX_CACHED_GROUPS) {
+        const oldestGroupId = groupMessages.keys().next().value;
+        const oldestGroup = groupMessages.get(oldestGroupId);
+        for (const entry of oldestGroup?.values?.() ?? []) {
+          groupMessageCacheBytes = Math.max(0, groupMessageCacheBytes - (entry?.bytes ?? 0));
+        }
+        groupMessages.delete(oldestGroupId);
+      }
+      groupMessages.set(chatId, cache);
     } else {
       groupMessages.delete(chatId);
       groupMessages.set(chatId, cache);
