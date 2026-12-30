@@ -151,8 +151,9 @@ try {
   assert.match(engineSource, /const AFK_PM_COOLDOWN_MS = 45_000/);
   assert.match(engineSource, /const AFK_GROUP_NOTICE_COOLDOWN_MS = 20_000/);
   assert.match(engineSource, /const MAX_AFK_FORWARD_PER_SESSION = 12/);
-  assert.match(afkSource, /await socket\\.sendMessage\\(phoneJid, \\{\\s*text: header/);
-  assert.match(engineSource, /if \(viewOnce\)\s*\{[\s\S]*?tidak diteruskan ke PM demi privasi/);
+  assert.match(engineSource, /deliverAfkForward\(\{/);
+  assert.match(afkSource, /await socket\.sendMessage\(phoneJid, \{\s*text: header/);
+  assert.match(afkSource, /if \(viewOnce\)\s*\{[\s\S]*?tidak diteruskan ke PM demi privasi/);
   assert.match(engineSource, /afk\.recordMissed\(state, \{ \.\.\.inboxEntry, summary: '\[PM tidak tersedia\] '/);
   assert.match(engineSource, /afk\.recordMissed\(state, \{ \.\.\.inboxEntry, summary: '\[Gagal dikirim ke PM\] '/);
   assert.match(engineSource, /getContextInfos\(message\)/);
