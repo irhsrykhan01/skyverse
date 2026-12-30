@@ -417,28 +417,41 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
   if (session.game === 'sambungkata' && state.phase === 'playing') {
     if (!/^[a-z]{3,}$/.test(raw)) return false;
     if (sender !== state.players[state.turn]) return true;
-    const word = raw.toLowerCase();
+    const word = raw;
     const dictionary = await getDictionary();
     const previous = state.used.at(-1);
-    if (!/^[a-z]{3,}$/.test(word) || word[0] !== previous.at(-1) || state.used.includes(word) || !dictionary.has(word)) {
+    const valid = Boolean(previous) && word[0] === previous.at(-1) && !state.used.includes(word) && dictionary.has(word);
+    if (!valid) {
       state.lives[sender] -= 1;
       if (state.lives[sender] <= 0) state.players.splice(state.turn, 1);
       else state.turn = (state.turn + 1) % state.players.length;
     } else {
-      state.used.push(word); state.words += 1;
+      state.used.push(word);
+      state.words += 1;
       state.turn = (state.turn + 1) % state.players.length;
     }
     if (state.players.length < 2) {
       const winner = state.players[0];
       const rules = ECONOMY_GAME_RULES.games.sambungkata;
-      const reward = state.words >= rules.minWordsForReward ? Math.min(rules.rewardMax, rules.rewardBase + rules.rewardPerPlayer * (state.playerCount ?? state.players.length)) : 0;
+      const reward = state.words >= rules.minWordsForReward
+        ? Math.min(rules.rewardMax, rules.rewardBase + rules.rewardPerPlayer * (state.playerCount ?? state.players.length))
+        : 0;
       const paid = winner && reward ? creditGame(db, winner, reward, 'game:sambungkata:win') : null;
       deleteSession(db, chatId);
-      await socket.sendMessage(chatId, { text: '🏁 Sambung Kata selesai. Pemenang: ' + (winner ?? 'tidak ada') + '. Reward: ' + (paid?.added ?? 0) + ' Coin.' });
+      await socket.sendMessage(chatId, {
+        text: '🏁 Sambung Kata selesai. Pemenang: ' + (winner ?? 'tidak ada') + '. Reward: ' + (paid?.added ?? 0) + ' Coin.',
+      });
       return true;
     }
-    updateSession(db, chatId, state, Date.now() + 20000);
-    await socket.sendMessage(chatId, { text: '🔤 Kata diterima: *' + word + '*\nKata berikutnya harus diawali huruf *' + word.at(-1) + '*. Giliran @' + state.players[state.turn].split('@')[0] + '.', mentions: [state.players[state.turn]] }, { quoted: message });
+    updateSession(db, chatId, state, Date.now() + ECONOMY_GAME_RULES.games.sambungkata.turnMs);
+    const nextPlayer = state.players[state.turn];
+    const feedback = valid
+      ? '🔤 Kata diterima: *' + word + '*'
+      : '⚠️ Kata tidak valid. Nyawa ' + state.lives[sender] + ' tersisa untuk pemain ini.';
+    await socket.sendMessage(chatId, {
+      text: feedback + '\nGiliran berikutnya: @' + nextPlayer.split('@')[0] + '.',
+      mentions: [nextPlayer],
+    }, { quoted: message });
     scheduleWordTurn(socket, db, chatId);
     return true;
   }
