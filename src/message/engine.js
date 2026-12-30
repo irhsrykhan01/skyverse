@@ -33,6 +33,7 @@ import { getMathQuizSessionStats } from '../games/mathquiz.js';
 import { getTicTacToeSessionStats } from '../games/tictactoe.js';
 import { withTimeout } from '../utils/with-timeout.js';
 import { resolveUserDisplay, formatWhatsAppMention } from '../security/user-display.js';
+import { resendCachedWhatsAppMessage } from './antidelete-resend.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -1481,23 +1482,52 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       const destination = settings.destination || jid;
       const sender = cached.senderJid ?? originalSender;
       const senderTag = sender && sender.includes('@') ? resolveDisplayLabel(repositories, sender) : 'anggota grup';
+      const eventTime = new Intl.DateTimeFormat('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(new Date(cached.createdAt ?? Date.now())) + ' WIB';
       const info = [
         '🛡️ *SKYVERSE ANTI-DELETE*',
         `Pesan dari ${senderTag} telah dihapus untuk semua orang.`,
         cached.mediaOmitted
-          ? 'Salinan media tidak disimpan karena melewati batas ukuran cache. Informasi teks/caption yang tersedia tetap ditampilkan.'
+          ? 'Salinan media tidak disimpan karena melewati batas ukuran cache. Informasi teks/caption yang tersedia mungkin masih dapat ditampilkan.'
           : cached.isViewOnce
-            ? 'Pesan asli terdeteksi sebagai View Once. Konten media tidak dijamin dapat dipulihkan setelah dihapus.'
-            : 'Fitur Anti-Delete aktif: salinan pesan diteruskan jika kontennya masih tersedia.',
-        `Waktu terdeteksi: ${new Date().toLocaleString('id-ID')}`,
-      ].join('\n');
+            ? 'Pesan sekali lihat terdeteksi. SkyVerse hanya akan mencoba memulihkannya dalam format sekali lihat.'
+            : 'SkyVerse mencoba memulihkan pesan dengan mempertahankan jenis dan format aslinya.',
+        `Waktu pesan: ${eventTime}`,
+      ].join('\\n');
       try {
-        await socket.sendMessage(destination, { text: info, mentions: sender && sender.includes('@') ? [sender] : [] });
-        if (!cached.mediaOmitted) await socket.sendMessage(destination, { forward: cached.message, force: true });
-        else if (cached.message?.message?.conversation) await socket.sendMessage(destination, { text: cached.message.message.conversation });
+        await socket.sendMessage(destination, { text: info });
+        if (cached.mediaOmitted) {
+          const fallbackText = getMessageText(cached.message)
+            || unwrapMessageContent(cached.message)?.imageMessage?.caption
+            || unwrapMessageContent(cached.message)?.videoMessage?.caption
+            || unwrapMessageContent(cached.message)?.documentMessage?.caption
+            || '';
+          if (fallbackText) await socket.sendMessage(destination, { text: String(fallbackText) });
+        } else {
+          const resendResult = await resendCachedWhatsAppMessage({
+            socket,
+            destination,
+            cached,
+            logger,
+          });
+          if (!resendResult.sent && resendResult.reason) {
+            await socket.sendMessage(destination, { text: `⚠️ ${resendResult.reason}` });
+          } else if (resendResult.summary && resendResult.reason) {
+            await socket.sendMessage(destination, { text: `ℹ️ ${resendResult.reason}` });
+          }
+        }
       } catch (error) {
         logger.error(`Error anti-delete = ${error?.message ?? String(error)}`);
-        try { await socket.sendMessage(destination, { text: '⚠️ Pesan terhapus terdeteksi, tetapi salinannya gagal diteruskan. Media mungkin sudah tidak tersedia.' }); } catch {}
+        try {
+          await socket.sendMessage(destination, {
+            text: cached.isViewOnce
+              ? '⚠️ Pesan sekali lihat gagal dipulihkan dalam format sekali lihat. Media tidak dikirim ulang sebagai file permanen.'
+              : '⚠️ Pesan terhapus terdeteksi, tetapi salinannya gagal dipulihkan. Media mungkin sudah tidak tersedia atau melewati batas ukuran.',
+          });
+        } catch {}
       }
       removeCachedGroupMessage(jid, id);
     }
