@@ -616,6 +616,81 @@ export class EconomyManager {
     });
     return result;
   }
+  steal(attackerJid, victimJid, options = {}) {
+    const rules = options.rules ?? {
+      attackerMinBalance: 150, victimMinBalance: 300, successRate: 0.4,
+      successPercentMin: 5, successPercentMax: 10, successHardCap: 250,
+      failureFinePercent: 10, failureFineMin: 50, failureFineMax: 150,
+      attackerCooldownMs: 3600000, victimShieldMs: 7200000, attemptsPerWibDay: 5,
+    };
+    const attacker = normalizeAccountJid(attackerJid), victim = normalizeAccountJid(victimJid);
+    const now = Number.isSafeInteger(options.now) ? options.now : Date.now();
+    if (!attacker || !victim || attacker === victim) return { ok: false, reason: 'self' };
+    this.ensureUser(attacker, { pushName: options.attackerName ?? null });
+    this.ensureUser(victim, { pushName: options.victimName ?? null });
+    let result = null;
+    this.database.transaction(() => {
+      const a = this.database.get('SELECT jid,coins,is_bot FROM users WHERE jid=?', [attacker]);
+      const v = this.database.get('SELECT jid,coins,is_bot FROM users WHERE jid=?', [victim]);
+      if (!a || !v) { result = { ok: false, reason: 'account' }; return; }
+      if (a.is_bot || v.is_bot || this.isCoinUnlimited(attacker, a) || this.isCoinUnlimited(victim, v)
+        || this.isOwnerAccount(attacker, a) || this.isOwnerAccount(victim, v)
+        || (options.botAliases ?? []).includes(attacker) || (options.botAliases ?? []).includes(victim)
+        || (options.ownerAliases ?? []).includes(attacker) || (options.ownerAliases ?? []).includes(victim)) {
+        result = { ok: false, reason: 'protected' }; return;
+      }
+      const ab = Number(a.coins), vb = Number(v.coins);
+      if (!Number.isFinite(ab) || !Number.isSafeInteger(ab) || ab < rules.attackerMinBalance) {
+        result = { ok: false, reason: 'attacker_funds', balance: Number.isFinite(ab) ? ab : 0 }; return;
+      }
+      if (!Number.isFinite(vb) || !Number.isSafeInteger(vb) || vb < rules.victimMinBalance) {
+        result = { ok: false, reason: 'victim_funds' }; return;
+      }
+      const day = todayWIB(now);
+      const used = Number(this.database.get(
+        'SELECT used FROM economy_daily_limits WHERE user_jid=? AND limit_key=? AND limit_day=?',
+        [attacker, 'steal_attempts', day],
+      )?.used ?? 0);
+      if (used >= rules.attemptsPerWibDay) { result = { ok: false, reason: 'daily_limit' }; return; }
+      const cooldown = Number(this.database.get(
+        'SELECT expires_at FROM economy_cooldowns WHERE user_jid=? AND cooldown_key=?',
+        [attacker, 'steal_attacker'],
+      )?.expires_at ?? 0);
+      if (cooldown > now) { result = { ok: false, reason: 'cooldown', remaining: cooldown - now }; return; }
+      const shield = Number(this.database.get(
+        'SELECT expires_at FROM economy_cooldowns WHERE user_jid=? AND cooldown_key=?',
+        [victim, 'steal_shield'],
+      )?.expires_at ?? 0);
+      if (shield > now) { result = { ok: false, reason: 'shield', remaining: shield - now }; return; }
+      this.database.exec(`INSERT INTO economy_daily_limits(user_jid,limit_key,limit_day,used,updated_at) VALUES(?,?,?,?,?)
+        ON CONFLICT(user_jid,limit_key,limit_day) DO UPDATE SET used=used+1,updated_at=excluded.updated_at`,
+      [attacker, 'steal_attempts', day, 1, now]);
+      this.database.exec(`INSERT INTO economy_cooldowns(user_jid,cooldown_key,expires_at,updated_at) VALUES(?,?,?,?)
+        ON CONFLICT(user_jid,cooldown_key) DO UPDATE SET expires_at=excluded.expires_at,updated_at=excluded.updated_at`,
+      [attacker, 'steal_attacker', now + rules.attackerCooldownMs, now]);
+      if (Math.random() < rules.successRate) {
+        const pct = rules.successPercentMin + Math.random() * (rules.successPercentMax - rules.successPercentMin);
+        const amount = Math.min(rules.successHardCap, Math.max(1, Math.floor(vb * pct / 100)));
+        const nextA = ab + amount, nextV = vb - amount;
+        if (!Number.isSafeInteger(nextA) || nextA > MAX_COIN_BALANCE) { result = { ok: false, reason: 'balance_limit' }; return; }
+        this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [nextA, now, attacker]);
+        this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [nextV, now, victim]);
+        this.database.exec("INSERT INTO economy_transactions(user_jid,type,amount,balance_after,reason,created_at) VALUES(?,'steal_in',?,?,?,?)", [attacker, amount, nextA, victim, now]);
+        this.database.exec("INSERT INTO economy_transactions(user_jid,type,amount,balance_after,reason,created_at) VALUES(?,'steal_out',?,?,?,?)", [victim, amount, nextV, attacker, now]);
+        this.database.exec(`INSERT INTO economy_cooldowns(user_jid,cooldown_key,expires_at,updated_at) VALUES(?,?,?,?)
+          ON CONFLICT(user_jid,cooldown_key) DO UPDATE SET expires_at=excluded.expires_at,updated_at=excluded.updated_at`,
+        [victim, 'steal_shield', now + rules.victimShieldMs, now]);
+        result = { ok: true, success: true, amount, attackerBalance: nextA, victimBalance: nextV };
+      } else {
+        const fine = Math.min(rules.failureFineMax, Math.max(rules.failureFineMin, Math.floor(ab * rules.failureFinePercent / 100)));
+        const charged = Math.min(ab, fine), nextA = ab - charged;
+        this.database.exec('UPDATE users SET coins=?,updated_at=? WHERE jid=?', [nextA, now, attacker]);
+        this.database.exec("INSERT INTO economy_transactions(user_jid,type,amount,balance_after,reason,created_at) VALUES(?,'steal_fine',?,?,?,?)", [attacker, charged, nextA, 'steal:failed:coin_sink', now]);
+        result = { ok: true, success: false, fine: charged, attackerBalance: nextA };
+      }
+    });
+    return result;
+  }
   resetEconomy(id) {
     this.ensureUser(id);
     const now = Date.now();
