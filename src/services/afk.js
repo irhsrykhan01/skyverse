@@ -2,16 +2,37 @@ import { normalizePhoneNumber } from '../security/identity.js';
 
 const KEY = 'user.afk';
 
+function normalizeJid(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw.includes('@')) return null;
+  return raw.replace(/:\\d+@/, '@');
+}
+
+function isPhoneJid(value) {
+  return typeof value === 'string' && /^[1-9][0-9]{7,14}@s\\.whatsapp\\.net$/.test(value);
+}
+
 export function createAfkService(repositories) {
   function getAccountJids(context) {
-    const ids = new Set([context?.senderJid].filter(Boolean));
-    const current = context?.senderJid ? repositories.users.get(context.senderJid) : null;
+    const ids = new Set([normalizeJid(context?.senderJid)].filter(Boolean));
+    const sender = normalizeJid(context?.senderJid);
+    const current = sender ? repositories.users.get(sender) : null;
     const phoneSource = context?.senderPhoneJid ?? current?.number
-      ?? (String(context?.senderJid ?? '').endsWith('@s.whatsapp.net') ? context.senderJid : null);
+      ?? (sender?.endsWith('@s.whatsapp.net') ? sender : null);
     const phoneNumber = normalizePhoneNumber(phoneSource);
     const alias = phoneNumber ? repositories.users.findByNumber?.(phoneNumber) : null;
-    if (alias?.jid) ids.add(alias.jid);
-    return [...ids];
+    if (alias?.jid) ids.add(normalizeJid(alias.jid));
+    if (sender?.endsWith('@lid')) {
+      const mapped = repositories.users.getPhoneJidByLid?.(sender);
+      if (mapped) ids.add(normalizeJid(mapped));
+    }
+    for (const jid of [...ids]) {
+      if (jid?.endsWith('@lid')) {
+        const mapped = repositories.users.getPhoneJidByLid?.(jid);
+        if (mapped) ids.add(normalizeJid(mapped));
+      }
+    }
+    return [...ids].filter(Boolean);
   }
 
   function readJid(jid) {
@@ -19,7 +40,7 @@ export function createAfkService(repositories) {
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw);
-      return parsed?.enabled ? parsed : null;
+      return parsed?.enabled ? { ...parsed, userId: parsed.userId ?? jid, aliases: Array.isArray(parsed.aliases) ? parsed.aliases : [jid] } : null;
     } catch {
       return null;
     }
@@ -34,20 +55,59 @@ export function createAfkService(repositories) {
   }
 
   function set(context, reason = '') {
+    const aliases = getAccountJids(context);
+    const canonicalJid = normalizeJid(context?.senderJid);
+    if (!canonicalJid) throw new TypeError('AFK sender JID is invalid.');
     const value = {
       enabled: true,
+      userId: canonicalJid,
+      jid: canonicalJid,
+      aliases: [...new Set([canonicalJid, ...aliases])],
+      lid: canonicalJid.endsWith('@lid') ? canonicalJid : aliases.find((jid) => jid.endsWith('@lid')) ?? null,
+      pn_jid: isPhoneJid(context?.senderPhoneJid) ? context.senderPhoneJid : aliases.find(isPhoneJid) ?? null,
       reason: String(reason).trim() || 'AFK',
       startedAt: Date.now(),
+      forwardedCount: 0,
     };
-    repositories.settings.set('user', context.senderJid, KEY, JSON.stringify(value));
+    for (const jid of value.aliases) {
+      repositories.settings.set('user', jid, KEY, JSON.stringify(value));
+    }
     return value;
   }
 
-  function clear(context) {
-    for (const jid of getAccountJids(context)) {
-      repositories.settings.set('user', jid, KEY, JSON.stringify({ enabled: false }));
-    }
+  function clear(context, state = get(context)) {
+    const aliases = new Set([...getAccountJids(context), ...(Array.isArray(state?.aliases) ? state.aliases : [])]);
+    for (const jid of aliases) repositories.settings.set('user', jid, KEY, JSON.stringify({ enabled: false }));
+    return state ?? null;
   }
 
-  return Object.freeze({ get, set, clear });
+  function recordForward(context, state) {
+    if (!state?.userId || !Number.isFinite(Number(state.startedAt))) return state;
+    const next = { ...state, forwardedCount: Math.max(0, Number(state.forwardedCount) || 0) + 1 };
+    const aliases = new Set([state.userId, ...(Array.isArray(state.aliases) ? state.aliases : []), ...getAccountJids(context)]);
+    for (const jid of aliases) repositories.settings.set('user', jid, KEY, JSON.stringify(next));
+    return next;
+  }
+
+  function recordMissed(state, entry) {
+    if (!state?.userId || !Number.isFinite(Number(state.startedAt))) return false;
+    return repositories.afkInbox?.add?.({
+      afkUserJid: state.userId,
+      sessionStartedAt: Number(state.startedAt),
+      reason: state.reason ?? '',
+      ...entry,
+    }) ?? false;
+  }
+
+  function getMissed(state, limit = 50) {
+    if (!state?.userId || !Number.isFinite(Number(state.startedAt))) return [];
+    return repositories.afkInbox?.list?.(state.userId, Number(state.startedAt), limit) ?? [];
+  }
+
+  function clearMissed(state) {
+    if (!state?.userId || !Number.isFinite(Number(state.startedAt))) return 0;
+    return repositories.afkInbox?.clear?.(state.userId, Number(state.startedAt)) ?? 0;
+  }
+
+  return Object.freeze({ get, set, clear, recordForward, recordMissed, getMissed, clearMissed });
 }
