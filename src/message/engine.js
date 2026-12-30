@@ -1249,7 +1249,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const quotedStanzaId = quotedContext?.stanzaId ?? null;
     const inviteReply = quotedStanzaId && isGroupChat
       && isTicTacToeInviteReply(chatId, senderJid, quotedStanzaId);
-    if (inviteReply) {
+    if (inviteReply) return withTyping(socket, chatId, async () => {
       const response = plainText.trim().toUpperCase();
       if (!['TERIMA', 'ACCEPT', 'YA', 'TOLAK', 'REJECT', 'TIDAK'].includes(response)) {
         await socket.sendMessage(chatId, { text: 'Balas undangan dengan TERIMA atau TOLAK.' }, { quoted: message });
@@ -1292,6 +1292,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       scheduleTicTacToeTimeout(chatId, game.lastActionAt);
       return;
     }
+    });
     const gameSessionReply = quotedStanzaId && plainText.trim() && !plainText.startsWith(config.prefix)
       ? isGameSessionReply(repositories, chatId, quotedStanzaId)
       : false;
@@ -1302,7 +1303,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     const mathQuizReply = isGroupChat && quotedStanzaId
       ? isMathQuizReply(senderJid, { chatId, stanzaId: quotedStanzaId })
       : false;
-    if (mathQuizReply && /^-?\d+$/.test(plainText)) {
+    if (mathQuizReply && /^-?\d+$/.test(plainText)) return withTyping(socket, chatId, async () => {
       const result = answerMathQuiz(senderJid, plainText, { chatId });
       if (result.ok && result.result === 'win') {
         const reward = economy.gameReward();
@@ -1318,11 +1319,12 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }
       return;
     }
+    });
     const activeGame = quotedStanzaId ? isBombReply(senderJid, { chatId, stanzaId: quotedStanzaId }) : false;
     const tttReply = isGroupChat && quotedStanzaId
       ? isTicTacToeReply(senderJid, { chatId, stanzaId: quotedStanzaId })
       : false;
-    if (tttReply && /^\d+$/.test(plainText)) {
+    if (tttReply && /^\d+$/.test(plainText)) return withTyping(socket, chatId, async () => {
       const result = playTicTacToe(chatId, senderJid, plainText);
       if (!result.ok) {
         const text = result.reason === 'occupied'
@@ -1389,7 +1391,9 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       return;
     }
 
-    if (!plainText.startsWith(config.prefix) && quotedStanzaId && /^\d+$/.test(plainText) && activeGame) {
+    });
+
+    if (!plainText.startsWith(config.prefix) && quotedStanzaId && /^\d+$/.test(plainText) && activeGame) return withTyping(socket, chatId, async () => {
       const result = guessBomb(senderJid, plainText);
       if (!result.ok) {
         const text = result.reason === 'already_opened' ? 'Angka itu sudah dibuka! Pilih angka lain.' : 'Pilih angka 1 sampai 9.';
@@ -1409,6 +1413,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }
       return;
     }
+
+    });
 
     const parsed = parseIncomingMessage(message, config.prefix);
     if (!parsed) return;
