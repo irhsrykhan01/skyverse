@@ -30,6 +30,8 @@ export function canonicalPhoneJid(value, repositories) {
 
 export function isBanned(database, jid) {
   if (!database || !jid) return false;
+  const table = database.get(\"SELECT 1 AS found FROM sqlite_master WHERE type='table' AND name='banned_users'\");
+  if (!table) return false;
   return Boolean(database.get('SELECT 1 AS banned FROM banned_users WHERE user_jid=?', [jid]));
 }
 
