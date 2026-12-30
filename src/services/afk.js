@@ -36,7 +36,7 @@ export async function deliverAfkForward({
     return true;
   }
   if (mediaEntry) {
-    await socket.sendMessage(phoneJid, { text: header + '\\n\\n' + summary });
+    await socket.sendMessage(phoneJid, { text: header + '\n\n' + summary });
     if (shouldForwardMedia && message) {
       try {
         await socket.sendMessage(phoneJid, { forward: message, force: true });
@@ -46,7 +46,7 @@ export async function deliverAfkForward({
     }
     return true;
   }
-  await socket.sendMessage(phoneJid, { text: header + '\\n\\n' + summary });
+  await socket.sendMessage(phoneJid, { text: header + '\n\n' + summary });
   return true;
 }
 \nexport function createAfkService(repositories) {
