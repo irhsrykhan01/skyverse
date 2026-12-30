@@ -148,6 +148,7 @@ try {
   state.turn = 0;
   state.used = ['rumah'];
   state.words = 5;
+  state.playerCount = 2;
   state.lives = { [p2]: 2, [p3]: 2 };
   database.exec('UPDATE stage2_sessions SET state_json=? WHERE chat_id=?', [JSON.stringify(state), group]);
   await handleStage2Message({ socket, message: ctx.message, chatId: group, senderJid: p2, senderPhoneJid: p2, text: 'hujan dua', isGroup: true, repositories, database });
