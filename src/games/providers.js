@@ -342,7 +342,7 @@ function createWordQuestion(repository, chatId) {
   }
   return {
     prompt: ['🔤 Susun huruf berikut menjadi kata yang benar:', '', scrambled.toUpperCase(),
-      '', 'Kategori: ' + entry.category, 'Petunjuk: ' + entry.hint].join('\\n'),
+      '', 'Kategori: ' + entry.category, 'Petunjuk: ' + entry.hint].join('\n'),
     answer: entry.word,
     acceptedAnswers: [entry.word],
     imageUrl: null,
