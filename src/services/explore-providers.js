@@ -30,7 +30,10 @@ export function createExploreProviders({
 } = {}) {
   const http = client ?? createProviderHttpClient({ fetchImpl, timeoutMs, retries });
   const cache = new Map();
-  const limit = Math.max(8, Math.min(1000, Number(maxEntries) || 160));
+  const requestedLimit = Number(maxEntries);
+  const limit = Number.isFinite(requestedLimit) && requestedLimit > 0
+    ? Math.max(1, Math.min(1000, Math.floor(requestedLimit)))
+    : 160;
 
   function remember(key, value, ttlMs, staleTtlMs) {
     cache.delete(key);
