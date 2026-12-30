@@ -26,7 +26,7 @@ function formatTransaction(row, coinUnlimited = false, ctx) {
   else if (row.type === 'transfer_out' || row.type === 'transfer_in') {
     const jid = String(detail);
     if (jid.includes('@')) {
-      const user = ctx.repositories.users.get(jid);
+      const user = ctx?.repositories?.users?.get?.(jid) ?? null;
       detail = (row.type === 'transfer_out' ? 'Ke ' : 'Dari ')
         + resolveUserDisplay({ jid, user, pushName: user?.push_name ?? null }).label;
     } else {

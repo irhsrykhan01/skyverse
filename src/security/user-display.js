@@ -15,6 +15,11 @@ function normalizePhoneJid(value) {
   return /^[1-9][0-9]{7,14}@s\.whatsapp\.net$/.test(normalized) ? normalized : null;
 }
 
+export function formatWhatsAppMention(value) {
+  const jid = normalizePhoneJid(value);
+  return jid ? '@' + jid.slice(0, jid.indexOf('@')) : null;
+}
+
 export function formatWhatsAppPhone(value) {
   const jid = normalizePhoneJid(value);
   if (!jid) return null;

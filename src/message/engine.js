@@ -32,7 +32,7 @@ import { getBombSessionStats } from '../games/bomb.js';
 import { getMathQuizSessionStats } from '../games/mathquiz.js';
 import { getTicTacToeSessionStats } from '../games/tictactoe.js';
 import { withTimeout } from '../utils/with-timeout.js';
-import { resolveUserDisplay } from '../security/user-display.js';
+import { resolveUserDisplay, formatWhatsAppMention } from '../security/user-display.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -97,7 +97,10 @@ function getMentionedJids(message) {
   const mentioned = getContextInfo(message)?.mentionedJid;
   return Array.isArray(mentioned) ? mentioned.filter(Boolean).map(String) : [];
 }
-function getPushName(message, jid) { return message?.pushName || jid?.split('@')[0] || 'User'; }
+function getPushName(message, jid, repositories = null) {
+  const mapping = repositories?.users?.getIdentityMapping?.(jid) ?? null;
+  return resolveUserDisplay({ jid, pushName: message?.pushName ?? null, lidMapping: mapping }).label;
+}
 function userInputMessage(error) {
   const message = String(error?.message ?? '');
   const prefix = USER_INPUT_PREFIXES.find((item) => message.startsWith(item));
@@ -396,7 +399,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       groupMessages.delete(chatId);
       groupMessages.set(chatId, cache);
     }
-    cache.set(messageId, { message, senderJid, pushName: getPushName(message, senderJid), createdAt: Date.now(), expiresAt: Date.now() + settings.ttl });
+    cache.set(messageId, { message, senderJid, pushName: getPushName(message, senderJid, repositories), createdAt: Date.now(), expiresAt: Date.now() + settings.ttl });
     while (cache.size > MAX_GROUP_CACHED_MESSAGES) cache.delete(cache.keys().next().value);
   }
   function resolveGroupMessage(key) {
@@ -1359,7 +1362,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       const user = repositories.users.get(jid);
       const displayName = resolveDisplayLabel(repositories, jid, { pushName: user?.push_name ?? null, participant });
       const phoneJid = participant?.pn ?? repositories.users.getIdentityMapping?.(jid)?.pn_jid ?? null;
-      const mention = phoneJid?.endsWith('@s.whatsapp.net') ? '@' + phoneJid.split('@')[0] : displayName;
+      const mention = formatWhatsAppMention(phoneJid) ?? displayName;
       const template = settings.text || (isWelcome ? 'Selamat datang di *{group}*, @tag!' : 'Sampai jumpa dari *{group}*, @tag!');
       const text = template
         .replaceAll('{group}', subject)
