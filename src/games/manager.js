@@ -1,5 +1,6 @@
 import { createGameQuestion, fetchGameImage } from './providers.js';
 import { ECONOMY_CONFIG } from '../economy/config.js';
+import { resolveUserDisplay } from '../security/user-display.js';
 
 export const GAME_LABELS = Object.freeze({
   quiz: 'QUIZ',
@@ -124,7 +125,7 @@ export async function handleGameSessionReply({ repositories, economy, socket, ch
   if (!completion.ok) return true;
   const { score, credit } = completion;
   await economy.persist();
-  const name = message?.pushName ? String(message.pushName) : String(senderJid ?? 'Pemain').split('@')[0];
+  const name = resolveUserDisplay({ jid: senderJid, user: repositories.users?.get?.(senderJid) ?? null, pushName: message?.pushName ?? null }).label;
   await socket.sendMessage(chatId, {
     text: [
       '✅ *JAWABAN BENAR!*',

@@ -3,6 +3,7 @@ import {
 } from '../../games/tictactoe.js';
 import { sendA2UITicTacToe } from '../../platform/whatsapp/a2ui.js';
 import { findGroupParticipant, participantMatchesAny } from '../../services/group-target.js';
+import { resolveUserDisplay } from '../../security/user-display.js';
 
 function normalizeJid(value) {
   const raw = String(value ?? '').trim();
@@ -91,6 +92,10 @@ export const command = {
       return;
     }
 
+    const player1User = ctx.repositories?.users?.get?.(player1) ?? null;
+    const player2User = ctx.repositories?.users?.get?.(player2) ?? null;
+    const player1Display = resolveUserDisplay({ jid: player1, user: player1User, participant: player1Participant, pushName: player1Participant?.notify ?? player1Participant?.name ?? (player1 === ctx.senderJid ? ctx.message?.pushName : null), phoneJid: player1Participant?.pn ?? null }).label;
+    const player2Display = resolveUserDisplay({ jid: player2, user: player2User, participant: player2Participant, pushName: player2Participant?.notify ?? player2Participant?.name ?? null, phoneJid: player2Participant?.pn ?? null }).label;
     const challenge = createTicTacToeChallenge(ctx.chatId, { player1, player2 });
     if (!challenge) {
       await ctx.reply('Salah satu pemain atau grup masih memiliki sesi Tic-Tac-Toe aktif. Selesaikan atau tunggu sesi sebelumnya berakhir.');
@@ -102,7 +107,7 @@ export const command = {
       sent = await ctx.socket.sendMessage(ctx.chatId, {
         text: [
           '🎮 *UNDANGAN TIC-TAC-TOE*',
-          '❌ @' + player1.split('@')[0] + ' menantang @' + player2.split('@')[0] + '!',
+          '❌ ' + player1Display + ' menantang ' + player2Display + '!',
           '',
           'Pemain kedua, balas pesan undangan ini dengan:',
           '*TERIMA* — untuk mulai bermain.',
@@ -127,7 +132,7 @@ export const command = {
       if (expired) {
         try {
           await ctx.socket.sendMessage(ctx.chatId, {
-            text: '⏰ Undangan Tic-Tac-Toe untuk @' + expired.player2.split('@')[0] + ' kedaluwarsa. Game tidak jadi dimulai.',
+            text: '⏰ Undangan Tic-Tac-Toe untuk ' + resolveUserDisplay({ jid: expired.player2, user: ctx.repositories?.users?.get?.(expired.player2) ?? null }).label + ' kedaluwarsa. Game tidak jadi dimulai.',
             mentions: [expired.player2],
           });
         } catch {}

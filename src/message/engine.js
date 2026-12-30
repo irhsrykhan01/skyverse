@@ -32,6 +32,7 @@ import { getBombSessionStats } from '../games/bomb.js';
 import { getMathQuizSessionStats } from '../games/mathquiz.js';
 import { getTicTacToeSessionStats } from '../games/tictactoe.js';
 import { withTimeout } from '../utils/with-timeout.js';
+import { resolveUserDisplay } from '../security/user-display.js';
 
 const STATUS_JIDS = new Set(['status@broadcast']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
@@ -81,6 +82,11 @@ function displaySender(jid, phoneJid, chatId) {
   return `+${rawJid.replace(/@(s\.whatsapp\.net|g\.us|newsletter|broadcast)$/i, '').replace(/^\+/, '')}`;
 }
 function errorCode(error) { return error?.output?.statusCode ?? error?.statusCode ?? error?.status ?? error?.code ?? null; }
+function resolveDisplayLabel(repositories, jid, { pushName = null, participant = null } = {}) {
+  const user = repositories?.users?.get?.(jid) ?? null;
+  const mapping = repositories?.users?.getIdentityMapping?.(jid) ?? null;
+  return resolveUserDisplay({ jid, user, pushName, participant, phoneJid: mapping?.pn_jid ?? null, lidMapping: mapping }).label;
+}
 function getContextInfo(message) {
   const content = message?.message ?? message;
   return content?.extendedTextMessage?.contextInfo ?? content?.imageMessage?.contextInfo ?? content?.videoMessage?.contextInfo
@@ -429,7 +435,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       const state = afk.get({ senderJid: jid, senderPhoneJid: phoneAlias });
       if (!state) continue;
       const elapsed = Math.max(0, Math.floor((Date.now() - state.startedAt) / 60000));
-      notices.push(`@${String(jid).split('@')[0]} sedang AFK — ${state.reason}${elapsed ? ` (${elapsed} menit)` : ''}`);
+      notices.push(`${resolveDisplayLabel(repositories, jid)} sedang AFK — ${state.reason}${elapsed ? ` (${elapsed} menit)` : ''}`);
     }
     if (notices.length) await socket.sendMessage(chatId, { text: notices.join('\n'), mentions: [...new Set(mentioned)] });
   }
@@ -530,7 +536,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
           : violation.reason === 'caps' ? 'pesan huruf kapital berlebihan'
             : violation.reason === 'duplicate' ? 'pesan berulang'
               : 'spam pesan beruntun';
-    const mention = senderJid ? '@' + String(senderJid).split('@')[0] : 'anggota';
+    const mention = senderJid ? resolveDisplayLabel(repositories, senderJid, { pushName: message?.pushName ?? null, participant: targetParticipant }) : 'anggota';
     const actionText = isPrivilegedSender
       ? '\nℹ️ Filter kata berlaku untuk admin/owner, tetapi warning dan auto-kick tidak diterapkan.'
       : escalation?.kicked
@@ -569,8 +575,8 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       for (const member of people.slice(0, 40)) {
         const jid = member.user_jid;
         const user = repositories.users.get(jid);
-        const name = user?.push_name || String(jid).split('@')[0];
-        lines.push(`• @${String(jid).split('@')[0]} (${name})`);
+        const name = resolveDisplayLabel(repositories, jid, { pushName: user?.push_name ?? null });
+        lines.push('• ' + name);
         if (mentions.length < 160) mentions.push(jid);
       }
       if (people.length > 40) lines.push(`• dan ${people.length - 40} anggota lainnya`);
@@ -638,7 +644,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
     try {
       const targetJid = getReminderDeliveryTarget(reminder);
       await socket.sendMessage(targetJid, {
-        text: `⏰ *PENGINGAT SKYVERSE*\n@${reminder.user_jid.split('@')[0]}\n\n${reminder.message}`,
+        text: `⏰ *PENGINGAT SKYVERSE*\n${resolveDisplayLabel(repositories, reminder.user_jid)}\n\n${reminder.message}`,
         mentions: [reminder.user_jid],
       });
       reminders.markDelivered(reminderId);
@@ -1142,7 +1148,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       }
       if (!result.accepted) {
         await socket.sendMessage(chatId, {
-          text: `❎ @${result.challenge.player2.split('@')[0]} menolak undangan Tic-Tac-Toe. Game dibatalkan.`,
+          text: '❎ ' + resolveDisplayLabel(repositories, result.challenge.player2) + ' menolak undangan Tic-Tac-Toe. Game dibatalkan.',
           mentions: [result.challenge.player1, result.challenge.player2],
         }, { quoted: message });
         return;
@@ -1151,12 +1157,12 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       const sent = await socket.sendMessage(chatId, {
         text: [
           '🎮 *TIC-TAC-TOE DIMULAI!*',
-          `❌ @${game.player1.split('@')[0]}`,
-          `⭕ @${game.player2.split('@')[0]}`,
+          `❌ ${resolveDisplayLabel(repositories, game.player1)}`,
+          `⭕ ${resolveDisplayLabel(repositories, game.player2)}`,
           '',
           renderBoard(game.board),
           '',
-          `Giliran: @${game.player1.split('@')[0]}`,
+          `Giliran: ${resolveDisplayLabel(repositories, game.player1)}`,
           'Pilih kotak dengan membalas pesan ini memakai angka 1–9.',
           '⏳ Jika tidak ada langkah selama 5 menit, sesi otomatis dihentikan.',
         ].join('\n'),
@@ -1231,10 +1237,10 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         : winnerJid
           ? (winnerJid === finalResult.game.player2 && finalResult.game.player2Bot
             ? '🤖 SkyVerse AI memenangkan permainan!'
-            : `🏆 Pemenang: @${winnerJid.split('@')[0]}`)
+            : `🏆 Pemenang: ${resolveDisplayLabel(repositories, winnerJid)}`)
           : finalResult.game.turn === finalResult.game.player2 && finalResult.game.player2Bot
             ? 'Giliran SkyVerse AI'
-            : `Giliran: @${finalResult.game.turn.split('@')[0]}`;
+            : `Giliran: ${resolveDisplayLabel(repositories, finalResult.game.turn)}`;
       const humanWinner = winnerJid && !(finalResult.game.player2Bot && winnerJid === finalResult.game.player2);
       let coinReward = 0;
       let coinCredit = null;
@@ -1314,7 +1320,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       handledDeletes.set(dedupKey, Date.now() + 120_000);
       const destination = settings.destination || jid;
       const sender = original.key?.participant ?? key.participant ?? 'unknown';
-      const senderTag = sender && sender.includes('@') ? `@${String(sender).split('@')[0]}` : 'anggota grup';
+      const senderTag = sender && sender.includes('@') ? resolveDisplayLabel(repositories, sender) : 'anggota grup';
       const info = [
         '🛡️ *SKYVERSE ANTI-DELETE*',
         `Pesan dari ${senderTag} telah dihapus untuk semua orang.`,
@@ -1351,8 +1357,9 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       const jid = participant?.id ?? participant;
       if (!jid) continue;
       const user = repositories.users.get(jid);
-      const displayName = user?.push_name || String(jid).split('@')[0];
-      const mention = `@${String(jid).split('@')[0]}`;
+      const displayName = resolveDisplayLabel(repositories, jid, { pushName: user?.push_name ?? null, participant });
+      const phoneJid = participant?.pn ?? repositories.users.getIdentityMapping?.(jid)?.pn_jid ?? null;
+      const mention = phoneJid?.endsWith('@s.whatsapp.net') ? '@' + phoneJid.split('@')[0] : displayName;
       const template = settings.text || (isWelcome ? 'Selamat datang di *{group}*, @tag!' : 'Sampai jumpa dari *{group}*, @tag!');
       const text = template
         .replaceAll('{group}', subject)
