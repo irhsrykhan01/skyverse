@@ -244,10 +244,13 @@ try {
   assert.equal(economy.commitLimit(ownerJid, ownerLimitReceipt), true);
   assert.equal(economy.spendCoins(ownerJid, 5000, 'owner-smoke').ok, true);
   assert.equal(economy.getCoins(ownerJid), ownerStoredBalance);
+  const ownerBonusBeforeBuy = database.get('SELECT bonus_limit FROM economy_wallets WHERE user_jid=?', [ownerJid]).bonus_limit;
   const ownerBuy = economy.buyLimit(ownerJid, 5);
-  assert.equal(ownerBuy.ok, true);
-  assert.equal(ownerBuy.price, 0);
+  assert.equal(ownerBuy.ok, false);
+  assert.equal(ownerBuy.reason, 'limit_unlimited');
   assert.equal(economy.getCoins(ownerJid), ownerStoredBalance);
+  assert.equal(database.get('SELECT bonus_limit FROM economy_wallets WHERE user_jid=?', [ownerJid]).bonus_limit, ownerBonusBeforeBuy,
+    'Owner Unlimited Limit must not accumulate unnecessary finite bonus quota.');
   const ownerRecipient = '628999999998@s.whatsapp.net';
   const ownerRecipientBalance = economy.getCoins(ownerRecipient);
   const ownerTransfer = economy.transfer(ownerJid, ownerRecipient, 100);
