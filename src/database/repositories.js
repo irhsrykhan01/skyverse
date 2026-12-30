@@ -51,23 +51,34 @@ export function createRepositories(database) {
     return { created: true, user: getUser(jid) };
   }
 
-  function upsertIdentityMapping({ lid, pnJid }) {
+  function upsertIdentityMapping({ lid, pnJid = null, displayName = null }) {
     const normalizedLid = typeof lid === 'string' ? lid.trim() : '';
-    const normalizedPn = typeof pnJid === 'string' ? pnJid.trim().replace(/:\\d+@/, '@') : '';
-    if (!normalizedLid.endsWith('@lid') || !/^[1-9][0-9]{7,14}@s\\.whatsapp\\.net$/.test(normalizedPn)) return false;
+    const normalizedPn = typeof pnJid === 'string' ? pnJid.trim().replace(/:\\d+@/, '@') : null;
+    const safePn = normalizedPn && /^[1-9][0-9]{7,14}@s\\.whatsapp\\.net$/.test(normalizedPn) ? normalizedPn : null;
+    const safeName = typeof displayName === 'string'
+      ? displayName.replace(/[\\u0000-\\u001F\\u007F-\\u009F]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 48) || null
+      : null;
+    if (!normalizedLid.endsWith('@lid') || (!safePn && !safeName)) return false;
     database.exec(
-      `INSERT INTO user_identity_mappings (lid, pn_jid, updated_at)
-       VALUES (?, ?, ?)
-       ON CONFLICT(lid) DO UPDATE SET pn_jid = excluded.pn_jid, updated_at = excluded.updated_at`,
-      [normalizedLid, normalizedPn, Date.now()],
+      `INSERT INTO user_identity_mappings (lid, pn_jid, display_name, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(lid) DO UPDATE SET
+         pn_jid = COALESCE(excluded.pn_jid, user_identity_mappings.pn_jid),
+         display_name = COALESCE(excluded.display_name, user_identity_mappings.display_name),
+         updated_at = excluded.updated_at`,
+      [normalizedLid, safePn, safeName, Date.now()],
     );
     return true;
   }
 
-  function getPhoneJidByLid(lid) {
+  function getIdentityMapping(lid) {
     if (typeof lid !== 'string' || !lid.endsWith('@lid')) return null;
-    const row = database.get('SELECT pn_jid FROM user_identity_mappings WHERE lid = ?', [lid]);
-    return typeof row?.pn_jid === 'string' && row.pn_jid.endsWith('@s.whatsapp.net') ? row.pn_jid : null;
+    return database.get('SELECT lid, pn_jid, display_name FROM user_identity_mappings WHERE lid = ?', [lid]) ?? null;
+  }
+
+  function getPhoneJidByLid(lid) {
+    const mapping = getIdentityMapping(lid);
+    return typeof mapping?.pn_jid === 'string' && mapping.pn_jid.endsWith('@s.whatsapp.net') ? mapping.pn_jid : null;
   }
 
   function upsertGroup({ jid, subject = null }) {
@@ -549,7 +560,7 @@ export function createRepositories(database) {
   }
 
   return Object.freeze({
-    users: Object.freeze({ upsert: upsertUser, get: getUser, findByNumber: findUserByNumber, updateWallet, upsertIdentityMapping, getPhoneJidByLid }),
+    users: Object.freeze({ upsert: upsertUser, get: getUser, findByNumber: findUserByNumber, updateWallet, upsertIdentityMapping, getIdentityMapping, getPhoneJidByLid }),
     groups: Object.freeze({ upsert: upsertGroup }),
     commands: Object.freeze({ increment: incrementCommand, stats, userStats, userCommandUsage }),
     economy: Object.freeze({

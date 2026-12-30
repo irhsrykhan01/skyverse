@@ -202,7 +202,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
           const participantPn = [participant?.pn, participant?.phoneNumber, participant?.id]
             .find((value) => typeof value === 'string' && value.endsWith('@s.whatsapp.net'));
           if (participantLid && participantPn) {
-            repositories.users.upsertIdentityMapping?.({ lid: participantLid, pnJid: participantPn });
+            repositories.users.upsertIdentityMapping?.({ lid: participantLid, pnJid: participantPn, displayName: participant?.name ?? participant?.notify ?? null });
             const knownUser = repositories.users.get(participantLid);
             if (knownUser) repositories.users.upsert({ jid: participantLid, phoneJid: participantPn, pushName: participant?.name ?? participant?.notify ?? knownUser.push_name, isBot: Boolean(knownUser.is_bot) });
           }
