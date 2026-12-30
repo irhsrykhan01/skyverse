@@ -138,13 +138,13 @@ function unwrapMessageContent(value) {
   return content;
 }
 
-function isViewOnceMessage(value) {
+export function isViewOnceMessage(value) {
   let content = value?.message ?? value ?? {};
   const visited = new Set();
   for (let depth = 0; depth < 8; depth += 1) {
     if (!content || typeof content !== 'object' || visited.has(content)) break;
     visited.add(content);
-    if (content.viewOnceMessage || content.viewOnceMessageV2 || content.viewOnceMessageV2Extension) return true;
+    if (content.isViewOnce === true || content.viewOnceMessage || content.viewOnceMessageV2 || content.viewOnceMessageV2Extension) return true;
     const wrapper = ['ephemeralMessage', 'documentWithCaptionMessage', 'editedMessage'].find((name) => content?.[name]?.message);
     if (wrapper) { content = content[wrapper].message; continue; }
     break;
