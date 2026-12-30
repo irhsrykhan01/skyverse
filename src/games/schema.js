@@ -37,5 +37,17 @@ export function migrateGameSchema(database) {
   ];
       for (const statement of statements) db.exec(statement);
     },
+  }, {
+    id: 'games.schema.v2.word-cache',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS game_words_cache (
+          chat_id TEXT PRIMARY KEY,
+          used_ids TEXT NOT NULL DEFAULT '[]',
+          updated_at INTEGER NOT NULL
+        )
+      `);
+      db.exec('CREATE INDEX IF NOT EXISTS idx_game_words_cache_updated ON game_words_cache(updated_at)');
+    },
   }]);
 }

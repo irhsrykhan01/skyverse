@@ -1,0 +1,2264 @@
+[
+  {
+    "id": 1,
+    "word": "meja",
+    "category": "benda",
+    "hint": "Tempat untuk meletakkan barang"
+  },
+  {
+    "id": 2,
+    "word": "kursi",
+    "category": "benda",
+    "hint": "Tempat untuk duduk"
+  },
+  {
+    "id": 3,
+    "word": "lemari",
+    "category": "benda",
+    "hint": "Tempat menyimpan pakaian"
+  },
+  {
+    "id": 4,
+    "word": "pintu",
+    "category": "benda",
+    "hint": "Jalan masuk dan keluar ruangan"
+  },
+  {
+    "id": 5,
+    "word": "jendela",
+    "category": "benda",
+    "hint": "Bukaan pada dinding untuk cahaya"
+  },
+  {
+    "id": 6,
+    "word": "lampu",
+    "category": "benda",
+    "hint": "Alat penerang ruangan"
+  },
+  {
+    "id": 7,
+    "word": "gelas",
+    "category": "benda",
+    "hint": "Wadah untuk minum"
+  },
+  {
+    "id": 8,
+    "word": "piring",
+    "category": "benda",
+    "hint": "Alat untuk menyajikan makanan"
+  },
+  {
+    "id": 9,
+    "word": "sendok",
+    "category": "benda",
+    "hint": "Alat makan untuk menyuap"
+  },
+  {
+    "id": 10,
+    "word": "garpu",
+    "category": "benda",
+    "hint": "Alat makan bercabang"
+  },
+  {
+    "id": 11,
+    "word": "pisau",
+    "category": "benda",
+    "hint": "Alat untuk memotong"
+  },
+  {
+    "id": 12,
+    "word": "ember",
+    "category": "benda",
+    "hint": "Wadah untuk membawa air"
+  },
+  {
+    "id": 13,
+    "word": "sapu",
+    "category": "benda",
+    "hint": "Alat untuk membersihkan lantai"
+  },
+  {
+    "id": 14,
+    "word": "kasur",
+    "category": "benda",
+    "hint": "Alas untuk tidur"
+  },
+  {
+    "id": 15,
+    "word": "bantal",
+    "category": "benda",
+    "hint": "Alas untuk kepala saat tidur"
+  },
+  {
+    "id": 16,
+    "word": "selimut",
+    "category": "benda",
+    "hint": "Kain penutup tubuh saat tidur"
+  },
+  {
+    "id": 17,
+    "word": "sepatu",
+    "category": "benda",
+    "hint": "Alas kaki untuk berjalan"
+  },
+  {
+    "id": 18,
+    "word": "sandal",
+    "category": "benda",
+    "hint": "Alas kaki terbuka"
+  },
+  {
+    "id": 19,
+    "word": "kaus",
+    "category": "benda",
+    "hint": "Pakaian bagian atas sederhana"
+  },
+  {
+    "id": 20,
+    "word": "celana",
+    "category": "benda",
+    "hint": "Pakaian untuk bagian bawah tubuh"
+  },
+  {
+    "id": 21,
+    "word": "topi",
+    "category": "benda",
+    "hint": "Penutup kepala"
+  },
+  {
+    "id": 22,
+    "word": "sabuk",
+    "category": "benda",
+    "hint": "Pengikat pada pinggang"
+  },
+  {
+    "id": 23,
+    "word": "dompet",
+    "category": "benda",
+    "hint": "Tempat menyimpan uang"
+  },
+  {
+    "id": 24,
+    "word": "kunci",
+    "category": "benda",
+    "hint": "Alat untuk membuka gembok"
+  },
+  {
+    "id": 25,
+    "word": "rantai",
+    "category": "benda",
+    "hint": "Rangkaian mata logam"
+  },
+  {
+    "id": 26,
+    "word": "kertas",
+    "category": "benda",
+    "hint": "Lembaran untuk menulis"
+  },
+  {
+    "id": 27,
+    "word": "pensil",
+    "category": "benda",
+    "hint": "Alat tulis yang dapat diraut"
+  },
+  {
+    "id": 28,
+    "word": "pulpen",
+    "category": "benda",
+    "hint": "Alat tulis bertinta"
+  },
+  {
+    "id": 29,
+    "word": "penghapus",
+    "category": "benda",
+    "hint": "Alat untuk menghilangkan tulisan pensil"
+  },
+  {
+    "id": 30,
+    "word": "buku",
+    "category": "benda",
+    "hint": "Kumpulan halaman untuk dibaca"
+  },
+  {
+    "id": 31,
+    "word": "majalah",
+    "category": "benda",
+    "hint": "Terbitan berkala berisi artikel"
+  },
+  {
+    "id": 32,
+    "word": "koran",
+    "category": "benda",
+    "hint": "Media berita cetak"
+  },
+  {
+    "id": 33,
+    "word": "kamera",
+    "category": "benda",
+    "hint": "Alat untuk mengambil foto"
+  },
+  {
+    "id": 34,
+    "word": "radio",
+    "category": "benda",
+    "hint": "Alat penerima siaran suara"
+  },
+  {
+    "id": 35,
+    "word": "televisi",
+    "category": "benda",
+    "hint": "Alat untuk menonton siaran"
+  },
+  {
+    "id": 36,
+    "word": "ponsel",
+    "category": "benda",
+    "hint": "Telepon genggam"
+  },
+  {
+    "id": 37,
+    "word": "tablet",
+    "category": "benda",
+    "hint": "Perangkat layar sentuh"
+  },
+  {
+    "id": 38,
+    "word": "monitor",
+    "category": "benda",
+    "hint": "Layar untuk menampilkan komputer"
+  },
+  {
+    "id": 39,
+    "word": "mouse",
+    "category": "benda",
+    "hint": "Alat penunjuk komputer"
+  },
+  {
+    "id": 40,
+    "word": "kabel",
+    "category": "benda",
+    "hint": "Penghubung listrik atau data"
+  },
+  {
+    "id": 41,
+    "word": "baterai",
+    "category": "benda",
+    "hint": "Sumber energi portabel"
+  },
+  {
+    "id": 42,
+    "word": "sepeda",
+    "category": "kendaraan",
+    "hint": "Kendaraan yang dikayuh"
+  },
+  {
+    "id": 43,
+    "word": "mobil",
+    "category": "kendaraan",
+    "hint": "Kendaraan roda empat"
+  },
+  {
+    "id": 44,
+    "word": "kereta",
+    "category": "kendaraan",
+    "hint": "Kendaraan yang berjalan di rel"
+  },
+  {
+    "id": 45,
+    "word": "kapal",
+    "category": "kendaraan",
+    "hint": "Kendaraan yang berlayar"
+  },
+  {
+    "id": 46,
+    "word": "perahu",
+    "category": "kendaraan",
+    "hint": "Kendaraan air berukuran kecil"
+  },
+  {
+    "id": 47,
+    "word": "pesawat",
+    "category": "kendaraan",
+    "hint": "Kendaraan yang terbang"
+  },
+  {
+    "id": 48,
+    "word": "becak",
+    "category": "kendaraan",
+    "hint": "Kendaraan roda tiga bertenaga kayuh"
+  },
+  {
+    "id": 49,
+    "word": "motor",
+    "category": "kendaraan",
+    "hint": "Kendaraan bermesin roda dua"
+  },
+  {
+    "id": 50,
+    "word": "truk",
+    "category": "kendaraan",
+    "hint": "Kendaraan untuk mengangkut barang"
+  },
+  {
+    "id": 51,
+    "word": "ambulans",
+    "category": "kendaraan",
+    "hint": "Kendaraan untuk membawa pasien"
+  },
+  {
+    "id": 52,
+    "word": "dokter",
+    "category": "profesi",
+    "hint": "Tenaga ahli yang merawat pasien"
+  },
+  {
+    "id": 53,
+    "word": "perawat",
+    "category": "profesi",
+    "hint": "Tenaga kesehatan yang membantu pasien"
+  },
+  {
+    "id": 54,
+    "word": "petani",
+    "category": "profesi",
+    "hint": "Orang yang mengolah lahan pertanian"
+  },
+  {
+    "id": 55,
+    "word": "nelayan",
+    "category": "profesi",
+    "hint": "Orang yang menangkap ikan"
+  },
+  {
+    "id": 56,
+    "word": "guru",
+    "category": "profesi",
+    "hint": "Orang yang mengajar di sekolah"
+  },
+  {
+    "id": 57,
+    "word": "dosen",
+    "category": "profesi",
+    "hint": "Pengajar di perguruan tinggi"
+  },
+  {
+    "id": 58,
+    "word": "hakim",
+    "category": "profesi",
+    "hint": "Pejabat yang memutus perkara"
+  },
+  {
+    "id": 59,
+    "word": "polisi",
+    "category": "profesi",
+    "hint": "Petugas yang menjaga keamanan"
+  },
+  {
+    "id": 60,
+    "word": "tentara",
+    "category": "profesi",
+    "hint": "Anggota angkatan bersenjata"
+  },
+  {
+    "id": 61,
+    "word": "arsitek",
+    "category": "profesi",
+    "hint": "Perancang bangunan"
+  },
+  {
+    "id": 62,
+    "word": "insinyur",
+    "category": "profesi",
+    "hint": "Ahli teknik"
+  },
+  {
+    "id": 63,
+    "word": "penulis",
+    "category": "profesi",
+    "hint": "Orang yang menghasilkan tulisan"
+  },
+  {
+    "id": 64,
+    "word": "pelukis",
+    "category": "profesi",
+    "hint": "Seniman yang membuat lukisan"
+  },
+  {
+    "id": 65,
+    "word": "penyanyi",
+    "category": "profesi",
+    "hint": "Orang yang membawakan lagu"
+  },
+  {
+    "id": 66,
+    "word": "penari",
+    "category": "profesi",
+    "hint": "Orang yang menampilkan tarian"
+  },
+  {
+    "id": 67,
+    "word": "koki",
+    "category": "profesi",
+    "hint": "Orang yang memasak secara profesional"
+  },
+  {
+    "id": 68,
+    "word": "montir",
+    "category": "profesi",
+    "hint": "Orang yang memperbaiki kendaraan"
+  },
+  {
+    "id": 69,
+    "word": "sopir",
+    "category": "profesi",
+    "hint": "Orang yang mengemudikan kendaraan"
+  },
+  {
+    "id": 70,
+    "word": "pilot",
+    "category": "profesi",
+    "hint": "Orang yang menerbangkan pesawat"
+  },
+  {
+    "id": 71,
+    "word": "pramugari",
+    "category": "profesi",
+    "hint": "Petugas pelayanan di pesawat"
+  },
+  {
+    "id": 72,
+    "word": "pedagang",
+    "category": "profesi",
+    "hint": "Orang yang menjual barang"
+  },
+  {
+    "id": 73,
+    "word": "penjahit",
+    "category": "profesi",
+    "hint": "Orang yang membuat pakaian"
+  },
+  {
+    "id": 74,
+    "word": "satpam",
+    "category": "profesi",
+    "hint": "Petugas keamanan suatu tempat"
+  },
+  {
+    "id": 75,
+    "word": "ilmuwan",
+    "category": "profesi",
+    "hint": "Orang yang meneliti ilmu pengetahuan"
+  },
+  {
+    "id": 76,
+    "word": "programer",
+    "category": "profesi",
+    "hint": "Orang yang menulis perangkat lunak"
+  },
+  {
+    "id": 77,
+    "word": "desainer",
+    "category": "profesi",
+    "hint": "Orang yang merancang tampilan atau produk"
+  },
+  {
+    "id": 78,
+    "word": "wartawan",
+    "category": "profesi",
+    "hint": "Pencari dan penulis berita"
+  },
+  {
+    "id": 79,
+    "word": "petugas",
+    "category": "profesi",
+    "hint": "Orang yang menjalankan suatu tugas"
+  },
+  {
+    "id": 80,
+    "word": "kucing",
+    "category": "hewan",
+    "hint": "Hewan peliharaan yang suka mengeong"
+  },
+  {
+    "id": 81,
+    "word": "anjing",
+    "category": "hewan",
+    "hint": "Hewan peliharaan yang menggonggong"
+  },
+  {
+    "id": 82,
+    "word": "kelinci",
+    "category": "hewan",
+    "hint": "Hewan bertelinga panjang"
+  },
+  {
+    "id": 83,
+    "word": "kambing",
+    "category": "hewan",
+    "hint": "Hewan ternak pemakan tumbuhan"
+  },
+  {
+    "id": 84,
+    "word": "domba",
+    "category": "hewan",
+    "hint": "Hewan ternak penghasil wol"
+  },
+  {
+    "id": 85,
+    "word": "kerbau",
+    "category": "hewan",
+    "hint": "Hewan bertanduk yang membantu membajak"
+  },
+  {
+    "id": 86,
+    "word": "kuda",
+    "category": "hewan",
+    "hint": "Hewan yang dapat ditunggangi"
+  },
+  {
+    "id": 87,
+    "word": "sapi",
+    "category": "hewan",
+    "hint": "Hewan ternak penghasil susu"
+  },
+  {
+    "id": 88,
+    "word": "harimau",
+    "category": "hewan",
+    "hint": "Kucing besar bercorak belang"
+  },
+  {
+    "id": 89,
+    "word": "singa",
+    "category": "hewan",
+    "hint": "Kucing besar yang dijuluki raja hutan"
+  },
+  {
+    "id": 90,
+    "word": "gajah",
+    "category": "hewan",
+    "hint": "Hewan besar dengan belalai"
+  },
+  {
+    "id": 91,
+    "word": "jerapah",
+    "category": "hewan",
+    "hint": "Hewan berleher sangat panjang"
+  },
+  {
+    "id": 92,
+    "word": "zebra",
+    "category": "hewan",
+    "hint": "Hewan mirip kuda bercorak belang"
+  },
+  {
+    "id": 93,
+    "word": "monyet",
+    "category": "hewan",
+    "hint": "Primata yang pandai memanjat"
+  },
+  {
+    "id": 94,
+    "word": "gorila",
+    "category": "hewan",
+    "hint": "Primata besar penghuni hutan"
+  },
+  {
+    "id": 95,
+    "word": "rusa",
+    "category": "hewan",
+    "hint": "Hewan bertanduk yang hidup di hutan"
+  },
+  {
+    "id": 96,
+    "word": "rubah",
+    "category": "hewan",
+    "hint": "Hewan mirip anjing dengan ekor lebat"
+  },
+  {
+    "id": 97,
+    "word": "beruang",
+    "category": "hewan",
+    "hint": "Hewan besar berbulu tebal"
+  },
+  {
+    "id": 98,
+    "word": "panda",
+    "category": "hewan",
+    "hint": "Beruang hitam putih pemakan bambu"
+  },
+  {
+    "id": 99,
+    "word": "koala",
+    "category": "hewan",
+    "hint": "Hewan Australia pemakan daun eukaliptus"
+  },
+  {
+    "id": 100,
+    "word": "kanguru",
+    "category": "hewan",
+    "hint": "Hewan Australia yang melompat"
+  },
+  {
+    "id": 101,
+    "word": "kelawar",
+    "category": "hewan",
+    "hint": "Mamalia yang dapat terbang malam"
+  },
+  {
+    "id": 102,
+    "word": "kelelawar",
+    "category": "hewan",
+    "hint": "Mamalia malam yang menggunakan ekolokasi"
+  },
+  {
+    "id": 103,
+    "word": "burung",
+    "category": "hewan",
+    "hint": "Hewan berbulu dan bersayap"
+  },
+  {
+    "id": 104,
+    "word": "merpati",
+    "category": "hewan",
+    "hint": "Burung yang sering dipelihara"
+  },
+  {
+    "id": 105,
+    "word": "gagak",
+    "category": "hewan",
+    "hint": "Burung hitam bersuara khas"
+  },
+  {
+    "id": 106,
+    "word": "elang",
+    "category": "hewan",
+    "hint": "Burung pemangsa dengan penglihatan tajam"
+  },
+  {
+    "id": 107,
+    "word": "kakatua",
+    "category": "hewan",
+    "hint": "Burung berjambul yang pandai meniru suara"
+  },
+  {
+    "id": 108,
+    "word": "kenari",
+    "category": "hewan",
+    "hint": "Burung kecil yang merdu berkicau"
+  },
+  {
+    "id": 109,
+    "word": "merak",
+    "category": "hewan",
+    "hint": "Burung dengan ekor indah berwarna"
+  },
+  {
+    "id": 110,
+    "word": "bebek",
+    "category": "hewan",
+    "hint": "Unggas yang suka berenang"
+  },
+  {
+    "id": 111,
+    "word": "angsa",
+    "category": "hewan",
+    "hint": "Unggas air berleher panjang"
+  },
+  {
+    "id": 112,
+    "word": "ayam",
+    "category": "hewan",
+    "hint": "Unggas yang menghasilkan telur"
+  },
+  {
+    "id": 113,
+    "word": "itik",
+    "category": "hewan",
+    "hint": "Unggas air yang sering diternakkan"
+  },
+  {
+    "id": 114,
+    "word": "kupu",
+    "category": "hewan",
+    "hint": "Serangga bersayap indah"
+  },
+  {
+    "id": 115,
+    "word": "lebah",
+    "category": "hewan",
+    "hint": "Serangga penghasil madu"
+  },
+  {
+    "id": 116,
+    "word": "semut",
+    "category": "hewan",
+    "hint": "Serangga kecil yang hidup berkoloni"
+  },
+  {
+    "id": 117,
+    "word": "nyamuk",
+    "category": "hewan",
+    "hint": "Serangga kecil yang mengisap darah"
+  },
+  {
+    "id": 118,
+    "word": "lalat",
+    "category": "hewan",
+    "hint": "Serangga yang sering hinggap pada makanan"
+  },
+  {
+    "id": 119,
+    "word": "kumbang",
+    "category": "hewan",
+    "hint": "Serangga dengan sayap keras"
+  },
+  {
+    "id": 120,
+    "word": "belalang",
+    "category": "hewan",
+    "hint": "Serangga pelompat pemakan daun"
+  },
+  {
+    "id": 121,
+    "word": "capung",
+    "category": "hewan",
+    "hint": "Serangga bersayap panjang dekat air"
+  },
+  {
+    "id": 122,
+    "word": "kecoa",
+    "category": "hewan",
+    "hint": "Serangga yang sering hidup di tempat lembap"
+  },
+  {
+    "id": 123,
+    "word": "kura",
+    "category": "hewan",
+    "hint": "Reptil bercangkang"
+  },
+  {
+    "id": 124,
+    "word": "penyu",
+    "category": "hewan",
+    "hint": "Reptil laut bercangkang"
+  },
+  {
+    "id": 125,
+    "word": "buaya",
+    "category": "hewan",
+    "hint": "Reptil besar yang hidup dekat air"
+  },
+  {
+    "id": 126,
+    "word": "komodo",
+    "category": "hewan",
+    "hint": "Kadal besar asli Indonesia"
+  },
+  {
+    "id": 127,
+    "word": "ular",
+    "category": "hewan",
+    "hint": "Reptil tanpa kaki"
+  },
+  {
+    "id": 128,
+    "word": "iguana",
+    "category": "hewan",
+    "hint": "Kadal pemakan tumbuhan"
+  },
+  {
+    "id": 129,
+    "word": "katak",
+    "category": "hewan",
+    "hint": "Amfibi yang hidup di air dan darat"
+  },
+  {
+    "id": 130,
+    "word": "kodok",
+    "category": "hewan",
+    "hint": "Amfibi yang sering melompat"
+  },
+  {
+    "id": 131,
+    "word": "paus",
+    "category": "hewan",
+    "hint": "Mamalia laut berukuran besar"
+  },
+  {
+    "id": 132,
+    "word": "lumba",
+    "category": "hewan",
+    "hint": "Mamalia laut yang cerdas"
+  },
+  {
+    "id": 133,
+    "word": "gurita",
+    "category": "hewan",
+    "hint": "Hewan laut bertangan delapan"
+  },
+  {
+    "id": 134,
+    "word": "cumi",
+    "category": "hewan",
+    "hint": "Hewan laut bertubuh lunak"
+  },
+  {
+    "id": 135,
+    "word": "kepiting",
+    "category": "hewan",
+    "hint": "Hewan bercapit yang berjalan menyamping"
+  },
+  {
+    "id": 136,
+    "word": "udang",
+    "category": "hewan",
+    "hint": "Hewan air bercangkang"
+  },
+  {
+    "id": 137,
+    "word": "kerang",
+    "category": "hewan",
+    "hint": "Hewan laut bercangkang dua"
+  },
+  {
+    "id": 138,
+    "word": "ikan",
+    "category": "hewan",
+    "hint": "Hewan air yang bernapas dengan insang"
+  },
+  {
+    "id": 139,
+    "word": "lele",
+    "category": "hewan",
+    "hint": "Ikan berkumis yang hidup di air tawar"
+  },
+  {
+    "id": 140,
+    "word": "nila",
+    "category": "hewan",
+    "hint": "Ikan air tawar yang populer dikonsumsi"
+  },
+  {
+    "id": 141,
+    "word": "gurame",
+    "category": "hewan",
+    "hint": "Ikan air tawar berdaging tebal"
+  },
+  {
+    "id": 142,
+    "word": "salmon",
+    "category": "hewan",
+    "hint": "Ikan yang dikenal berwarna jingga"
+  },
+  {
+    "id": 143,
+    "word": "tuna",
+    "category": "hewan",
+    "hint": "Ikan laut yang banyak dijadikan makanan"
+  },
+  {
+    "id": 144,
+    "word": "sarden",
+    "category": "hewan",
+    "hint": "Ikan kecil yang sering dikalengkan"
+  },
+  {
+    "id": 145,
+    "word": "apel",
+    "category": "buah",
+    "hint": "Buah renyah yang sering berwarna merah"
+  },
+  {
+    "id": 146,
+    "word": "pisang",
+    "category": "buah",
+    "hint": "Buah panjang berkulit kuning"
+  },
+  {
+    "id": 147,
+    "word": "jeruk",
+    "category": "buah",
+    "hint": "Buah sitrus yang kaya rasa segar"
+  },
+  {
+    "id": 148,
+    "word": "mangga",
+    "category": "buah",
+    "hint": "Buah tropis berdaging manis"
+  },
+  {
+    "id": 149,
+    "word": "pepaya",
+    "category": "buah",
+    "hint": "Buah tropis berdaging jingga"
+  },
+  {
+    "id": 150,
+    "word": "nanas",
+    "category": "buah",
+    "hint": "Buah tropis berkulit berduri"
+  },
+  {
+    "id": 151,
+    "word": "semangka",
+    "category": "buah",
+    "hint": "Buah besar berair dengan daging merah"
+  },
+  {
+    "id": 152,
+    "word": "melon",
+    "category": "buah",
+    "hint": "Buah beraroma manis berdaging lembut"
+  },
+  {
+    "id": 153,
+    "word": "anggur",
+    "category": "buah",
+    "hint": "Buah kecil yang tumbuh bergerombol"
+  },
+  {
+    "id": 154,
+    "word": "stroberi",
+    "category": "buah",
+    "hint": "Buah merah kecil berbintik"
+  },
+  {
+    "id": 155,
+    "word": "alpukat",
+    "category": "buah",
+    "hint": "Buah hijau berdaging lembut"
+  },
+  {
+    "id": 156,
+    "word": "durian",
+    "category": "buah",
+    "hint": "Buah berduri dengan aroma kuat"
+  },
+  {
+    "id": 157,
+    "word": "rambutan",
+    "category": "buah",
+    "hint": "Buah berkulit seperti rambut"
+  },
+  {
+    "id": 158,
+    "word": "salak",
+    "category": "buah",
+    "hint": "Buah bersisik seperti kulit ular"
+  },
+  {
+    "id": 159,
+    "word": "kelapa",
+    "category": "buah",
+    "hint": "Buah yang airnya dapat diminum"
+  },
+  {
+    "id": 160,
+    "word": "jambu",
+    "category": "buah",
+    "hint": "Buah tropis yang renyah"
+  },
+  {
+    "id": 161,
+    "word": "belimbing",
+    "category": "buah",
+    "hint": "Buah berbentuk bintang saat dipotong"
+  },
+  {
+    "id": 162,
+    "word": "manggis",
+    "category": "buah",
+    "hint": "Buah berkulit ungu dan daging putih"
+  },
+  {
+    "id": 163,
+    "word": "sirsak",
+    "category": "buah",
+    "hint": "Buah berduri lunak dengan rasa asam manis"
+  },
+  {
+    "id": 164,
+    "word": "markisa",
+    "category": "buah",
+    "hint": "Buah berbiji dengan rasa asam segar"
+  },
+  {
+    "id": 165,
+    "word": "leci",
+    "category": "buah",
+    "hint": "Buah kecil berkulit merah"
+  },
+  {
+    "id": 166,
+    "word": "kurma",
+    "category": "buah",
+    "hint": "Buah manis yang populer saat Ramadan"
+  },
+  {
+    "id": 167,
+    "word": "ceri",
+    "category": "buah",
+    "hint": "Buah kecil merah yang sering jadi hiasan"
+  },
+  {
+    "id": 168,
+    "word": "tomat",
+    "category": "buah",
+    "hint": "Bahan masakan yang secara botani termasuk buah"
+  },
+  {
+    "id": 169,
+    "word": "timun",
+    "category": "buah",
+    "hint": "Buah hijau yang segar untuk lalapan"
+  },
+  {
+    "id": 170,
+    "word": "wortel",
+    "category": "sayur",
+    "hint": "Sayuran akar berwarna jingga"
+  },
+  {
+    "id": 171,
+    "word": "bayam",
+    "category": "sayur",
+    "hint": "Sayuran hijau yang mudah dimasak"
+  },
+  {
+    "id": 172,
+    "word": "kangkung",
+    "category": "sayur",
+    "hint": "Sayuran hijau yang sering ditumis"
+  },
+  {
+    "id": 173,
+    "word": "kubis",
+    "category": "sayur",
+    "hint": "Sayuran daun yang berlapis rapat"
+  },
+  {
+    "id": 174,
+    "word": "brokoli",
+    "category": "sayur",
+    "hint": "Sayuran hijau berbentuk seperti pohon kecil"
+  },
+  {
+    "id": 175,
+    "word": "kentang",
+    "category": "sayur",
+    "hint": "Umbi yang sering digoreng"
+  },
+  {
+    "id": 176,
+    "word": "singkong",
+    "category": "sayur",
+    "hint": "Umbi yang dapat direbus atau digoreng"
+  },
+  {
+    "id": 177,
+    "word": "jagung",
+    "category": "sayur",
+    "hint": "Biji kuning yang tumbuh pada tongkol"
+  },
+  {
+    "id": 178,
+    "word": "terong",
+    "category": "sayur",
+    "hint": "Sayuran ungu yang sering dimasak"
+  },
+  {
+    "id": 179,
+    "word": "buncis",
+    "category": "sayur",
+    "hint": "Polong hijau yang biasa ditumis"
+  },
+  {
+    "id": 180,
+    "word": "kacang",
+    "category": "sayur",
+    "hint": "Biji tanaman yang kaya protein"
+  },
+  {
+    "id": 181,
+    "word": "lobak",
+    "category": "sayur",
+    "hint": "Sayuran akar berwarna putih"
+  },
+  {
+    "id": 182,
+    "word": "selada",
+    "category": "sayur",
+    "hint": "Daun hijau untuk salad"
+  },
+  {
+    "id": 183,
+    "word": "seledri",
+    "category": "sayur",
+    "hint": "Daun beraroma untuk penyedap"
+  },
+  {
+    "id": 184,
+    "word": "bawang",
+    "category": "bumbu",
+    "hint": "Umbi beraroma tajam untuk memasak"
+  },
+  {
+    "id": 185,
+    "word": "cabai",
+    "category": "bumbu",
+    "hint": "Bahan masakan yang memberi rasa pedas"
+  },
+  {
+    "id": 186,
+    "word": "kunyit",
+    "category": "bumbu",
+    "hint": "Rempah berwarna kuning"
+  },
+  {
+    "id": 187,
+    "word": "jahe",
+    "category": "bumbu",
+    "hint": "Rimpang yang memberi rasa hangat"
+  },
+  {
+    "id": 188,
+    "word": "lengkuas",
+    "category": "bumbu",
+    "hint": "Rimpang untuk masakan berkuah"
+  },
+  {
+    "id": 189,
+    "word": "ketumbar",
+    "category": "bumbu",
+    "hint": "Biji rempah untuk bumbu"
+  },
+  {
+    "id": 190,
+    "word": "merica",
+    "category": "bumbu",
+    "hint": "Rempah yang memberi rasa pedas"
+  },
+  {
+    "id": 191,
+    "word": "pala",
+    "category": "bumbu",
+    "hint": "Rempah beraroma khas"
+  },
+  {
+    "id": 192,
+    "word": "cengkeh",
+    "category": "bumbu",
+    "hint": "Rempah berbentuk kuncup bunga"
+  },
+  {
+    "id": 193,
+    "word": "kencur",
+    "category": "bumbu",
+    "hint": "Rimpang untuk bumbu dan jamu"
+  },
+  {
+    "id": 194,
+    "word": "nasi",
+    "category": "makanan",
+    "hint": "Makanan pokok dari beras"
+  },
+  {
+    "id": 195,
+    "word": "roti",
+    "category": "makanan",
+    "hint": "Makanan yang dibuat dari tepung"
+  },
+  {
+    "id": 196,
+    "word": "bakso",
+    "category": "makanan",
+    "hint": "Bola daging dalam kuah"
+  },
+  {
+    "id": 197,
+    "word": "sate",
+    "category": "makanan",
+    "hint": "Potongan daging yang ditusuk dan dibakar"
+  },
+  {
+    "id": 198,
+    "word": "soto",
+    "category": "makanan",
+    "hint": "Hidangan berkuah khas Indonesia"
+  },
+  {
+    "id": 199,
+    "word": "rendang",
+    "category": "makanan",
+    "hint": "Masakan daging berbumbu dari Sumatra"
+  },
+  {
+    "id": 200,
+    "word": "rawon",
+    "category": "makanan",
+    "hint": "Sup daging berkuah hitam"
+  },
+  {
+    "id": 201,
+    "word": "gado",
+    "category": "makanan",
+    "hint": "Hidangan sayur dengan saus kacang"
+  },
+  {
+    "id": 202,
+    "word": "pempek",
+    "category": "makanan",
+    "hint": "Makanan ikan khas Palembang"
+  },
+  {
+    "id": 203,
+    "word": "martabak",
+    "category": "makanan",
+    "hint": "Jajanan dengan isian manis atau gurih"
+  },
+  {
+    "id": 204,
+    "word": "ketoprak",
+    "category": "makanan",
+    "hint": "Hidangan tahu dan lontong bersaus kacang"
+  },
+  {
+    "id": 205,
+    "word": "siomay",
+    "category": "makanan",
+    "hint": "Kukusan ikan yang disajikan dengan saus kacang"
+  },
+  {
+    "id": 206,
+    "word": "dimsum",
+    "category": "makanan",
+    "hint": "Hidangan kecil khas Tiongkok"
+  },
+  {
+    "id": 207,
+    "word": "pizza",
+    "category": "makanan",
+    "hint": "Roti bundar dengan aneka topping"
+  },
+  {
+    "id": 208,
+    "word": "burger",
+    "category": "makanan",
+    "hint": "Roti isi daging dan sayuran"
+  },
+  {
+    "id": 209,
+    "word": "sushi",
+    "category": "makanan",
+    "hint": "Hidangan nasi khas Jepang"
+  },
+  {
+    "id": 210,
+    "word": "ramen",
+    "category": "makanan",
+    "hint": "Mi kuah khas Jepang"
+  },
+  {
+    "id": 211,
+    "word": "donat",
+    "category": "makanan",
+    "hint": "Kue berbentuk cincin"
+  },
+  {
+    "id": 212,
+    "word": "biskuit",
+    "category": "makanan",
+    "hint": "Kue kering yang renyah"
+  },
+  {
+    "id": 213,
+    "word": "kerupuk",
+    "category": "makanan",
+    "hint": "Camilan tipis yang digoreng"
+  },
+  {
+    "id": 214,
+    "word": "tempe",
+    "category": "makanan",
+    "hint": "Olahan kedelai hasil fermentasi"
+  },
+  {
+    "id": 215,
+    "word": "tahu",
+    "category": "makanan",
+    "hint": "Olahan kedelai berwarna putih"
+  },
+  {
+    "id": 216,
+    "word": "telur",
+    "category": "makanan",
+    "hint": "Bahan pangan yang dihasilkan unggas"
+  },
+  {
+    "id": 217,
+    "word": "keju",
+    "category": "makanan",
+    "hint": "Olahan susu bertekstur padat"
+  },
+  {
+    "id": 218,
+    "word": "yogurt",
+    "category": "makanan",
+    "hint": "Olahan susu yang difermentasi"
+  },
+  {
+    "id": 219,
+    "word": "sambal",
+    "category": "makanan",
+    "hint": "Pelengkap pedas dari cabai"
+  },
+  {
+    "id": 220,
+    "word": "serabi",
+    "category": "makanan",
+    "hint": "Kue tradisional yang dimasak di wajan"
+  },
+  {
+    "id": 221,
+    "word": "klepon",
+    "category": "makanan",
+    "hint": "Kue hijau berisi gula merah"
+  },
+  {
+    "id": 222,
+    "word": "getuk",
+    "category": "makanan",
+    "hint": "Jajanan tradisional dari singkong"
+  },
+  {
+    "id": 223,
+    "word": "lemper",
+    "category": "makanan",
+    "hint": "Ketan berisi ayam atau abon"
+  },
+  {
+    "id": 224,
+    "word": "lontong",
+    "category": "makanan",
+    "hint": "Beras yang dimasak dalam bungkus daun"
+  },
+  {
+    "id": 225,
+    "word": "ketupat",
+    "category": "makanan",
+    "hint": "Beras yang dimasak dalam anyaman daun"
+  },
+  {
+    "id": 226,
+    "word": "puding",
+    "category": "makanan",
+    "hint": "Hidangan penutup bertekstur lembut"
+  },
+  {
+    "id": 227,
+    "word": "eskrim",
+    "category": "makanan",
+    "hint": "Hidangan dingin berbahan susu"
+  },
+  {
+    "id": 228,
+    "word": "cokelat",
+    "category": "makanan",
+    "hint": "Olahan kakao yang manis atau pahit"
+  },
+  {
+    "id": 229,
+    "word": "madu",
+    "category": "makanan",
+    "hint": "Cairan manis yang dihasilkan lebah"
+  },
+  {
+    "id": 230,
+    "word": "susu",
+    "category": "makanan",
+    "hint": "Minuman bergizi dari hewan mamalia"
+  },
+  {
+    "id": 231,
+    "word": "kopi",
+    "category": "minuman",
+    "hint": "Minuman yang dibuat dari biji sangrai"
+  },
+  {
+    "id": 232,
+    "word": "sirup",
+    "category": "minuman",
+    "hint": "Cairan manis untuk campuran minuman"
+  },
+  {
+    "id": 233,
+    "word": "gunung",
+    "category": "alam",
+    "hint": "Daratan tinggi menjulang"
+  },
+  {
+    "id": 234,
+    "word": "lembah",
+    "category": "alam",
+    "hint": "Dataran rendah di antara bukit"
+  },
+  {
+    "id": 235,
+    "word": "sungai",
+    "category": "alam",
+    "hint": "Aliran air alami"
+  },
+  {
+    "id": 236,
+    "word": "danau",
+    "category": "alam",
+    "hint": "Genangan air luas di daratan"
+  },
+  {
+    "id": 237,
+    "word": "pantai",
+    "category": "alam",
+    "hint": "Wilayah pertemuan darat dan laut"
+  },
+  {
+    "id": 238,
+    "word": "hutan",
+    "category": "alam",
+    "hint": "Kawasan luas yang dipenuhi pepohonan"
+  },
+  {
+    "id": 239,
+    "word": "gurun",
+    "category": "alam",
+    "hint": "Wilayah kering dengan sedikit hujan"
+  },
+  {
+    "id": 240,
+    "word": "padang",
+    "category": "alam",
+    "hint": "Hamparan tanah terbuka yang luas"
+  },
+  {
+    "id": 241,
+    "word": "sawah",
+    "category": "alam",
+    "hint": "Lahan basah untuk menanam padi"
+  },
+  {
+    "id": 242,
+    "word": "ladang",
+    "category": "alam",
+    "hint": "Lahan pertanian di daratan"
+  },
+  {
+    "id": 243,
+    "word": "tebing",
+    "category": "alam",
+    "hint": "Dinding batu yang curam"
+  },
+  {
+    "id": 244,
+    "word": "karang",
+    "category": "alam",
+    "hint": "Struktur keras yang dibentuk organisme laut"
+  },
+  {
+    "id": 245,
+    "word": "ombak",
+    "category": "alam",
+    "hint": "Gelombang yang bergerak di laut"
+  },
+  {
+    "id": 246,
+    "word": "awan",
+    "category": "alam",
+    "hint": "Kumpulan titik air di atmosfer"
+  },
+  {
+    "id": 247,
+    "word": "hujan",
+    "category": "alam",
+    "hint": "Air yang turun dari awan"
+  },
+  {
+    "id": 248,
+    "word": "badai",
+    "category": "alam",
+    "hint": "Cuaca buruk dengan angin kuat"
+  },
+  {
+    "id": 249,
+    "word": "petir",
+    "category": "alam",
+    "hint": "Kilatan listrik di atmosfer"
+  },
+  {
+    "id": 250,
+    "word": "gempa",
+    "category": "alam",
+    "hint": "Getaran pada permukaan bumi"
+  },
+  {
+    "id": 251,
+    "word": "kabut",
+    "category": "alam",
+    "hint": "Kumpulan titik air dekat permukaan tanah"
+  },
+  {
+    "id": 252,
+    "word": "embun",
+    "category": "alam",
+    "hint": "Titik air yang muncul pada pagi hari"
+  },
+  {
+    "id": 253,
+    "word": "bintang",
+    "category": "alam",
+    "hint": "Benda langit yang memancarkan cahaya"
+  },
+  {
+    "id": 254,
+    "word": "planet",
+    "category": "alam",
+    "hint": "Benda langit yang mengorbit bintang"
+  },
+  {
+    "id": 255,
+    "word": "komet",
+    "category": "alam",
+    "hint": "Benda langit berekor saat mendekati matahari"
+  },
+  {
+    "id": 256,
+    "word": "meteor",
+    "category": "alam",
+    "hint": "Cahaya dari benda langit yang memasuki atmosfer"
+  },
+  {
+    "id": 257,
+    "word": "orbit",
+    "category": "alam",
+    "hint": "Lintasan benda langit"
+  },
+  {
+    "id": 258,
+    "word": "bumi",
+    "category": "alam",
+    "hint": "Planet tempat manusia tinggal"
+  },
+  {
+    "id": 259,
+    "word": "bulan",
+    "category": "alam",
+    "hint": "Satelit alami bumi"
+  },
+  {
+    "id": 260,
+    "word": "matahari",
+    "category": "alam",
+    "hint": "Bintang pusat tata surya"
+  },
+  {
+    "id": 261,
+    "word": "galaksi",
+    "category": "alam",
+    "hint": "Kumpulan besar bintang dan materi"
+  },
+  {
+    "id": 262,
+    "word": "samudra",
+    "category": "alam",
+    "hint": "Laut yang sangat luas"
+  },
+  {
+    "id": 263,
+    "word": "pulau",
+    "category": "alam",
+    "hint": "Daratan yang dikelilingi air"
+  },
+  {
+    "id": 264,
+    "word": "delta",
+    "category": "alam",
+    "hint": "Endapan di muara sungai"
+  },
+  {
+    "id": 265,
+    "word": "bambu",
+    "category": "tumbuhan",
+    "hint": "Tumbuhan berbatang beruas"
+  },
+  {
+    "id": 266,
+    "word": "pohon",
+    "category": "tumbuhan",
+    "hint": "Tumbuhan berkayu berbatang besar"
+  },
+  {
+    "id": 267,
+    "word": "mawar",
+    "category": "tumbuhan",
+    "hint": "Bunga yang sering memiliki duri"
+  },
+  {
+    "id": 268,
+    "word": "melati",
+    "category": "tumbuhan",
+    "hint": "Bunga putih beraroma harum"
+  },
+  {
+    "id": 269,
+    "word": "anggrek",
+    "category": "tumbuhan",
+    "hint": "Bunga hias dengan bentuk khas"
+  },
+  {
+    "id": 270,
+    "word": "kenanga",
+    "category": "tumbuhan",
+    "hint": "Bunga beraroma harum"
+  },
+  {
+    "id": 271,
+    "word": "teratai",
+    "category": "tumbuhan",
+    "hint": "Bunga air dengan daun lebar"
+  },
+  {
+    "id": 272,
+    "word": "cemara",
+    "category": "tumbuhan",
+    "hint": "Pohon berdaun seperti jarum"
+  },
+  {
+    "id": 273,
+    "word": "pinus",
+    "category": "tumbuhan",
+    "hint": "Pohon penghasil getah dan kayu"
+  },
+  {
+    "id": 274,
+    "word": "keladi",
+    "category": "tumbuhan",
+    "hint": "Tanaman berdaun lebar"
+  },
+  {
+    "id": 275,
+    "word": "kaktus",
+    "category": "tumbuhan",
+    "hint": "Tanaman yang tahan lingkungan kering"
+  },
+  {
+    "id": 276,
+    "word": "pandan",
+    "category": "tumbuhan",
+    "hint": "Daun beraroma untuk masakan"
+  },
+  {
+    "id": 277,
+    "word": "kelor",
+    "category": "tumbuhan",
+    "hint": "Tanaman yang daunnya sering dimasak"
+  },
+  {
+    "id": 278,
+    "word": "jati",
+    "category": "tumbuhan",
+    "hint": "Pohon penghasil kayu kuat"
+  },
+  {
+    "id": 279,
+    "word": "mahoni",
+    "category": "tumbuhan",
+    "hint": "Pohon penghasil kayu berwarna kemerahan"
+  },
+  {
+    "id": 280,
+    "word": "randu",
+    "category": "tumbuhan",
+    "hint": "Pohon penghasil kapuk"
+  },
+  {
+    "id": 281,
+    "word": "karet",
+    "category": "tumbuhan",
+    "hint": "Tanaman penghasil lateks"
+  },
+  {
+    "id": 282,
+    "word": "jakarta",
+    "category": "kota",
+    "hint": "Ibu kota Indonesia"
+  },
+  {
+    "id": 283,
+    "word": "bandung",
+    "category": "kota",
+    "hint": "Kota di Jawa Barat yang sejuk"
+  },
+  {
+    "id": 284,
+    "word": "surabaya",
+    "category": "kota",
+    "hint": "Kota besar di Jawa Timur"
+  },
+  {
+    "id": 285,
+    "word": "semarang",
+    "category": "kota",
+    "hint": "Ibu kota Jawa Tengah"
+  },
+  {
+    "id": 286,
+    "word": "malang",
+    "category": "kota",
+    "hint": "Kota di Jawa Timur dekat pegunungan"
+  },
+  {
+    "id": 287,
+    "word": "solo",
+    "category": "kota",
+    "hint": "Kota budaya di Jawa Tengah"
+  },
+  {
+    "id": 288,
+    "word": "medan",
+    "category": "kota",
+    "hint": "Kota besar di Sumatra Utara"
+  },
+  {
+    "id": 289,
+    "word": "denpasar",
+    "category": "kota",
+    "hint": "Ibu kota Bali"
+  },
+  {
+    "id": 290,
+    "word": "makassar",
+    "category": "kota",
+    "hint": "Kota besar di Sulawesi Selatan"
+  },
+  {
+    "id": 291,
+    "word": "manado",
+    "category": "kota",
+    "hint": "Kota di Sulawesi Utara"
+  },
+  {
+    "id": 292,
+    "word": "ambon",
+    "category": "kota",
+    "hint": "Ibu kota Maluku"
+  },
+  {
+    "id": 293,
+    "word": "kupang",
+    "category": "kota",
+    "hint": "Ibu kota Nusa Tenggara Timur"
+  },
+  {
+    "id": 294,
+    "word": "pontianak",
+    "category": "kota",
+    "hint": "Kota yang dilalui garis khatulistiwa"
+  },
+  {
+    "id": 295,
+    "word": "samarinda",
+    "category": "kota",
+    "hint": "Ibu kota Kalimantan Timur"
+  },
+  {
+    "id": 296,
+    "word": "palembang",
+    "category": "kota",
+    "hint": "Kota di Sumatra Selatan"
+  },
+  {
+    "id": 297,
+    "word": "pekanbaru",
+    "category": "kota",
+    "hint": "Ibu kota Riau"
+  },
+  {
+    "id": 298,
+    "word": "bengkulu",
+    "category": "kota",
+    "hint": "Ibu kota provinsi di pesisir barat Sumatra"
+  },
+  {
+    "id": 299,
+    "word": "cirebon",
+    "category": "kota",
+    "hint": "Kota pesisir di Jawa Barat"
+  },
+  {
+    "id": 300,
+    "word": "bogor",
+    "category": "kota",
+    "hint": "Kota hujan di Jawa Barat"
+  },
+  {
+    "id": 301,
+    "word": "depok",
+    "category": "kota",
+    "hint": "Kota di selatan Jakarta"
+  },
+  {
+    "id": 302,
+    "word": "bekasi",
+    "category": "kota",
+    "hint": "Kota di sebelah timur Jakarta"
+  },
+  {
+    "id": 303,
+    "word": "tangerang",
+    "category": "kota",
+    "hint": "Kota di Provinsi Banten"
+  },
+  {
+    "id": 304,
+    "word": "serang",
+    "category": "kota",
+    "hint": "Ibu kota Provinsi Banten"
+  },
+  {
+    "id": 305,
+    "word": "jayapura",
+    "category": "kota",
+    "hint": "Ibu kota Papua"
+  },
+  {
+    "id": 306,
+    "word": "mataram",
+    "category": "kota",
+    "hint": "Ibu kota Nusa Tenggara Barat"
+  },
+  {
+    "id": 307,
+    "word": "gorontalo",
+    "category": "kota",
+    "hint": "Ibu kota provinsi di Sulawesi"
+  },
+  {
+    "id": 308,
+    "word": "batam",
+    "category": "kota",
+    "hint": "Kota kepulauan dekat Singapura"
+  },
+  {
+    "id": 309,
+    "word": "singapura",
+    "category": "kota",
+    "hint": "Negara kota di Asia Tenggara"
+  },
+  {
+    "id": 310,
+    "word": "bangkok",
+    "category": "kota",
+    "hint": "Ibu kota Thailand"
+  },
+  {
+    "id": 311,
+    "word": "tokyo",
+    "category": "kota",
+    "hint": "Ibu kota Jepang"
+  },
+  {
+    "id": 312,
+    "word": "seoul",
+    "category": "kota",
+    "hint": "Ibu kota Korea Selatan"
+  },
+  {
+    "id": 313,
+    "word": "beijing",
+    "category": "kota",
+    "hint": "Ibu kota Tiongkok"
+  },
+  {
+    "id": 314,
+    "word": "london",
+    "category": "kota",
+    "hint": "Ibu kota Britania Raya"
+  },
+  {
+    "id": 315,
+    "word": "paris",
+    "category": "kota",
+    "hint": "Ibu kota Prancis"
+  },
+  {
+    "id": 316,
+    "word": "roma",
+    "category": "kota",
+    "hint": "Ibu kota Italia"
+  },
+  {
+    "id": 317,
+    "word": "madrid",
+    "category": "kota",
+    "hint": "Ibu kota Spanyol"
+  },
+  {
+    "id": 318,
+    "word": "berlin",
+    "category": "kota",
+    "hint": "Ibu kota Jerman"
+  },
+  {
+    "id": 319,
+    "word": "moskwa",
+    "category": "kota",
+    "hint": "Ibu kota Rusia"
+  },
+  {
+    "id": 320,
+    "word": "sydney",
+    "category": "kota",
+    "hint": "Kota besar di Australia"
+  },
+  {
+    "id": 321,
+    "word": "canberra",
+    "category": "kota",
+    "hint": "Ibu kota Australia"
+  },
+  {
+    "id": 322,
+    "word": "toronto",
+    "category": "kota",
+    "hint": "Kota besar di Kanada"
+  },
+  {
+    "id": 323,
+    "word": "newyork",
+    "category": "kota",
+    "hint": "Kota besar di Amerika Serikat"
+  },
+  {
+    "id": 324,
+    "word": "istanbul",
+    "category": "kota",
+    "hint": "Kota lintas benua di Turki"
+  },
+  {
+    "id": 325,
+    "word": "makkah",
+    "category": "kota",
+    "hint": "Kota suci di Arab Saudi"
+  },
+  {
+    "id": 326,
+    "word": "madinah",
+    "category": "kota",
+    "hint": "Kota bersejarah di Arab Saudi"
+  },
+  {
+    "id": 327,
+    "word": "dubai",
+    "category": "kota",
+    "hint": "Kota modern di Uni Emirat Arab"
+  },
+  {
+    "id": 328,
+    "word": "delhi",
+    "category": "kota",
+    "hint": "Kota besar di India"
+  },
+  {
+    "id": 329,
+    "word": "mumbai",
+    "category": "kota",
+    "hint": "Kota besar di India"
+  },
+  {
+    "id": 330,
+    "word": "manila",
+    "category": "kota",
+    "hint": "Ibu kota Filipina"
+  },
+  {
+    "id": 331,
+    "word": "hanoi",
+    "category": "kota",
+    "hint": "Ibu kota Vietnam"
+  },
+  {
+    "id": 332,
+    "word": "havana",
+    "category": "kota",
+    "hint": "Ibu kota Kuba"
+  },
+  {
+    "id": 333,
+    "word": "nairobi",
+    "category": "kota",
+    "hint": "Ibu kota Kenya"
+  },
+  {
+    "id": 334,
+    "word": "lagos",
+    "category": "kota",
+    "hint": "Kota besar di Nigeria"
+  },
+  {
+    "id": 335,
+    "word": "lisbon",
+    "category": "kota",
+    "hint": "Ibu kota Portugal"
+  },
+  {
+    "id": 336,
+    "word": "athena",
+    "category": "kota",
+    "hint": "Ibu kota Yunani"
+  },
+  {
+    "id": 337,
+    "word": "osaka",
+    "category": "kota",
+    "hint": "Kota besar di Jepang"
+  },
+  {
+    "id": 338,
+    "word": "kyoto",
+    "category": "kota",
+    "hint": "Kota bersejarah di Jepang"
+  },
+  {
+    "id": 339,
+    "word": "venice",
+    "category": "kota",
+    "hint": "Kota kanal di Italia"
+  },
+  {
+    "id": 340,
+    "word": "amsterdam",
+    "category": "kota",
+    "hint": "Ibu kota Belanda"
+  },
+  {
+    "id": 341,
+    "word": "brussels",
+    "category": "kota",
+    "hint": "Ibu kota Belgia"
+  },
+  {
+    "id": 342,
+    "word": "helsinki",
+    "category": "kota",
+    "hint": "Ibu kota Finlandia"
+  },
+  {
+    "id": 343,
+    "word": "stockholm",
+    "category": "kota",
+    "hint": "Ibu kota Swedia"
+  },
+  {
+    "id": 344,
+    "word": "reykjavik",
+    "category": "kota",
+    "hint": "Ibu kota Islandia"
+  },
+  {
+    "id": 345,
+    "word": "auckland",
+    "category": "kota",
+    "hint": "Kota besar di Selandia Baru"
+  },
+  {
+    "id": 346,
+    "word": "zurich",
+    "category": "kota",
+    "hint": "Kota di Swiss"
+  },
+  {
+    "id": 347,
+    "word": "geneva",
+    "category": "kota",
+    "hint": "Kota di Swiss"
+  },
+  {
+    "id": 348,
+    "word": "doha",
+    "category": "kota",
+    "hint": "Ibu kota Qatar"
+  },
+  {
+    "id": 349,
+    "word": "riyadh",
+    "category": "kota",
+    "hint": "Ibu kota Arab Saudi"
+  },
+  {
+    "id": 350,
+    "word": "tehran",
+    "category": "kota",
+    "hint": "Ibu kota Iran"
+  },
+  {
+    "id": 351,
+    "word": "baghdad",
+    "category": "kota",
+    "hint": "Ibu kota Irak"
+  },
+  {
+    "id": 352,
+    "word": "amman",
+    "category": "kota",
+    "hint": "Ibu kota Yordania"
+  },
+  {
+    "id": 353,
+    "word": "beirut",
+    "category": "kota",
+    "hint": "Ibu kota Lebanon"
+  },
+  {
+    "id": 354,
+    "word": "damaskus",
+    "category": "kota",
+    "hint": "Ibu kota Suriah"
+  },
+  {
+    "id": 355,
+    "word": "ankara",
+    "category": "kota",
+    "hint": "Ibu kota Turki"
+  },
+  {
+    "id": 356,
+    "word": "tunis",
+    "category": "kota",
+    "hint": "Ibu kota Tunisia"
+  },
+  {
+    "id": 357,
+    "word": "rabat",
+    "category": "kota",
+    "hint": "Ibu kota Maroko"
+  },
+  {
+    "id": 358,
+    "word": "aljir",
+    "category": "kota",
+    "hint": "Ibu kota Aljazair"
+  },
+  {
+    "id": 359,
+    "word": "khartum",
+    "category": "kota",
+    "hint": "Ibu kota Sudan"
+  },
+  {
+    "id": 360,
+    "word": "pretoria",
+    "category": "kota",
+    "hint": "Ibu kota administratif Afrika Selatan"
+  },
+  {
+    "id": 361,
+    "word": "luanda",
+    "category": "kota",
+    "hint": "Ibu kota Angola"
+  },
+  {
+    "id": 362,
+    "word": "kampala",
+    "category": "kota",
+    "hint": "Ibu kota Uganda"
+  },
+  {
+    "id": 363,
+    "word": "accra",
+    "category": "kota",
+    "hint": "Ibu kota Ghana"
+  },
+  {
+    "id": 364,
+    "word": "dakar",
+    "category": "kota",
+    "hint": "Ibu kota Senegal"
+  },
+  {
+    "id": 365,
+    "word": "lima",
+    "category": "kota",
+    "hint": "Ibu kota Peru"
+  },
+  {
+    "id": 366,
+    "word": "quito",
+    "category": "kota",
+    "hint": "Ibu kota Ekuador"
+  },
+  {
+    "id": 367,
+    "word": "bogota",
+    "category": "kota",
+    "hint": "Ibu kota Kolombia"
+  },
+  {
+    "id": 368,
+    "word": "caracas",
+    "category": "kota",
+    "hint": "Ibu kota Venezuela"
+  },
+  {
+    "id": 369,
+    "word": "santiago",
+    "category": "kota",
+    "hint": "Ibu kota Cile"
+  },
+  {
+    "id": 370,
+    "word": "brasilia",
+    "category": "kota",
+    "hint": "Ibu kota Brasil"
+  },
+  {
+    "id": 371,
+    "word": "asuncion",
+    "category": "kota",
+    "hint": "Ibu kota Paraguay"
+  },
+  {
+    "id": 372,
+    "word": "ottawa",
+    "category": "kota",
+    "hint": "Ibu kota Kanada"
+  },
+  {
+    "id": 373,
+    "word": "mexico",
+    "category": "kota",
+    "hint": "Ibu kota Meksiko"
+  },
+  {
+    "id": 374,
+    "word": "kingston",
+    "category": "kota",
+    "hint": "Ibu kota Jamaika"
+  },
+  {
+    "id": 375,
+    "word": "panama",
+    "category": "kota",
+    "hint": "Ibu kota Panama"
+  },
+  {
+    "id": 376,
+    "word": "belmopan",
+    "category": "kota",
+    "hint": "Ibu kota Belize"
+  },
+  {
+    "id": 377,
+    "word": "sucre",
+    "category": "kota",
+    "hint": "Ibu kota konstitusional Bolivia"
+  }
+]

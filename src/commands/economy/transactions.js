@@ -7,6 +7,9 @@ const TRANSACTION_LABELS = Object.freeze({
   transfer_out: 'Transfer keluar',
   transfer_in: 'Transfer masuk',
   transfer_fee: 'Fee transfer',
+  steal_in: 'Hasil mencuri',
+  steal_out: 'Coin dicuri',
+  steal_fine: 'Denda gagal mencuri',
   premium_bonus: 'Bonus Premium',
   admin_reset: 'Reset wallet',
 });
@@ -17,8 +20,8 @@ function formatAmount(value) {
 
 function formatTransaction(row, balanceDisplay, ctx) {
   const amount = Number(row.amount) || 0;
-  const isIncoming = ['credit', 'transfer_in', 'premium_bonus'].includes(row.type);
-  const isOutgoing = ['debit', 'transfer_out', 'transfer_fee'].includes(row.type);
+  const isIncoming = ['credit', 'transfer_in', 'premium_bonus', 'steal_in'].includes(row.type);
+  const isOutgoing = ['debit', 'transfer_out', 'transfer_fee', 'steal_out', 'steal_fine'].includes(row.type);
   const sign = isIncoming ? '+' : isOutgoing ? '−' : '';
   const label = TRANSACTION_LABELS[row.type] ?? row.type;
   let detail = row.reason || '';

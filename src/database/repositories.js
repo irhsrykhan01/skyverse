@@ -579,6 +579,25 @@ export function createRepositories(database) {
     });
   }
 
+  function getWordHistory(chatId) {
+    if (!chatId) return [];
+    const row = database.get('SELECT used_ids FROM game_words_cache WHERE chat_id=?', [chatId]);
+    try {
+      const ids = JSON.parse(row?.used_ids ?? '[]');
+      return Array.isArray(ids) ? ids.filter(Number.isSafeInteger) : [];
+    } catch { return []; }
+  }
+
+  function setWordHistory(chatId, ids) {
+    if (!chatId || !Array.isArray(ids)) return false;
+    database.exec(
+      `INSERT INTO game_words_cache(chat_id,used_ids,updated_at) VALUES(?,?,?)
+       ON CONFLICT(chat_id) DO UPDATE SET used_ids=excluded.used_ids,updated_at=excluded.updated_at`,
+      [chatId, JSON.stringify(ids.filter(Number.isSafeInteger).slice(-150)), Date.now()],
+    );
+    return true;
+  }
+
   function gameLeaderboard(game = null, limit = 10) {
     const safeLimit = Math.max(1, Math.min(50, Math.floor(Number(limit) || 10)));
     const sql = `SELECT s.user_jid,
@@ -645,6 +664,8 @@ export function createRepositories(database) {
       leaderboard: gameLeaderboard,
       getCache: getGameCache,
       setCache: setGameCache,
+      getWordHistory,
+      setWordHistory,
     }),
   });
 }

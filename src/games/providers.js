@@ -1,7 +1,16 @@
-import { monitoredFetch } from '../services/providers/http.js';
+import { createProviderHttpClient } from '../services/providers/http.js';
+import WORD_BANK from './word-bank.json' with { type: 'json' };
+import { ECONOMY_GAME_RULES } from '../economy/gameRules.js';
+
+const gameHttp = createProviderHttpClient({
+  timeoutMs: ECONOMY_GAME_RULES.games.providerTimeoutMs,
+  retries: ECONOMY_GAME_RULES.games.providerRetries,
+  failureThreshold: 5,
+  cooldownMs: 15_000,
+});
 
 const DAY = 24 * 60 * 60 * 1000;
-const IMAGE_HOSTS = ['images.dog.ceo', 'raw.githubusercontent.com', 'rickandmortyapi.com', 'flagcdn.com'];
+const IMAGE_HOSTS = ['cademedia.com', 'images.dog.ceo', 'raw.githubusercontent.com', 'rickandmortyapi.com', 'flagcdn.com'];
 
 const LOCAL_QUIZ = [
   { question: 'Planet terbesar di tata surya adalah?', correct_answer: 'Jupiter', incorrect_answers: ['Mars', 'Bumi', 'Venus'] },
@@ -37,29 +46,6 @@ const LOCAL_COUNTRIES = [
   { name: 'Thailand', alpha2Code: 'TH', alpha3Code: 'THA' },
   { name: 'Philippines', alpha2Code: 'PH', alpha3Code: 'PHL' },
   { name: 'Vietnam', alpha2Code: 'VN', alpha3Code: 'VNM' },
-];
-
-const WORD_BANK = [
-  { word: 'komputer', hint: 'Perangkat untuk mengolah data' },
-  { word: 'internet', hint: 'Jaringan yang menghubungkan banyak perangkat' },
-  { word: 'sekolah', hint: 'Tempat untuk belajar' },
-  { word: 'database', hint: 'Tempat penyimpanan data terstruktur' },
-  { word: 'javascript', hint: 'Bahasa pemrograman untuk web' },
-  { word: 'matahari', hint: 'Bintang pusat tata surya kita' },
-  { word: 'pelangi', hint: 'Fenomena warna-warni setelah hujan' },
-  { word: 'perpustakaan', hint: 'Tempat untuk membaca dan meminjam buku' },
-  { word: 'indonesia', hint: 'Negara kepulauan di Asia Tenggara' },
-  { word: 'keyboard', hint: 'Perangkat input untuk mengetik' },
-  { word: 'kamera', hint: 'Alat untuk mengambil foto' },
-  { word: 'sepeda', hint: 'Kendaraan yang dikayuh' },
-  { word: 'gitar', hint: 'Alat musik berdawai' },
-  { word: 'bintang', hint: 'Benda langit yang memancarkan cahaya sendiri' },
-  { word: 'pesawat', hint: 'Kendaraan yang terbang di udara' },
-  { word: 'algoritma', hint: 'Langkah terstruktur untuk menyelesaikan masalah' },
-  { word: 'koneksi', hint: 'Hubungan antara dua perangkat atau sistem' },
-  { word: 'browser', hint: 'Aplikasi untuk membuka situs web' },
-  { word: 'android', hint: 'Sistem operasi perangkat mobile' },
-  { word: 'robot', hint: 'Mesin yang dapat menjalankan tugas otomatis' },
 ];
 
 function randomInt(min, max) {
@@ -137,39 +123,12 @@ function assertAllowedUrl(value, allowedHosts) {
 
 async function requestJson(value, allowedHosts) {
   const url = assertAllowedUrl(value, allowedHosts);
-  let lastError;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 7000);
-    try {
-      const response = await monitoredFetch('game-api:' + url.hostname, fetch, url, {
-        method: 'GET',
-        signal: controller.signal,
-        redirect: 'error',
-        headers: { accept: 'application/json', 'user-agent': 'SkyVerse-Game/1.0' },
-      });
-      if (!response.ok) {
-        const error = new Error('Game API mengembalikan HTTP ' + response.status + '.');
-        error.retryable = [500, 502, 503, 504].includes(response.status);
-        throw error;
-      }
-      const raw = (await readBoundedResponseBody(response, 3 * 1024 * 1024)).toString('utf8');
-      try {
-        return JSON.parse(raw);
-      } catch {
-        const error = new Error('Respons game API bukan JSON yang valid.');
-        error.retryable = false;
-        throw error;
-      }
-    } catch (error) {
-      lastError = error;
-      if (error.retryable === false || attempt > 0) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 300));
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-  throw lastError ?? new Error('Game API tidak tersedia.');
+  return gameHttp.requestJson('game-api:' + url.hostname, url, {
+    timeoutMs: ECONOMY_GAME_RULES.games.providerTimeoutMs,
+    retries: ECONOMY_GAME_RULES.games.providerRetries,
+    maxBytes: 3 * 1024 * 1024,
+    headers: { accept: 'application/json', 'user-agent': 'SkyVerse-Game/1.0' },
+  });
 }
 
 async function cacheOrLoad(repository, key, ttl, loader) {
@@ -242,31 +201,45 @@ function normalizeForComparison(value) {
     .replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
-async function createDogQuestion(repository) {
-  const fallbackBreeds = ['beagle', 'boxer', 'bulldog', 'chihuahua', 'dalmatian', 'doberman', 'husky', 'pug', 'rottweiler', 'terrier'];
-  let breeds;
-  try {
-    breeds = await cacheOrLoad(repository, 'dog:breeds', 7 * DAY, async () => {
-      const data = await requestJson('https://dog.ceo/api/breeds/list/all', ['dog.ceo']);
-      if (data.status !== 'success' || !data.message || typeof data.message !== 'object') {
-        throw new Error('Daftar ras anjing tidak valid.');
-      }
-      return Object.keys(data.message).filter(Boolean);
-    });
-  } catch {
-    breeds = fallbackBreeds;
-  }
+async function createTebakGambarQuestion(repository, chatId) {
+  const historyKey = 'siputzx:tebakgambar:used:' + String(chatId ?? 'global');
+  const previous = repository.getCache(historyKey);
+  const used = new Set(Array.isArray(previous) ? previous.map(Number).filter(Number.isFinite) : []);
+  let lastError = null;
 
-  const breed = pick(breeds);
-  const data = await requestJson('https://dog.ceo/api/breed/' + encodeURIComponent(breed) + '/images/random', ['dog.ceo']);
-  if (data.status !== 'success' || typeof data.message !== 'string') throw new Error('Gambar tebak gambar tidak tersedia.');
-  const readable = breed.replace(/-/g, ' ');
-  return {
-    prompt: 'Tebak ras anjing dari gambar ini.',
-    answer: readable,
-    acceptedAnswers: [readable, breed],
-    imageUrl: data.message,
-  };
+  for (let attempt = 0; attempt < ECONOMY_GAME_RULES.games.imageRetryCount; attempt += 1) {
+    try {
+      const data = await requestJson('https://api.siputzx.my.id/api/games/tebakgambar', ['api.siputzx.my.id']);
+      const item = data?.data;
+      const index = Number(item?.index);
+      const imageUrl = String(item?.img ?? '').trim();
+      const answer = String(item?.jawaban ?? '').trim();
+      const description = String(item?.deskripsi ?? '').trim();
+      if (data?.status !== true || !Number.isSafeInteger(index) || !imageUrl || !answer) {
+        throw new Error('Format soal Tebak Gambar dari provider tidak valid.');
+      }
+      if (used.has(index)) {
+        lastError = new Error('Provider mengirim soal Tebak Gambar yang baru saja dipakai.');
+        continue;
+      }
+      const parsed = assertAllowedUrl(imageUrl, IMAGE_HOSTS);
+      const image = await fetchGameImage(parsed.href);
+      used.add(index);
+      repository.setCache(historyKey, [...used].slice(-ECONOMY_GAME_RULES.games.imageQuestionHistorySize),
+        Date.now() + 30 * DAY);
+      return {
+        prompt: description || 'Tebak gambar berikut.',
+        answer,
+        acceptedAnswers: [answer],
+        imageUrl: parsed.href,
+        imageBuffer: image.buffer,
+        imageMimetype: image.mimetype,
+      };
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError ?? new Error('Soal Tebak Gambar sedang tidak tersedia.');
 }
 
 async function createPokemonQuestion(repository) {
@@ -344,29 +317,45 @@ async function createCharacterQuestion(repository) {
   throw lastError ?? new Error('Data karakter sedang tidak tersedia.');
 }
 
-function createWordQuestion() {
-  const entry = pick(WORD_BANK);
+function createWordQuestion(repository, chatId) {
+  const bank = WORD_BANK.filter((entry) => /^[a-z]{4,9}$/.test(entry.word)
+    && entry.category && entry.hint);
+  const previous = repository.getWordHistory?.(chatId) ?? [];
+  const used = new Set(previous);
+  let candidates = bank.filter((entry) => !used.has(entry.id));
+  if (!candidates.length) {
+    used.clear();
+    candidates = [...bank];
+  }
+  const entry = pick(candidates);
+  repository.setWordHistory?.(chatId, [...used, entry.id].slice(-ECONOMY_GAME_RULES.games.wordHistorySize));
+
   const letters = [...entry.word];
   let scrambled = entry.word;
-  for (let attempt = 0; attempt < 8 && scrambled === entry.word; attempt += 1) {
+  for (let attempt = 0; attempt < 20 && scrambled === entry.word; attempt += 1) {
     scrambled = shuffle(letters).join('');
   }
-  if (scrambled === entry.word) scrambled = entry.word.slice(1) + entry.word[0];
+  if (scrambled === entry.word) {
+    const different = letters.findIndex((letter) => letter !== letters[0]);
+    if (different > 0) [letters[0], letters[different]] = [letters[different], letters[0]];
+    scrambled = letters.join('');
+  }
   return {
-    prompt: ['🔤 Susun huruf berikut menjadi kata yang benar:', '', scrambled.toUpperCase(), '', 'Petunjuk: ' + entry.hint].join('\n'),
+    prompt: ['🔤 Susun huruf berikut menjadi kata yang benar:', '', scrambled.toUpperCase(),
+      '', 'Kategori: ' + entry.category, 'Petunjuk: ' + entry.hint].join('\n'),
     answer: entry.word,
     acceptedAnswers: [entry.word],
     imageUrl: null,
   };
 }
 
-export async function createGameQuestion(game, repository) {
+export async function createGameQuestion(game, repository, chatId = null) {
   switch (game) {
     case 'quiz': return createQuizQuestion(repository);
-    case 'tebakgambar': return createDogQuestion(repository);
+    case 'tebakgambar': return createTebakGambarQuestion(repository, chatId);
     case 'tebakpokemon': return createPokemonQuestion(repository);
     case 'tebakbendera': return createFlagQuestion(repository);
-    case 'susunkata': return createWordQuestion();
+    case 'susunkata': return createWordQuestion(repository, chatId);
     case 'tebakkarakter': return createCharacterQuestion(repository);
     default: throw new Error('Mode game tidak dikenal.');
   }
@@ -374,21 +363,13 @@ export async function createGameQuestion(game, repository) {
 
 export async function fetchGameImage(value) {
   const url = assertAllowedUrl(value, IMAGE_HOSTS);
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
-  try {
-    const response = await fetch(url, { signal: controller.signal, redirect: 'error', headers: { accept: 'image/jpeg,image/png,image/webp' } });
-    if (!response.ok) throw new Error('Gambar game mengembalikan HTTP ' + response.status + '.');
-    const contentType = String(response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) {
-      throw new Error('Format gambar game tidak didukung.');
-    }
-    const length = Number(response.headers.get('content-length') ?? 0);
-    if (length > 5 * 1024 * 1024) throw new Error('Ukuran gambar game melebihi batas.');
-    const buffer = await readBoundedResponseBody(response, 5 * 1024 * 1024);
-    if (!buffer.length) throw new Error('Gambar game kosong atau terlalu besar.');
-    return { buffer, mimetype: contentType };
-  } finally {
-    clearTimeout(timeout);
-  }
+  const result = await gameHttp.requestBuffer('game-image:' + url.hostname, url, {
+    timeoutMs: ECONOMY_GAME_RULES.games.providerTimeoutMs,
+    retries: ECONOMY_GAME_RULES.games.providerRetries,
+    maxBytes: 5 * 1024 * 1024,
+    expectedContentType: 'image/',
+    headers: { accept: 'image/*', 'user-agent': 'SkyVerse-Game/1.0' },
+  });
+  if (!result.data?.length) throw new Error('Gambar game kosong.');
+  return { buffer: result.data, mimetype: result.contentType.split(';')[0].trim().toLowerCase() };
 }

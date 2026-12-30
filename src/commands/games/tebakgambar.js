@@ -2,7 +2,7 @@ import { startGame } from '../../games/manager.js';
 
 export const command = {
   name: 'tebakgambar',
-  description: 'Menebak ras anjing dari gambar acak.',
+  description: 'Menebak jawaban dari soal gambar acak.',
   category: 'games',
   aliases: ['tgambar'],
   usage: 'tebakgambar',

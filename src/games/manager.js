@@ -13,6 +13,20 @@ export const GAME_LABELS = Object.freeze({
 
 const GAME_DURATION_MS = ECONOMY_CONFIG.progression.gameDurationMs;
 const GAME_POINTS = ECONOMY_CONFIG.progression.gamePoints;
+const gameExpiryTimers = new Map();
+
+export function cleanupGameTimers() {
+  for (const timer of gameExpiryTimers.values()) clearTimeout(timer);
+  const count = gameExpiryTimers.size;
+  gameExpiryTimers.clear();
+  return count;
+}
+
+function clearGameTimer(chatId) {
+  const timer = gameExpiryTimers.get(chatId);
+  if (timer) clearTimeout(timer);
+  gameExpiryTimers.delete(chatId);
+}
 
 function normalizeAnswer(value) {
   return String(value ?? '').normalize('NFKD')
@@ -48,8 +62,10 @@ export async function startGame(ctx, game) {
   let question;
   let image = null;
   try {
-    question = await createGameQuestion(game, ctx.repositories.games);
-    if (question.imageUrl) image = await fetchGameImage(question.imageUrl);
+    question = await createGameQuestion(game, ctx.repositories.games, ctx.chatId);
+    if (question.imageUrl) image = question.imageBuffer
+      ? { buffer: question.imageBuffer, mimetype: question.imageMimetype ?? 'image/jpeg' }
+      : await fetchGameImage(question.imageUrl);
   } catch (error) {
     await ctx.reply('Data game sedang tidak tersedia. Coba lagi sebentar lagi.\n\n' + String(error?.message ?? error).slice(0, 160));
     return;
@@ -80,7 +96,21 @@ export async function startGame(ctx, game) {
       : await ctx.reply(caption);
     if (!sent?.key?.id) throw new Error('Pesan game tidak mendapatkan ID.');
     ctx.repositories.games.setSessionMessageId(ctx.chatId, sent.key.id);
+    clearGameTimer(ctx.chatId);
+    const timer = setTimeout(async () => {
+      gameExpiryTimers.delete(ctx.chatId);
+      const expired = ctx.repositories.games.finishSession(ctx.chatId, sent.key.id);
+      if (!expired) return;
+      try {
+        await ctx.socket.sendMessage(ctx.chatId, {
+          text: '⏰ Waktu ' + GAME_LABELS[game] + ' habis. Jawaban: *' + expired.answer + '*',
+        });
+      } catch {}
+    }, Math.max(1, now + GAME_DURATION_MS - Date.now()));
+    timer.unref?.();
+    gameExpiryTimers.set(ctx.chatId, timer);
   } catch (error) {
+    clearGameTimer(ctx.chatId);
     ctx.repositories.games.finishSession(ctx.chatId);
     throw error;
   }
@@ -98,6 +128,7 @@ export async function handleGameSessionReply({ repositories, economy, socket, ch
 
   const replyOptions = message?.key?.remoteJid?.endsWith('@newsletter') ? {} : { quoted: message };
   if (session.expiresAt <= Date.now()) {
+    clearGameTimer(chatId);
     repositories.games.finishSession(chatId, stanzaId);
     await socket.sendMessage(chatId, {
       text: '⏰ Waktu habis! Jawaban yang benar: *' + session.answer + '*',
@@ -114,6 +145,7 @@ export async function handleGameSessionReply({ repositories, economy, socket, ch
     return true;
   }
 
+  clearGameTimer(chatId);
   const reward = senderJid ? economy.gameReward() : 0;
   const completion = repositories.games.completeWin({
     chatId,
