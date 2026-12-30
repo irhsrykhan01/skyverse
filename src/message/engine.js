@@ -1621,7 +1621,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
   function identityAliases(jid) {
     const aliases = new Set();
     const pending = [jid];
-    while (pending.length && aliases.size < 8) {
+    while (pending.length && aliases.size < 12) {
       const raw = pending.pop();
       const normalized = normalizeIdentityJid(raw);
       if (!normalized || aliases.has(normalized)) continue;
@@ -1629,6 +1629,11 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       const mapping = repositories.users.getIdentityMapping?.(normalized);
       const mapped = lidToPn.get(normalized) ?? mapping?.pn_jid ?? mapping?.lid ?? null;
       if (mapped) pending.push(mapped);
+      if (normalized.endsWith('@s.whatsapp.net')) {
+        const number = normalized.split('@')[0];
+        const account = repositories.users.findByNumber?.(number);
+        if (account?.jid && !aliases.has(account.jid)) pending.push(account.jid);
+      }
     }
     return aliases;
   }
