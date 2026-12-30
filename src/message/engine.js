@@ -196,6 +196,17 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       code: 'GROUP_METADATA_TIMEOUT',
     })
       .then((metadata) => {
+        for (const participant of Array.isArray(metadata?.participants) ? metadata.participants : []) {
+          const participantLid = [participant?.lid, participant?.id]
+            .find((value) => typeof value === 'string' && value.endsWith('@lid'));
+          const participantPn = [participant?.pn, participant?.phoneNumber, participant?.id]
+            .find((value) => typeof value === 'string' && value.endsWith('@s.whatsapp.net'));
+          if (participantLid && participantPn) {
+            repositories.users.upsertIdentityMapping?.({ lid: participantLid, pnJid: participantPn });
+            const knownUser = repositories.users.get(participantLid);
+            if (knownUser) repositories.users.upsert({ jid: participantLid, phoneJid: participantPn, pushName: participant?.name ?? participant?.notify ?? knownUser.push_name, isBot: Boolean(knownUser.is_bot) });
+          }
+        }
         const durationMs = Date.now() - lookupStartedAt;
         if (durationMs >= 1_000) {
           logger.warn('Group metadata lookup was slow.', { chatId: groupJid, durationMs });
@@ -910,7 +921,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
     let limitReceipt = null;
     let limitReceiptDelegated = false;
-    const context = createMessageContext({ socket: commandSocket, message, command, registry, identity, config, parsed, providers, apiWatchdog, repositories, economy, premium, groupModeration, jadibotManager, resolveGroupMetadata: () => getCachedGroupMetadata(socket, chatId), getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, sbe, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? null, getLimitReceipt: () => limitReceipt, onLimitEnqueue: () => { limitReceiptDelegated = true; } });
+    const context = createMessageContext({ socket: commandSocket, message, command, registry, identity, config, parsed, providers, apiWatchdog, repositories, economy, premium, groupModeration, jadibotManager, resolveGroupMetadata: () => getCachedGroupMetadata(socket, chatId), getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, sbe, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? repositories.users.getPhoneJidByLid?.(jid) ?? null, getLimitReceipt: () => limitReceipt, onLimitEnqueue: () => { limitReceiptDelegated = true; } });
     let permission;
     try {
       permission = await context.permissionLevel(command.permission);
@@ -1407,6 +1418,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         const pn = mapping?.pn;
         if (!lid || !pn || !String(lid).endsWith('@lid') || !String(pn).endsWith('@s.whatsapp.net')) return;
         setBoundedCacheEntry(lidToPn, lid, pn, MAX_LID_MAPPINGS);
+        repositories.users.upsertIdentityMapping?.({ lid, pnJid: pn });
         const existing = repositories.users.get(lid);
         if (existing) repositories.users.upsert({ jid: lid, phoneJid: pn, pushName: existing.push_name, isBot: Boolean(existing.is_bot) });
       } catch (error) {

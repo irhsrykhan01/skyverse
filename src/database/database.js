@@ -148,6 +148,12 @@ export async function createDatabase(databasePath, logger) {
       coin_unlimited INTEGER NOT NULL DEFAULT 0,
       last_claim_at INTEGER NOT NULL DEFAULT 0
     );
+    CREATE TABLE IF NOT EXISTS user_identity_mappings (
+      lid TEXT PRIMARY KEY,
+      pn_jid TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_identity_mappings_pn ON user_identity_mappings (pn_jid);
     CREATE TABLE IF NOT EXISTS groups (
       jid TEXT PRIMARY KEY, subject TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
     );

@@ -51,6 +51,25 @@ export function createRepositories(database) {
     return { created: true, user: getUser(jid) };
   }
 
+  function upsertIdentityMapping({ lid, pnJid }) {
+    const normalizedLid = typeof lid === 'string' ? lid.trim() : '';
+    const normalizedPn = typeof pnJid === 'string' ? pnJid.trim().replace(/:\\d+@/, '@') : '';
+    if (!normalizedLid.endsWith('@lid') || !/^[1-9][0-9]{7,14}@s\\.whatsapp\\.net$/.test(normalizedPn)) return false;
+    database.exec(
+      `INSERT INTO user_identity_mappings (lid, pn_jid, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(lid) DO UPDATE SET pn_jid = excluded.pn_jid, updated_at = excluded.updated_at`,
+      [normalizedLid, normalizedPn, Date.now()],
+    );
+    return true;
+  }
+
+  function getPhoneJidByLid(lid) {
+    if (typeof lid !== 'string' || !lid.endsWith('@lid')) return null;
+    const row = database.get('SELECT pn_jid FROM user_identity_mappings WHERE lid = ?', [lid]);
+    return typeof row?.pn_jid === 'string' && row.pn_jid.endsWith('@s.whatsapp.net') ? row.pn_jid : null;
+  }
+
   function upsertGroup({ jid, subject = null }) {
     if (!jid) return;
     const existing = database.get('SELECT subject FROM groups WHERE jid = ?', [jid]);
@@ -530,7 +549,7 @@ export function createRepositories(database) {
   }
 
   return Object.freeze({
-    users: Object.freeze({ upsert: upsertUser, get: getUser, findByNumber: findUserByNumber, updateWallet }),
+    users: Object.freeze({ upsert: upsertUser, get: getUser, findByNumber: findUserByNumber, updateWallet, upsertIdentityMapping, getPhoneJidByLid }),
     groups: Object.freeze({ upsert: upsertGroup }),
     commands: Object.freeze({ increment: incrementCommand, stats, userStats, userCommandUsage }),
     economy: Object.freeze({

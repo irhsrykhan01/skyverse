@@ -108,13 +108,18 @@ export function createMessageContext({ socket, message, command, registry, ident
   const senderPhoneJid = directPhoneJid || (existingUser?.number ? `${existingUser.number}@s.whatsapp.net` : null);
   const isOwner = identity.isOwner(senderPhoneJid || senderJid);
   const userRecord = existingUser ?? economy?.ensureUser(senderJid, { pushName: message.pushName ?? null });
-  if (userRecord && directPhoneJid) {
+  const lidJid = [message?.key?.participant, message?.key?.remoteJid]
+    .find((value) => typeof value === 'string' && value.endsWith('@lid')) ?? null;
+  if (userRecord && senderJid) {
     repositories.users.upsert({
       jid: senderJid,
       phoneJid: directPhoneJid,
       pushName: message.pushName ?? userRecord.push_name ?? null,
       isBot: Boolean(userRecord.is_bot),
     });
+  }
+  if (lidJid && directPhoneJid) {
+    repositories.users.upsertIdentityMapping?.({ lid: lidJid, pnJid: directPhoneJid });
   }
   const refreshedUser = repositories.users.get(senderJid) ?? userRecord;
   const directPhoneNumber = directPhoneJid ? normalizePhoneNumber(String(directPhoneJid).split('@')[0]) : null;
