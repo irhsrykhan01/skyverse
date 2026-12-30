@@ -149,7 +149,7 @@ export function isViewOnceMessage(value) {
     if (wrapper) { content = content[wrapper].message; continue; }
     break;
   }
-  return Boolean(content?.imageMessage?.viewOnce || content?.videoMessage?.viewOnce || content?.ptvMessage?.viewOnce || content?.audioMessage?.viewOnce);
+  return Boolean(content?.imageMessage?.viewOnce || content?.imageMessage?.isViewOnce || content?.videoMessage?.viewOnce || content?.videoMessage?.isViewOnce || content?.ptvMessage?.viewOnce || content?.ptvMessage?.isViewOnce || content?.audioMessage?.viewOnce || content?.audioMessage?.isViewOnce);
 }
 
 function normalizeIdentityJid(value) {
