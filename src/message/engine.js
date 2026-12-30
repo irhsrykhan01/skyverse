@@ -135,7 +135,7 @@ function isViewOnceMessage(value) {
     if (wrapper) { content = content[wrapper].message; continue; }
     break;
   }
-  return Boolean(content?.imageMessage?.viewOnce || content?.videoMessage?.viewOnce || content?.audioMessage?.viewOnce);
+  return Boolean(content?.imageMessage?.viewOnce || content?.videoMessage?.viewOnce || content?.ptvMessage?.viewOnce || content?.audioMessage?.viewOnce);
 }
 
 function normalizeIdentityJid(value) {
@@ -1496,7 +1496,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
             ? 'Pesan sekali lihat terdeteksi. SkyVerse hanya akan mencoba memulihkannya dalam format sekali lihat.'
             : 'SkyVerse mencoba memulihkan pesan dengan mempertahankan jenis dan format aslinya.',
         `Waktu pesan: ${eventTime}`,
-      ].join('\\n');
+      ].join('\n');
       try {
         await socket.sendMessage(destination, { text: info });
         if (cached.mediaOmitted) {
