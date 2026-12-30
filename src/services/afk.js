@@ -9,12 +9,12 @@ function normalizeJid(value) {
 }
 
 function isPhoneJid(value) {
-  return typeof value === 'string' && /^[1-9][0-9]{7,14}@s\\.whatsapp\\.net$/.test(value);
+  return typeof value === 'string' && /^[1-9][0-9]{7,14}@s\.whatsapp\.net$/.test(value);
 }
 
 export function createAfkService(repositories) {
   function getAccountJids(context) {
-    const ids = new Set([normalizeJid(context?.senderJid)].filter(Boolean));
+    const ids = new Set([normalizeJid(context?.senderJid), normalizeJid(context?.senderPhoneJid)].filter(Boolean));
     const sender = normalizeJid(context?.senderJid);
     const current = sender ? repositories.users.get(sender) : null;
     const phoneSource = context?.senderPhoneJid ?? current?.number
