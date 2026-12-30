@@ -1,6 +1,7 @@
 import { createCapabilityEngine } from './capabilities.js';
 import { findGroupParticipant, participantMatchesAny } from './group-target.js';
 import { preserveMultilineText } from '../utils/text.js';
+import { resolveUserDisplay } from '../security/user-display.js';
 
 function getGroupContext(context) {
   if (!context.isGroup) throw new Error('Command ini hanya dapat digunakan di group.');
@@ -148,10 +149,21 @@ export function createGroupService() {
     if (!participants.length) throw new Error('Tidak ada anggota group yang bisa di-mention.');
     const intro = preserveMultilineText(text).trim();
     const introLines = intro ? intro.split('\n').map((line) => `│ ${line}`) : [];
+    const labels = participants.map((jid) => {
+      const participant = (group?.participants ?? []).find((item) => [item.id, item.lid, item.pn].includes(jid));
+      const user = ctx.repositories?.users?.get?.(jid) ?? null;
+      return resolveUserDisplay({
+        jid,
+        user,
+        participant,
+        pushName: participant?.notify ?? participant?.name ?? null,
+        phoneJid: participant?.pn ?? null,
+      }).label;
+    });
     const lines = [
       '╭───〔 *TAGALL* 〕───',
       ...(introLines.length ? [...introLines, '│'] : []),
-      ...participants.map((jid) => `│ @${String(jid).split('@')[0]}`),
+      ...labels.map((label) => `│ ${label}`),
       '╰───────────────',
     ];
     const body = lines.join('\n');

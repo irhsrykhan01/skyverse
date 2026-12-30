@@ -1,5 +1,6 @@
 import { createGroupWarningService, kickAfterWarningLimit, GROUP_WARNING_LIMIT } from '../../services/group-warnings.js';
 import { findGroupParticipant, getGroupTarget, participantMatchesAny } from '../../services/group-target.js';
+import { resolveUserDisplay } from '../../security/user-display.js';
 
 export const command = {
   name: 'warn',
@@ -41,7 +42,9 @@ export const command = {
         : escalation?.reason === 'admin_exempt'
           ? '\nℹ️ Target adalah admin grup, sehingga tidak terkena auto-kick.'
           : '';
-    await ctx.reply(`⚠️ Warning diberikan.\nTarget: @${mentionTarget.split('@')[0]}\nJumlah: ${count}/${GROUP_WARNING_LIMIT}${actionText}\nAlasan: ${reason}`, {
+    const user = ctx.repositories.users.get(mentionTarget) ?? ctx.repositories.users.get(target);
+    const identity = resolveUserDisplay({ jid: mentionTarget, user, participant, pushName: participant.notify ?? participant.name ?? null, phoneJid: participant.pn ?? null });
+    await ctx.reply(`⚠️ Warning diberikan.\nTarget: ${identity.label}\nJumlah: ${count}/${GROUP_WARNING_LIMIT}${actionText}\nAlasan: ${reason}`, {
       sendOptions: { mentions: [mentionTarget] },
     });
   },

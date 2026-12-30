@@ -1,5 +1,6 @@
 import { findGroupParticipant, getGroupTarget, participantMatchesAny } from '../../services/group-target.js';
 import { UNLIMITED_SYMBOL } from '../../economy/config.js';
+import { resolveUserDisplay } from '../../security/user-display.js';
 
 export const command = {
   name: 'transfer',
@@ -46,8 +47,8 @@ export const command = {
     });
     if (!result.ok) {
       await ctx.reply(result.reason === 'funds'
-        ? 'Coin tidak cukup. Nominal: ' + amount + ' + fee ' + (result.fee ?? Math.ceil(amount * 0.05))
-          + ' = ' + (result.totalDebit ?? amount + Math.ceil(amount * 0.05)) + ' Coin. Saldo: ' + result.balance
+        ? 'Coin tidak cukup. Nominal: ' + amount.toLocaleString('id-ID') + ' + fee ' + (result.fee ?? Math.ceil(amount * 0.05)).toLocaleString('id-ID')
+          + ' = ' + (result.totalDebit ?? amount + Math.ceil(amount * 0.05)).toLocaleString('id-ID') + ' Coin. Saldo: ' + Number(result.balance ?? 0).toLocaleString('id-ID')
         : result.reason === 'self'
           ? 'Tidak dapat transfer Coin ke akun sendiri.'
           : result.reason === 'bot'
@@ -62,11 +63,20 @@ export const command = {
       return;
     }
 
+    const recipientUser = ctx.repositories.users.get(result.recipientJid)
+      ?? ctx.repositories.users.get(target);
+    const identity = resolveUserDisplay({
+      jid: result.recipientJid,
+      user: recipientUser,
+      participant,
+      pushName: participant.notify ?? participant.name ?? null,
+      phoneJid: participant.pn ?? null,
+    });
     await ctx.reply(
-      '✅ Transfer ' + amount + ' 🪙 berhasil ke @' + result.recipientJid.split('@')[0]
-      + '.\nFee transfer: ' + result.fee + ' 🪙'
-      + '\nTotal dipotong: ' + result.totalDebit + ' 🪙'
-      + '\nSaldo kamu: ' + (result.unlimited ? UNLIMITED_SYMBOL : result.balance) + ' 🪙',
+      '✅ Transfer ' + amount.toLocaleString('id-ID') + ' 🪙 berhasil ke ' + identity.label
+      + '.\nFee transfer: ' + Number(result.fee || 0).toLocaleString('id-ID') + ' 🪙'
+      + '\nTotal dipotong: ' + Number(result.totalDebit || 0).toLocaleString('id-ID') + ' 🪙'
+      + '\nSaldo kamu: ' + (result.unlimited ? UNLIMITED_SYMBOL : Number(result.balance || 0).toLocaleString('id-ID')) + ' 🪙',
       { sendOptions: { mentions: [result.recipientJid] } },
     );
     await ctx.economy.persist();

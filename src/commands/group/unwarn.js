@@ -1,5 +1,6 @@
 import { createGroupWarningService } from '../../services/group-warnings.js';
 import { findGroupParticipant, getGroupTarget } from '../../services/group-target.js';
+import { resolveUserDisplay } from '../../security/user-display.js';
 
 export const command = {
   name: 'unwarn',
@@ -23,7 +24,9 @@ export const command = {
     const mentionTarget = participant.id ?? participant.lid ?? participant.pn ?? target;
     const service = createGroupWarningService(ctx.repositories);
     const count = service.remove(ctx.chatId, warningAliases);
-    await ctx.reply(`✅ Warning dikurangi.\nTarget: @${mentionTarget.split('@')[0]}\nJumlah tersisa: ${count}`, {
+    const user = ctx.repositories.users.get(mentionTarget) ?? ctx.repositories.users.get(target);
+    const identity = resolveUserDisplay({ jid: mentionTarget, user, participant, pushName: participant.notify ?? participant.name ?? null, phoneJid: participant.pn ?? null });
+    await ctx.reply(`✅ Warning dikurangi.\nTarget: ${identity.label}\nJumlah tersisa: ${count}`, {
       sendOptions: { mentions: [mentionTarget] },
     });
   },
