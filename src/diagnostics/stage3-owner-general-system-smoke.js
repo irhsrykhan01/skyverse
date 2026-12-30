@@ -93,6 +93,16 @@ try {
   unbanCtx.parsed = { args: [], rawArgs: '' };
   await unbanCommand.execute(unbanCtx);
   assert.equal(isBanned(database, user), false);
+  banCtx.message.message.extendedTextMessage.contextInfo.mentionedJid = [];
+  banCtx.message.message.extendedTextMessage.contextInfo.participant = lid;
+  banCtx.parsed = { args: [], rawArgs: 'dibutuhkan untuk pengujian' };
+  await banCommand.execute(banCtx);
+  assert.equal(database.get('SELECT reason FROM banned_users WHERE user_jid=?', [user]).reason, 'dibutuhkan untuk pengujian', 'Reply-based ban must preserve the full optional reason.');
+  unbanCtx.message.message.extendedTextMessage.contextInfo.mentionedJid = [];
+  unbanCtx.message.message.extendedTextMessage.contextInfo.participant = lid;
+  unbanCtx.parsed = { args: [], rawArgs: '' };
+  await unbanCommand.execute(unbanCtx);
+  assert.equal(isBanned(database, user), false, 'Reply-based unban must work without command arguments.');
 
   assert.equal(formatAfkDuration(30_000), '< 1m');
   assert.equal(formatAfkDuration(8 * 60_000), '8m');
