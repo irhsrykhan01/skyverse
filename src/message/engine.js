@@ -96,7 +96,7 @@ function resolveDisplayLabel(repositories, jid, { pushName = null, participant =
   const mapping = repositories?.users?.getIdentityMapping?.(jid) ?? null;
   return resolveUserDisplay({ jid, user, pushName, participant, phoneJid: mapping?.pn_jid ?? null, lidMapping: mapping }).label;
 }
-function getContextInfos(message) {
+export function getContextInfos(message) {
   const content = unwrapMessageContent(message);
   const infos = [];
   if (content?.contextInfo && typeof content.contextInfo === 'object') infos.push(content.contextInfo);
@@ -109,7 +109,7 @@ function getContextInfos(message) {
 function getContextInfo(message) {
   return getContextInfos(message)[0] ?? null;
 }
-function getMentionedJids(message) {
+export function getMentionedJids(message) {
   return [...new Set(getContextInfos(message).flatMap((info) =>
     Array.isArray(info?.mentionedJid) ? info.mentionedJid.filter(Boolean).map(String) : [],
   ))];
