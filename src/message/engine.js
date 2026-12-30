@@ -1036,7 +1036,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
 
     let limitReceipt = null;
     let limitReceiptDelegated = false;
-    const context = createMessageContext({ socket: commandSocket, message, command, registry, identity, config, parsed, providers, apiWatchdog, repositories, economy, premium, groupModeration, jadibotManager, resolveGroupMetadata: () => getCachedGroupMetadata(socket, chatId), getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, sbe, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? repositories.users.getPhoneJidByLid?.(jid) ?? null, getLimitReceipt: () => limitReceipt, onLimitEnqueue: () => { limitReceiptDelegated = true; } });
+    const context = createMessageContext({ socket: commandSocket, message, command, registry, identity, config, parsed, providers, apiWatchdog, repositories, economy, premium, groupModeration, jadibotManager, resolveGroupMetadata: () => getCachedGroupMetadata(socket, chatId), getRuntimeStats, getDatabaseStats: () => database?.getStatus?.() ?? null, sbe, reminders, scheduleReminder: (reminderId) => scheduleReminder(reminderId), cancelScheduledReminder: (reminderId) => cancelScheduledReminder(reminderId), attendance: Object.freeze({ getActive: attendance.getActive, create: attendance.create, setPollMessageId: attendance.setPollMessageId, setReportMessageId: attendance.setReportMessageId, abort: attendance.abort }), scheduleAttendance: (sessionId) => scheduleAttendance(sessionId), resolveNewsletterMessage, resolveGroupMessage, resolveLidPhoneJid: (jid) => lidToPn.get(jid) ?? repositories.users.getPhoneJidByLid?.(jid) ?? null, getLimitReceipt: () => limitReceipt, onLimitEnqueue: () => { limitReceiptDelegated = true; }, isSocketActive: (candidate) => candidate === commandSocket && socket === activeSocket });
     let permission;
     try {
       permission = await context.permissionLevel(command.permission);
@@ -1108,7 +1108,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
       slowReactionTimer = setTimeout(async () => { slowReactionShown = true; await safeReact(context, '⏳'); }, slowCommandDelay);
       commandStartedAt = Date.now();
       logger.debug('Command execution started.', { pid: process.pid, chatId, messageId, command: command.name });
-      stopCommandTyping = startTyping(commandSocket, chatId);
+      stopCommandTyping = startTyping(commandSocket, chatId, { isSocketActive: () => socket === activeSocket });
       await command.execute(context);
       if (limitReceipt?.ok && !limitReceiptDelegated) {
         if (!economy.commitLimit(senderJid, limitReceipt)) throw new Error('Limit reservation could not be committed after command execution.');
@@ -1197,6 +1197,7 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         message,
         socket,
         sock: socket,
+        isSocketActive: () => socket === activeSocket,
         chatId,
         senderJid,
         senderPhoneJid,
