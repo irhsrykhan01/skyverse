@@ -85,12 +85,14 @@ export function createAfkService(repositories) {
     return state ?? null;
   }
 
-  function recordForward(context, state) {
-    if (!state?.userId || !Number.isFinite(Number(state.startedAt))) return state;
-    const next = { ...state, forwardedCount: Math.max(0, Number(state.forwardedCount) || 0) + 1 };
-    const aliases = new Set([state.userId, ...(Array.isArray(state.aliases) ? state.aliases : []), ...getAccountJids(context)]);
+  function reserveForward(context, state, limit = 12) {
+    if (!state?.userId || !Number.isFinite(Number(state.startedAt))) return false;
+    const current = get(context) ?? state;
+    if (Number(current.forwardedCount || 0) >= Math.max(1, Math.floor(Number(limit) || 12))) return false;
+    const next = { ...current, forwardedCount: Math.max(0, Number(current.forwardedCount) || 0) + 1 };
+    const aliases = new Set([current.userId, ...(Array.isArray(current.aliases) ? current.aliases : []), ...getAccountJids(context)]);
     for (const jid of aliases) repositories.settings.set('user', jid, KEY, JSON.stringify(next));
-    return next;
+    return true;
   }
 
   function recordMissed(state, entry) {
@@ -113,5 +115,5 @@ export function createAfkService(repositories) {
     return repositories.afkInbox?.clear?.(state.userId, Number(state.startedAt)) ?? 0;
   }
 
-  return Object.freeze({ get, set, clear, recordForward, recordMissed, getMissed, clearMissed });
+  return Object.freeze({ get, set, clear, reserveForward, recordMissed, getMissed, clearMissed });
 }
