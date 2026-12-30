@@ -150,7 +150,8 @@ export async function createDatabase(databasePath, logger) {
     );
     CREATE TABLE IF NOT EXISTS user_identity_mappings (
       lid TEXT PRIMARY KEY,
-      pn_jid TEXT NOT NULL,
+      pn_jid TEXT NOT NULL DEFAULT '',
+      display_name TEXT,
       updated_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_user_identity_mappings_pn ON user_identity_mappings (pn_jid);
@@ -187,6 +188,18 @@ export async function createDatabase(databasePath, logger) {
     while (migrationStatement.step()) columns.push(migrationStatement.getAsObject().name);
   } finally {
     migrationStatement.free();
+  }
+
+  const identityColumnsStatement = database.prepare('PRAGMA table_info(user_identity_mappings)');
+  const identityColumns = [];
+  try {
+    while (identityColumnsStatement.step()) identityColumns.push(identityColumnsStatement.getAsObject().name);
+  } finally {
+    identityColumnsStatement.free();
+  }
+  if (!identityColumns.includes('display_name')) {
+    database.exec('ALTER TABLE user_identity_mappings ADD COLUMN display_name TEXT');
+    migrated = true;
   }
 
   const migrations = [
