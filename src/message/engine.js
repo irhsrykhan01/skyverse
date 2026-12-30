@@ -690,7 +690,9 @@ export function createMessageEngine({ config, logger, identity, registry, reposi
         : elapsedMinutes > 0 ? String(elapsedMinutes) + ' menit' : 'kurang dari 1 menit';
 
       let pmSent = false;
-      const cooldownKey = chatId + ':' + senderJid + ':' + targetUserId;
+      const senderAliases = identityAliases(senderJid);
+      const senderKey = [...senderAliases].sort()[0] ?? senderJid;
+      const cooldownKey = chatId + ':' + senderKey + ':' + targetUserId;
       const previousPm = afkPmAt.get(cooldownKey) ?? 0;
       const inboxEntry = {
         chatId,
