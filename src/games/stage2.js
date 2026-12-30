@@ -378,11 +378,21 @@ export async function handleStage2Message({ socket, message, chatId, senderJid, 
   }
   if (session.game === 'family100') {
     const answer = normalize(raw);
-    const index = state.slots.findIndex((slot) => !slot.by && [slot.answer, ...(slot.aliases ?? [])].map(normalize).includes(answer));
-    if (index < 0) return false;
-    state.slots[index].by = sender;
-    if (!state.contributors.includes(sender)) state.contributors.push(sender);
-    updateSession(db, chatId, state);
+    let index = -1;
+    let claimed = false;
+    db.transaction(() => {
+      const fresh = getSession(db, chatId);
+      if (!fresh || fresh.game !== 'family100') return;
+      index = fresh.state.slots.findIndex((slot) => !slot.by && [slot.answer, ...(slot.aliases ?? [])].map(normalize).includes(answer));
+      if (index < 0) return;
+      fresh.state.slots[index].by = sender;
+      if (!fresh.state.contributors.includes(sender)) fresh.state.contributors.push(sender);
+      updateSession(db, chatId, fresh.state);
+      state.slots = fresh.state.slots;
+      state.contributors = fresh.state.contributors;
+      claimed = true;
+    });
+    if (!claimed) return false;
     await socket.sendMessage(chatId, { react: { text: '✅', key: message.key } }).catch(() => {});
     const now = Date.now();
     if (state.slots.every((slot) => slot.by)) {
