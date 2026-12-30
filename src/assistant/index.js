@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { buildAssistantToolRegistry, resolveAssistantTool } from './command-tools.js';
 import { executeCommandViaAssistant } from './command-executor.js';
 import { monitoredFetch, reportProviderFailure, reportProviderSuccess } from '../services/providers/http.js';
+import { startTyping } from '../utils/typing-presence.js';
 
 const MAX_CACHE_ENTRIES = 300;
 const CACHE_TTL_MS = 600000;
@@ -357,6 +358,7 @@ export function createSkyVerseAssistant({
         return true;
       }
       toolCooldowns.set(toolRateKey, now + toolCooldownDuration);
+      const stopConfirmationTyping = startTyping(originalContext.socket, chatId);
       const execution = await executeCommandViaAssistant({
         commandName: pending.commandName,
         rawArgs: pending.rawArgs,
@@ -367,7 +369,7 @@ export function createSkyVerseAssistant({
           senderKey: userKey,
           createdAt: pending.createdAt,
         },
-      });
+      }).finally(stopConfirmationTyping);
       if (execution.messageCountSent > 0) return true;
       if (execution.executed === true) {
         await sendSafely(
@@ -403,6 +405,7 @@ export function createSkyVerseAssistant({
     if (inFlight.has(rateKey) || (cooldowns.get(rateKey) ?? 0) > now) return false;
     inFlight.add(rateKey);
     cooldowns.set(rateKey, now + USER_COOLDOWN_MS);
+    const stopAssistantTyping = startTyping(originalContext?.socket, chatId);
     let successfulExecution = null;
 
     try {
@@ -560,6 +563,7 @@ export function createSkyVerseAssistant({
       return true;
     } finally {
       inFlight.delete(rateKey);
+      stopAssistantTyping();
     }
   }
   async function explainCommandError({ commandName, safeMessage, chatId, senderJid, send }) {
