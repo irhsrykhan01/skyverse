@@ -109,12 +109,12 @@ try {
   const noBotAdmin={...ctx,capabilities:{async requireAdmin(){return {known:false,isAdmin:false};}},getGroupMetadata:async()=>({participants:[]})};
   await assert.rejects(()=>registry.resolve('open').execute(noBotAdmin),/Bot harus menjadi admin/);
   const visible=registry.all({includeHidden:false});
-  assert.equal(visible.length,152,'Total Command must be exactly 152.');
+  assert.equal(visible.length,156,'Total Command must be exactly 156.');
   const expected=['add','close','demote','mute','open','poll','promote','revoke','setgc','unmute'];
   const actual=visible.filter((item)=>item.category==='admin'&&expected.includes(item.name)).map((item)=>item.name).sort();
   assert.deepEqual(actual,expected);
-  assert.equal(new Set(visible.map((item)=>item.name)).size,152);
-  console.log('Stage 4 admin group smoke: migration, canonical identity, mute gate, expiry, command registry 152 PASS.');
+  assert.equal(new Set(visible.map((item)=>item.name)).size,156);
+  console.log('Stage 4 admin group smoke: migration, canonical identity, mute gate, expiry, command registry 156 PASS.');
 } finally {
   await database?.close?.();
   await rm(root,{recursive:true,force:true});

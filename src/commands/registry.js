@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { suggestNameMatches } from '../utils/similarity.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
-const BLOCKED_COMMANDS = new Set(['qc', 'schannel', 'sch', 'sendstc']);
+const BLOCKED_COMMANDS = new Set(['schannel', 'sch', 'sendstc']);
 const PERMISSION_ORDER = Object.freeze({ user: 0, admin: 1, owner: 2 });
 
 // Command access groups and menu visibility follow the same permission tiers.
