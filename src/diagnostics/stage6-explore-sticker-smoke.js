@@ -233,9 +233,9 @@ try {
   assert.deepEqual(explore, ['anime','film','gempa','github','jadwalsholat','kbbi','kurs','lirik','npm','quran','wiki']);
   assert.ok(sticker.includes('emojimix') && sticker.includes('qc'));
   assert.equal(sticker.length, 10, 'STICKER MAKER must contain 10 commands after Stage 6.');
-  assert.equal(visible.length, 156, 'Total Command must be exactly 156 after Stage 6 registration.');
-  assert.equal(new Set(visible.map((item) => item.name)).size, 156);
-  console.log('Stage 6 Explore/Sticker smoke passed: limiter, GitHub, TMDB, Emoji Kitchen, local QC, and 156-command registry.');
+  assert.equal(visible.length, 162, 'Total Command must be exactly 162 after Stage 6 registration.');
+  assert.equal(new Set(visible.map((item) => item.name)).size, 162);
+  console.log('Stage 6 Explore/Sticker smoke passed: limiter, GitHub, TMDB, Emoji Kitchen, local QC, and 162-command registry.');
 } finally {
   globalThis.fetch = originalFetch;
   if (originalGithubToken === undefined) delete process.env.GITHUB_TOKEN;

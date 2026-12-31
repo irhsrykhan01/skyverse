@@ -188,10 +188,10 @@ try {
   const registry = await createCommandRegistry();
   const explore = registry.all({ includeHidden:false }).filter((item) => item.category === 'explore');
   assert.deepEqual(explore.map((item) => item.name), ['anime','film','gempa','github','jadwalsholat','kbbi','kurs','lirik','npm','quran','wiki']);
-  assert.equal(registry.all({ includeHidden:false }).length, 156);
-  assert.equal(new Set(registry.all({ includeHidden:false }).map((item) => item.name)).size, 156);
+  assert.equal(registry.all({ includeHidden:false }).length, 162);
+  assert.equal(new Set(registry.all({ includeHidden:false }).map((item) => item.name)).size, 162);
   assert.ok(requests.length > 0);
-  console.log('Stage 5 Explore smoke passed: cache hit/miss/eviction/stale, mocked provider errors, 9 Explore commands, and 156-command registry.');
+  console.log('Stage 5 Explore smoke passed: cache hit/miss/eviction/stale, mocked provider errors, 9 Explore commands, and 162-command registry.');
 } finally {
   globalThis.fetch = originalFetch;
 }

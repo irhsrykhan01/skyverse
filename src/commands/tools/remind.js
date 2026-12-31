@@ -26,11 +26,12 @@ export const command = {
   maxArgs: null,
   cooldown: 2000,
   async execute(ctx) {
-    if (!ctx.senderJid) throw new Error('Identitas pengirim tidak tersedia.');
+    const reminderOwner = ctx.senderPhoneJid || ctx.senderJid;
+    if (!reminderOwner) throw new Error('Identitas pengirim tidak tersedia.');
     if (!ctx.isPrivate) throw new Error('Untuk menjaga privasi, gunakan .remind melalui chat pribadi dengan bot.');
     const [action, ...parts] = ctx.parsed.args;
     if (action.toLowerCase() === 'list') {
-      const items = ctx.reminders.list(ctx.senderJid);
+      const items = ctx.reminders.list(reminderOwner);
       if (!items.length) { await ctx.reply('Kamu belum memiliki pengingat aktif.'); return; }
       await ctx.reply(['*Pengingat Aktif*', ...items.map((item, index) =>
         `${index + 1}. [${item.id.slice(0, 8)}] ${item.message}\n   ${new Date(item.due_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB`,
@@ -40,7 +41,7 @@ export const command = {
     if (action.toLowerCase() === 'cancel') {
       const id = parts[0]?.toLowerCase();
       if (!id || !/^[a-f0-9]{8}$/.test(id)) throw new Error('Format: remind cancel <8 karakter ID>. Cek ID dengan remind list.');
-      const cancelledId = ctx.reminders.cancel(id, ctx.senderJid);
+      const cancelledId = ctx.reminders.cancel(id, reminderOwner);
       if (cancelledId) ctx.cancelScheduledReminder?.(cancelledId);
       await ctx.reply(cancelledId ? `Pengingat ${id} berhasil dibatalkan.` : 'Pengingat tidak ditemukan, sudah terkirim, atau bukan milikmu.');
       return;
@@ -49,7 +50,7 @@ export const command = {
     const dueAt = parseReminderDelay(action);
     const message = parts.join(' ').trim();
     if (!message || message.length > 300) throw new Error('Pesan pengingat wajib diisi dan maksimal 300 karakter.');
-    const reminder = ctx.reminders.create({ userJid: ctx.senderJid, chatId: ctx.chatId, message, dueAt });
+    const reminder = ctx.reminders.create({ userJid: reminderOwner, chatId: ctx.chatId, message, dueAt });
     ctx.scheduleReminder(reminder.id);
     await ctx.reply(`Pengingat berhasil dibuat!\nID: ${reminder.id.slice(0, 8)}\nPesan: ${message}\nWaktu: ${new Date(dueAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB`);
   },
