@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createCanvas } from 'canvas';
 
 const originalFetch = globalThis.fetch;
 const originalGithubToken = process.env.GITHUB_TOKEN;
@@ -6,14 +7,15 @@ const originalTmdbKey = process.env.TMDB_API_KEY;
 const originalTmdbToken = process.env.TMDB_READ_ACCESS_TOKEN;
 const mode = { githubRate: false, tmdbUnauthorized: false, tmdbEmpty: false, tmdbMissingIndonesianSynopsis: false, posterFail: true, emoji404: false };
 const requests = [];
+const pngFixture = createCanvas(1, 1).toBuffer('image/png');
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
   status,
   headers: { 'content-type': 'application/json' },
 });
-const image = (contentType = 'image/png') => new Response(Buffer.from('mock-image-binary'), {
-  status: 200,
-  headers: { 'content-type': contentType },
-});
+const image = (contentType = 'image/png') => new Response(
+  contentType === 'image/png' ? pngFixture : Buffer.from('mock-image-binary'),
+  { status: 200, headers: { 'content-type': contentType } },
+);
 const validWebp = Buffer.alloc(20);
 validWebp.write('RIFF', 0, 'ascii');
 validWebp.writeUInt32LE(12, 4);
