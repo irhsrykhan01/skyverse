@@ -3,9 +3,7 @@ import { createCanvas } from 'canvas';
 
 const originalFetch = globalThis.fetch;
 const originalGithubToken = process.env.GITHUB_TOKEN;
-const originalTmdbKey = process.env.TMDB_API_KEY;
-const originalTmdbToken = process.env.TMDB_READ_ACCESS_TOKEN;
-const mode = { githubRate: false, tmdbUnauthorized: false, tmdbEmpty: false, tmdbMissingIndonesianSynopsis: false, posterFail: true, emoji404: false };
+const mode = { githubRate: false, emoji404: false };
 const requests = [];
 const pngFixture = createCanvas(1, 1).toBuffer('image/png');
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
@@ -47,22 +45,6 @@ globalThis.fetch = async (input, options = {}) => {
     }
   }
   if (url.hostname === 'avatars.githubusercontent.com') return image('image/jpeg');
-  if (url.hostname === 'api.themoviedb.org') {
-    if (mode.tmdbUnauthorized) return json({ status_message: 'Invalid API key' }, 401);
-    if (mode.tmdbEmpty) return json({ results: [] });
-    const english = url.searchParams.get('language') === 'en-US';
-    return json({ results: [{
-      id: 9001, title: 'Film Uji', original_title: 'Test Film', release_date: '2024-01-01',
-      vote_average: 7.8, vote_count: 1200,
-      overview: mode.tmdbMissingIndonesianSynopsis && !english
-        ? ''
-        : english ? 'English synopsis fallback.' : 'Sinopsis film untuk pengujian.',
-      adult: false, poster_path: '/mock-poster.jpg',
-    }] });
-  }
-  if (url.hostname === 'image.tmdb.org') {
-    return mode.posterFail ? json({ error: 'poster unavailable' }, 404) : image('image/jpeg');
-  }
   if (url.hostname === 'www.gstatic.com') {
     return mode.emoji404 ? json({ error: 'missing' }, 404) : image('image/png');
   }
@@ -72,9 +54,7 @@ globalThis.fetch = async (input, options = {}) => {
 try {
   const { createMediaJobLimiter } = await import('../services/media-job-limiter.js');
   const { splitEmojiPair, resolveEmojiKitchenUrl, isValidEmojiKitchenUrl } = await import('../services/emoji-kitchen.js');
-  const { createExploreProviders, exploreProviders } = await import('../services/explore-providers.js');
   const { command: github, parseGitHubTarget, formatGitHubUser, formatGitHubRepo } = await import('../commands/explore/github.js');
-  const { command: film, formatFilm } = await import('../commands/explore/film.js');
   const { command: emojimix } = await import('../commands/sticker/emojimix.js');
   const { command: qc, resolveInput, renderQuoteCard, resolveQuoteSenderName } = await import('../commands/sticker/qc.js');
   const { createCommandRegistry } = await import('../commands/registry.js');
@@ -142,38 +122,6 @@ try {
   mode.githubRate = false;
   process.env.GITHUB_TOKEN = '';
 
-  process.env.TMDB_API_KEY = '';
-  process.env.TMDB_READ_ACCESS_TOKEN = '';
-  await film.execute(ctx('Interstellar'));
-  assert.match(replies.at(-1), /menunggu TMDB_API_KEY/i);
-  process.env.TMDB_API_KEY = 'mock-tmdb-key';
-  exploreProviders.clearCache();
-  await film.execute(ctx('Film Uji'));
-  assert.match(replies.at(-1), /Data by TMDB/);
-  assert.match(replies.at(-1), /Film Uji/);
-  assert.match(formatFilm({ title:'A', original_title:'B', vote_average:7, vote_count:1, overview:'x' }), /Judul asli: B/);
-  assert.ok(requests.some((item) => new URL(item.url).searchParams.get('api_key') === 'mock-tmdb-key'));
-  mode.tmdbUnauthorized = true;
-  exploreProviders.clearCache();
-  await assert.rejects(() => film.execute(ctx('Key Salah')), /TMDB.*tidak valid/i);
-  mode.tmdbUnauthorized = false;
-  mode.tmdbEmpty = true;
-  exploreProviders.clearCache();
-  await assert.rejects(() => film.execute(ctx('Film Tidak Ada')), /Film tidak ditemukan/i);
-  mode.tmdbEmpty = false;
-  mode.tmdbMissingIndonesianSynopsis = true;
-  exploreProviders.clearCache();
-  await film.execute(ctx('Film Fallback English'));
-  assert.match(replies.at(-1), /English synopsis fallback/);
-  assert.ok(requests.some((item) => new URL(item.url).searchParams.get('language') === 'en-US'));
-  mode.tmdbMissingIndonesianSynopsis = false;
-  process.env.TMDB_API_KEY = '';
-  process.env.TMDB_READ_ACCESS_TOKEN = 'mock-read-token';
-  exploreProviders.clearCache();
-  await film.execute(ctx('Bearer Token Film'));
-  assert.ok(requests.some((item) => item.url.includes('/search/movie') && item.headers.authorization === 'Bearer mock-read-token'));
-  process.env.TMDB_READ_ACCESS_TOKEN = '';
-
   assert.deepEqual(splitEmojiPair('🔥+😃'), ['🔥', '😃']);
   assert.deepEqual(splitEmojiPair('👩‍💻 ❤️'), ['👩‍💻', '❤️']);
   assert.throws(() => splitEmojiPair('🔥'), /tepat dua emoji/);
@@ -230,18 +178,14 @@ try {
   const visible = registry.all({ includeHidden:false });
   const explore = visible.filter((item) => item.category === 'explore').map((item) => item.name);
   const sticker = visible.filter((item) => item.category === 'sticker').map((item) => item.name);
-  assert.deepEqual(explore, ['anime','film','gempa','github','jadwalsholat','kbbi','kurs','lirik','npm','quran','wiki']);
+  assert.deepEqual(explore, ['anime','gempa','github','jadwalsholat','kbbi','kurs','lirik','npm','quran','wiki']);
   assert.ok(sticker.includes('emojimix') && sticker.includes('qc'));
   assert.equal(sticker.length, 10, 'STICKER MAKER must contain 10 commands after Stage 6.');
-  assert.equal(visible.length, 162, 'Total Command must be exactly 162 after Stage 6 registration.');
-  assert.equal(new Set(visible.map((item) => item.name)).size, 162);
-  console.log('Stage 6 Explore/Sticker smoke passed: limiter, GitHub, TMDB, Emoji Kitchen, local QC, and 162-command registry.');
+  assert.equal(visible.length, 161, 'Total Command must be exactly 161 after Stage 6 registration.');
+  assert.equal(new Set(visible.map((item) => item.name)).size, 161);
+  console.log('Stage 6 Explore/Sticker smoke passed: limiter, GitHub, Emoji Kitchen, local QC, and 161-command registry.');
 } finally {
   globalThis.fetch = originalFetch;
   if (originalGithubToken === undefined) delete process.env.GITHUB_TOKEN;
   else process.env.GITHUB_TOKEN = originalGithubToken;
-  if (originalTmdbKey === undefined) delete process.env.TMDB_API_KEY;
-  else process.env.TMDB_API_KEY = originalTmdbKey;
-  if (originalTmdbToken === undefined) delete process.env.TMDB_READ_ACCESS_TOKEN;
-  else process.env.TMDB_READ_ACCESS_TOKEN = originalTmdbToken;
 }

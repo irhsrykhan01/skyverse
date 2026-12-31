@@ -24,6 +24,6 @@ const visible=registry.all({includeHidden:false});
 const tools=visible.filter(item=>item.category==='tools').map(item=>item.name);
 for(const name of ['delremind','listremind','ocr','stt','topdf','tts'])assert.ok(tools.includes(name),name+' missing');
 assert.equal(tools.length,19);
-assert.equal(visible.length,162);
-assert.equal(new Set(visible.map(item=>item.name)).size,162);
+assert.equal(visible.length,161);
+assert.equal(new Set(visible.map(item=>item.name)).size,161);
 console.log('Stage 7 tools/media smoke passed.');
