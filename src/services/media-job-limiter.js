@@ -10,7 +10,7 @@ export function createMediaJobLimiter({ maxConcurrent = 2, maxQueue = 4 } = {}) 
       return Promise.resolve();
     }
     if (queue.length >= queueLimit) {
-      const error = new Error('Antrean pembuat stiker sedang penuh. Tunggu sebentar lalu coba lagi.');
+      const error = new Error('Antrean pemrosesan media sedang penuh. Tunggu sebentar lalu coba lagi.');
       error.code = 'MEDIA_QUEUE_FULL';
       return Promise.reject(error);
     }
